@@ -81,20 +81,27 @@ jobs:
             -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
             2>&1 | tee configure.log
 
+      # Annotations are visible without sign-in, unlike step logs and
+      # summaries, so surface the error tail there for debugging.
       - name: Show configure log on failure
         if: failure()
         run: |
-          {
-            echo '### Configure log (tail)'
-            echo '```'
-            tail -n 120 configure.log || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "CMake Error|error:|Error" -A3 configure.log | tail -n 60 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
 
       - name: Build
         run: |
-          cmake --build build --parallel
+          set -o pipefail
+          cmake --build build --parallel 2>&1 | tee build.log
           ccache --show-stats
+
+      - name: Show build errors on failure
+        if: failure()
+        run: |
+          grep -E "error:|FAILED:" -A3 build.log | tail -n 80 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
 
       - name: Verify no JIT code is present
         run: |
