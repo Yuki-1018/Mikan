@@ -1,7 +1,16 @@
 name: build-ios
 
-# Builds Mikan (Azahar core with all JITs excluded + frontend) for iOS arm64
-# and packages an unsigned IPA. Based on Azahar's own iOS CI configuration.
+# Builds Mikan3D (Azahar core with all JITs excluded + frontend) for iOS
+# arm64 and packages an unsigned IPA.
+#
+# Caching, designed so changes always take effect:
+# - Azahar tree: exact-key cache on the fetch script + patches. Any pin or
+#   patch change is a cache miss, and fetch-azahar.sh additionally verifies
+#   a commit+patch-hash marker inside the tree and re-fetches on mismatch.
+# - ccache: content-addressed object cache (source + flags + compiler), so
+#   a changed file always recompiles; only identical compilations hit.
+# - MoltenVK download: keyed on the fetch script (which pins the Azahar
+#   commit that pins the MoltenVK version).
 
 on:
   push:
@@ -9,31 +18,72 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPRESS: "true"
     steps:
       - uses: actions/checkout@v4
 
       - name: Decode icons
         run: sh ./scripts/decode-icons.sh
 
+      - name: Cache Azahar core tree
+        uses: actions/cache@v4
+        with:
+          path: ThirdParty/Azahar
+          key: azahar-${{ hashFiles('scripts/fetch-azahar.sh', 'patches/*.patch') }}
+
       - name: Fetch Azahar core (pinned) and apply patches
         run: sh ./scripts/fetch-azahar.sh
 
-      - name: Configure (Xcode, iOS arm64, no JIT)
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-ios-${{ github.sha }}
+          restore-keys: ccache-ios-
+
+      - name: Cache MoltenVK download
+        uses: actions/cache@v4
+        with:
+          path: build/externals
+          key: moltenvk-${{ hashFiles('scripts/fetch-azahar.sh') }}
+
+      - name: Install build tools
         run: |
-          cmake -S . -B build -G Xcode \
+          command -v ninja >/dev/null || brew install ninja
+          command -v ccache >/dev/null || brew install ccache
+          ccache --zero-stats
+
+      - name: Configure (Ninja, iOS arm64, no JIT)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
             -DIOS=ON \
             -DCMAKE_C_FLAGS=-DIOS \
             -DCMAKE_CXX_FLAGS=-DIOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
-        run: cmake --build build --config Release -- -quiet
+        run: |
+          cmake --build build --parallel
+          ccache --show-stats
 
       - name: Verify no JIT code is present
         run: |
