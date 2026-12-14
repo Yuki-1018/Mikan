@@ -27,7 +27,9 @@
 #include "core/hle/service/cam/cam.h"
 #include "core/loader/loader.h"
 #include "video_core/gpu.h"
+#include "video_core/rasterizer_interface.h"
 #include "video_core/renderer_base.h"
+#include <pthread.h>
 
 // Pull the statically linked MoltenVK entry point into the binary so the
 // core's RTLD_DEFAULT fallback (patch 0003) can find it.
@@ -291,6 +293,17 @@ public:
     void ShowError(const std::string&) override {}
 };
 
+// MoltenVK tuning: fast math, async queue submits, parallel shader
+// compilation. Must be set before the Vulkan instance is created.
+void TuneMoltenVK() {
+    setenv("MVK_CONFIG_FAST_MATH_ENABLED", "1", 1);
+    setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", 1);
+    setenv("MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION", "1", 1);
+    setenv("MVK_CONFIG_RESUME_LOST_DEVICE", "1", 1);
+    setenv("MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS", "1", 1);
+    setenv("MVK_CONFIG_MAX_ACTIVE_METAL_COMMAND_BUFFERS_PER_QUEUE", "64", 1);
+}
+
 // ---------------------------------------------------------------- settings
 // Always-maximum GPU configuration. No user-facing performance settings;
 // thermal state is the only automatic step-down.
@@ -303,18 +316,18 @@ void ApplyMaxPerformanceSettings() {
     v.is_new_3ds.SetValue(true);
     v.graphics_api.SetValue(Settings::GraphicsAPI::Vulkan);
     v.resolution_factor.SetValue(0); // auto: full drawable resolution
-    v.antialiasing.SetValue(Settings::AntiAliasingMethod::MSAAx4);
+    v.antialiasing.SetValue(Settings::AntiAliasingMethod::None); // perf first
     v.async_shader_compilation.SetValue(true);
     v.async_presentation.SetValue(true);
     v.use_hw_shader.SetValue(true);
     v.use_disk_shader_cache.SetValue(true);
     v.spirv_shader_gen.SetValue(true);
     v.disable_spirv_optimizer.SetValue(false);
-    v.shaders_accurate_mul.SetValue(true);
+    v.shaders_accurate_mul.SetValue(false); // perf first
     v.use_vsync.SetValue(true);
     v.use_display_refresh_rate_detection.SetValue(true);
     v.texture_sampling.SetValue(Settings::TextureSampling::Linear);
-    v.texture_filter.SetValue(Settings::TextureFilter::Bicubic);
+    v.texture_filter.SetValue(Settings::TextureFilter::NoFilter); // perf first
     v.use_integer_scaling.SetValue(false);
     v.disable_right_eye_render.SetValue(true);
     v.render_3d.SetValue(Settings::StereoRenderOption::Off);
@@ -323,6 +336,16 @@ void ApplyMaxPerformanceSettings() {
     v.enable_audio_stretching.SetValue(true);
     v.enable_realtime_audio.SetValue(true);
     v.volume.SetValue(1.0f);
+    v.use_limit_frames_ahead_of_gpu.SetValue(true);
+    v.use_skip_duplicate_frames.SetValue(true);
+    v.lle_applets.SetValue(false); // HLE applets are faster
+    v.deterministic_async_operations.SetValue(false);
+    v.async_fs_operations.SetValue(true);
+    v.enable_dsp_lle_jit.SetValue(false);
+    v.simulate_3ds_gpu_timings.SetValue(false);
+    v.delay_game_render_thread_us.SetValue(0);
+    v.custom_textures.SetValue(false);
+    v.dump_textures.SetValue(false);
     v.layout_option.SetValue(Settings::LayoutOption::Default);
     v.portrait_layout_option.SetValue(Settings::PortraitLayoutOption::PortraitTopFullWidth);
     v.swap_screen.SetValue(false);
@@ -423,6 +446,7 @@ void PrepareUserDirectory() {
     (void)g_moltenvk_anchor;
     RegisterFactoriesOnce();
     PrepareUserDirectory();
+    TuneMoltenVK();
     ApplyMaxPerformanceSettings();
 
     auto& system = Core::System::GetInstance();
@@ -447,6 +471,7 @@ void PrepareUserDirectory() {
     std::string path = url.path.UTF8String;
     __weak MKCoreSession* weakSelf = self;
     _emuThread = std::thread([weakSelf, path] {
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
         MKCoreSession* self_ = weakSelf;
         auto& system = Core::System::GetInstance();
         auto result = system.Load(*self_->_window, path);
@@ -470,6 +495,48 @@ void PrepareUserDirectory() {
             dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.titleID = pid; });
             system.GPU().ApplyPerProgramSettings(pid);
         }
+        // Pre-compile cached shaders/pipelines in the background so scene
+        // transitions do not hitch on first use.
+        std::thread([self_] {
+            pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+            auto* rasterizer = Core::System::GetInstance().GPU().Renderer().Rasterizer();
+            if (rasterizer) {
+                rasterizer->LoadDefaultDiskResources(self_->_stop,
+                                                     [](VideoCore::LoadCallbackStage, std::size_t,
+                                                        std::size_t, const std::string&) {});
+            }
+        }).detach();
+        // Adaptive resolution governor: keep full speed on low-end devices
+        // by stepping the internal resolution down only when emulation
+        // speed actually drops (or the device is thermally throttling),
+        // and back up when there is headroom. No user settings.
+        std::thread([self_] {
+            pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+            u32 initial = Core::System::GetInstance().GPU().Renderer().GetResolutionScaleFactor();
+            if (initial == 0) initial = 1;
+            u32 factor = initial;
+            while (!self_->_stop.load()) {
+                std::this_thread::sleep_for(std::chrono::seconds(2));
+                if (!self_->_loaded.load() || self_->_paused.load()) continue;
+                auto stats = Core::System::GetInstance().GetAndResetPerfStats();
+                NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
+                u32 cap = initial;
+                if (thermal == NSProcessInfoThermalStateSerious) cap = std::min(cap, 2u);
+                if (thermal == NSProcessInfoThermalStateCritical) cap = 1;
+                u32 next = factor;
+                if ((stats.emulation_speed > 0 && stats.emulation_speed < 0.95) || factor > cap) {
+                    if (next > 1) --next;
+                    if (next > cap) next = cap;
+                } else if (stats.emulation_speed > 0.995 && factor < cap) {
+                    ++next;
+                }
+                if (next != factor) {
+                    factor = next;
+                    Settings::values.resolution_factor.SetValue(factor);
+                    Core::System::GetInstance().ApplySettings();
+                }
+            }
+        }).detach();
         while (!self_->_stop.load()) {
             if (self_->_paused.load()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -493,6 +560,7 @@ void PrepareUserDirectory() {
     });
 
     _presentThread = std::thread([weakSelf] {
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
         MKCoreSession* self_ = weakSelf;
         while (!self_->_stop.load()) {
             if (self_->_loaded.load()) {
