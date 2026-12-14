@@ -1,4 +1,4 @@
-# Mikan (codename)
+# Mikan3D
 
 JITを一切使わない、App Store配布を前提としたiOS向けNintendo 3DSエミュレータ。
 

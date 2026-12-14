@@ -57,7 +57,7 @@
         cell.detailTextLabel.text = nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else {
-        cell.textLabel.text = @"Mikan 0.1.0 (開発中)";
+        cell.textLabel.text = @"Mikan3D 0.1.0 (開発中)";
         cell.detailTextLabel.text = @"GPLv3+";
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
