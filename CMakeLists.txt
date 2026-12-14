@@ -38,6 +38,19 @@ set(CITRA_USE_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
 set(ENABLE_LTO OFF CACHE BOOL "" FORCE)
 set(CITRA_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
 
+# Azahar's video_core links tsl::robin_map. Upstream falls back to the copy
+# bundled with dynarmic, which Mikan excludes (no JIT), so provide the
+# header-only library here instead.
+find_package(tsl-robin-map QUIET)
+if(NOT TARGET tsl::robin_map)
+    include(FetchContent)
+    set(TSL_ROBIN_MAP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(tsl-robin-map
+        GIT_REPOSITORY https://github.com/Tessil/robin-map.git
+        GIT_TAG v1.4.0)
+    FetchContent_MakeAvailable(tsl-robin-map)
+endif()
+
 add_subdirectory(ThirdParty/Azahar)
 
 # --- App ---

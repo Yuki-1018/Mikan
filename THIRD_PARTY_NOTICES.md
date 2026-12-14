@@ -14,6 +14,14 @@ Azahar's own bundled dependencies (fmt, boost, dynarmic — excluded from App
 Store builds, MoltenVK, etc.) retain their respective licenses; see the
 upstream repository's `externals/` and license files.
 
+## tsl::robin_map
+
+- Source: https://github.com/Tessil/robin-map (v1.4.0, fetched at build time
+  via CMake FetchContent; not vendored in this repository)
+- License: MIT
+- Used by Azahar's video_core. Upstream normally falls back to the copy
+  bundled with dynarmic; Mikan excludes dynarmic, so it is fetched directly.
+
 ## Not used
 
 No code or assets from Manic Emu, Folium, Delta, PPSSPP, or RetroArch are
