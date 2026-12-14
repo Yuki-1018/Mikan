@@ -133,3 +133,37 @@ index 5a00858..663a766 100644
  
  if (UNIX AND NOT APPLE)
    target_sources(citra_common PRIVATE
+diff --git a/src/common/apple_utils.mm b/src/common/apple_utils.mm
+index ac3a5f4..a50630c 100644
+--- a/src/common/apple_utils.mm
++++ b/src/common/apple_utils.mm
+@@ -2,13 +2,21 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the misc/licenses/gplv2.txt file included.
+ 
++#import <TargetConditionals.h>
++#if TARGET_OS_IPHONE
++#import <UIKit/UIKit.h>
++#else
+ #import <Cocoa/Cocoa.h>
+ #import <CoreGraphics/CoreGraphics.h>
++#endif
+ #import <Foundation/Foundation.h>
+ 
+ namespace AppleUtils {
+ 
+ float GetRefreshRate() { // TODO: How does this handle multi-monitor? -OS
++#if TARGET_OS_IPHONE
++    return (float)[UIScreen mainScreen].maximumFramesPerSecond;
++#else
+     NSScreen* screen = [NSScreen mainScreen];
+     if (screen) {
+         NSDictionary* screenInfo = [screen deviceDescription];
+@@ -23,6 +31,7 @@ float GetRefreshRate() { // TODO: How does this handle multi-monitor? -OS
+     }
+ 
+     return 60; // Something went wrong, so just return a generic value
++#endif
+ }
+ 
+ int IsLowPowerModeEnabled() {
