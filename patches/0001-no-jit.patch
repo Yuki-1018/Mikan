@@ -50,6 +50,25 @@ index 50dd278..1f47eb0 100644
  
  # getopt
  if (MSVC)
+diff --git a/src/common/CMakeLists.txt b/src/common/CMakeLists.txt
+index 5a00858..49942c8 100644
+--- a/src/common/CMakeLists.txt
++++ b/src/common/CMakeLists.txt
+@@ -158,13 +158,7 @@ create_target_directory_groups(citra_common)
+ target_link_libraries(citra_common PUBLIC fmt microprofile Boost::boost Boost::serialization Boost::iostreams)
+ target_link_libraries(citra_common PRIVATE cryptopp microtar citra_zstd)
+ 
+-if ("x86_64" IN_LIST ARCHITECTURE)
+-    target_link_libraries(citra_common PRIVATE xbyak)
+-endif()
+-
+-if ("arm64" IN_LIST ARCHITECTURE)
+-    target_link_libraries(citra_common PRIVATE oaknut)
+-endif()
++# Mikan: xbyak/oaknut are JIT code generators; not linked (no JIT).
+ 
+ if (CITRA_USE_PRECOMPILED_HEADERS)
+     target_precompile_headers(citra_common PRIVATE precompiled_headers.h)
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 index 814863e..bbd76fb 100644
 --- a/src/core/CMakeLists.txt
