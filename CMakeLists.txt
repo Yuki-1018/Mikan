@@ -105,7 +105,13 @@ target_link_libraries(Mikan PRIVATE
     "-framework CoreGraphics"
     "-framework IOSurface"
     "-framework UniformTypeIdentifiers"
+    "-framework CoreMedia"
+    "-framework CoreVideo"
+    "-framework Security"
+    "-framework SystemConfiguration"
 )
+
+target_link_options(Mikan PRIVATE "LINKER:-force_load,${MOLTENVK_LIBRARY}")
 
 set_target_properties(Mikan PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Info.plist"

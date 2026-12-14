@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)sharedLibrary;
 
+@property (nonatomic, readonly) NSURL *documentsDirectory;
 @property (nonatomic, readonly) NSURL *gamesDirectory;
 @property (nonatomic, readonly) NSURL *systemDirectory;
 @property (nonatomic, readonly) NSURL *savesDirectory;

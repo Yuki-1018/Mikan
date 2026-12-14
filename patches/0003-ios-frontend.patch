@@ -1,0 +1,77 @@
+diff --git a/src/audio_core/input_details.cpp b/src/audio_core/input_details.cpp
+index 4e892f5..f49c278 100644
+--- a/src/audio_core/input_details.cpp
++++ b/src/audio_core/input_details.cpp
+@@ -22,9 +22,21 @@
+ #include "core/core.h"
+ 
+ namespace AudioCore {
++// Implemented by the Mikan iOS frontend (Bridge/MKAudioSink.mm).
++std::unique_ptr<Input> CreateMikanInput(Core::System& system, std::string_view device_id);
+ namespace {
+ // input_details is ordered in terms of desirability, with the best choice at the top.
+ constexpr std::array input_details = {
++#if defined(__APPLE__) && defined(IOS)
++    InputDetails{InputType::Auto, "Mikan Microphone (iOS)", true,
++                 [](Core::System& system, std::string_view device_id) -> std::unique_ptr<Input> {
++                     if (!system.HasMicPermission()) {
++                         return std::make_unique<NullInput>();
++                     }
++                     return CreateMikanInput(system, device_id);
++                 },
++                 [] { return std::vector<std::string>{"Default"}; }},
++#endif
+ #ifdef HAVE_LIBRETRO
+     InputDetails{InputType::LibRetro, "Real Device (LibRetro)", true,
+                  [](Core::System& system, std::string_view device_id) -> std::unique_ptr<Input> {
+diff --git a/src/audio_core/sink_details.cpp b/src/audio_core/sink_details.cpp
+index 3f135e9..ecd4fb5 100644
+--- a/src/audio_core/sink_details.cpp
++++ b/src/audio_core/sink_details.cpp
+@@ -23,9 +23,18 @@
+ #include "common/logging/log.h"
+ 
+ namespace AudioCore {
++// Implemented by the Mikan iOS frontend (Bridge/MKAudioSink.mm).
++std::unique_ptr<Sink> CreateMikanSink(std::string_view device_id);
+ namespace {
+ // sink_details is ordered in terms of desirability, with the best choice at the top.
+ constexpr std::array sink_details = {
++#if defined(__APPLE__) && defined(IOS)
++    SinkDetails{SinkType::Auto, "Mikan (iOS)",
++                [](std::string_view device_id) -> std::unique_ptr<Sink> {
++                    return CreateMikanSink(device_id);
++                },
++                [] { return std::vector<std::string>{"Default"}; }},
++#endif
+ #ifdef HAVE_LIBRETRO
+     SinkDetails{SinkType::LibRetro, "libretro",
+                 [](std::string_view device_id) -> std::unique_ptr<Sink> {
+diff --git a/src/common/dynamic_library.cpp b/src/common/dynamic_library.cpp
+index 6ca1bc5..cb27d73 100644
+--- a/src/common/dynamic_library.cpp
++++ b/src/common/dynamic_library.cpp
+@@ -50,6 +50,14 @@ bool DynamicLibrary::Load(std::string_view filename) {
+ #else
+     handle = dlopen(filename.data(), RTLD_LAZY);
+     if (!handle) {
++        // Mikan (iOS): MoltenVK is statically linked into the app binary,
++        // so there is no libvulkan/libMoltenVK dylib to dlopen. If the
++        // Vulkan entry point is already in the process, use RTLD_DEFAULT
++        // (represented by a null handle; see GetRawSymbol).
++        if (dlsym(RTLD_DEFAULT, "vkGetInstanceProcAddr") != nullptr) {
++            handle = nullptr;
++            return true;
++        }
+         load_error = dlerror();
+         return false;
+     }
+@@ -61,7 +69,7 @@ void* DynamicLibrary::GetRawSymbol(std::string_view name) const {
+ #if defined(_WIN32)
+     return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name.data()));
+ #else
+-    return dlsym(handle, name.data());
++    return dlsym(handle ? handle : RTLD_DEFAULT, name.data());
+ #endif // defined(_WIN32)
+ }
+ 

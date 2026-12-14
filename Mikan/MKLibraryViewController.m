@@ -1,5 +1,7 @@
 #import "MKLibraryViewController.h"
 #import "MKLibrary.h"
+#import "MKCore.h"
+#import "MKPlayViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MKLibraryViewController () <UIDocumentPickerDelegate>
@@ -53,28 +55,36 @@
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    NSMutableArray<NSString *> *rejected = [NSMutableArray array];
-    for (NSURL *url in urls) {
-        if (![MKLibrary isGameFileURL:url]) {
-            [rejected addObject:url.lastPathComponent];
-            continue;
+    // Copy on a background queue: ROMs can be gigabytes and must not
+    // freeze the UI.
+    self.navigationItem.rightBarButtonItem.enabled = NO;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableArray<NSString *> *rejected = [NSMutableArray array];
+        for (NSURL *url in urls) {
+            if (![MKLibrary isGameFileURL:url]) {
+                [rejected addObject:url.lastPathComponent];
+                continue;
+            }
+            NSError *error = nil;
+            if (![MKLibrary.sharedLibrary importGameFileAtURL:url error:&error]) {
+                [rejected addObject:url.lastPathComponent];
+            }
         }
-        NSError *error = nil;
-        if (![MKLibrary.sharedLibrary importGameFileAtURL:url error:&error]) {
-            [rejected addObject:url.lastPathComponent];
-        }
-    }
-    [self reload];
-    if (rejected.count > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.navigationItem.rightBarButtonItem.enabled = YES;
+            [self reload];
+            if (rejected.count > 0) {
         UIAlertController *alert =
             [UIAlertController alertControllerWithTitle:@"取り込めませんでした"
                                                 message:[rejected componentsJoinedByString:@"\n"]
                                          preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
-                                                  style:UIAlertActionStyleDefault
-                                                handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-    }
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                                          style:UIAlertActionStyleDefault
+                                                        handler:nil]];
+                [self presentViewController:alert animated:YES completion:nil];
+            }
+        });
+    });
 }
 
 #pragma mark - Table
@@ -91,7 +101,8 @@
                                       reuseIdentifier:@"game"];
     }
     NSURL *url = self.games[(NSUInteger)indexPath.row];
-    cell.textLabel.text = url.lastPathComponent.stringByDeletingPathExtension;
+    cell.textLabel.text = [MKCoreSession titleForGameURL:url]
+                              ?: url.lastPathComponent.stringByDeletingPathExtension;
     NSNumber *size = nil;
     [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@",
@@ -104,15 +115,9 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"コア統合中"
-                                            message:@"エミュレーションコアは現在統合・検証中です。"
-                                                     "このビルドではまだゲームを起動できません。"
-                                     preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
-                                              style:UIAlertActionStyleDefault
-                                            handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    NSURL *url = self.games[(NSUInteger)indexPath.row];
+    MKPlayViewController *play = [[MKPlayViewController alloc] initWithGameURL:url];
+    [self presentViewController:play animated:YES completion:nil];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView

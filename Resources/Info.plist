@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Mikan3D</string>
 	<key>CFBundleExecutable</key>
-	<string>Mikan3D</string>
+	<string>Mikan</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.yuki1018.mikan</string>
 	<key>CFBundleInfoDictionaryVersion</key>

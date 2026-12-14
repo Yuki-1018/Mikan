@@ -72,6 +72,13 @@
                                                                          asCopy:YES];
         picker.delegate = self;
         [self presentViewController:picker animated:YES completion:nil];
+    } else if (indexPath.section == 0 && indexPath.row == 1) {
+        // Open this app's Documents folder in the Files app.
+        NSURL *docs = MKLibrary.sharedLibrary.documentsDirectory;
+        NSString *path = [docs.path stringByAddingPercentEncodingWithAllowedCharacters:
+            NSCharacterSet.URLPathAllowedCharacterSet];
+        NSURL *url = [NSURL URLWithString:[@"shareddocuments://" stringByAppendingString:path]];
+        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
     }
 }
 

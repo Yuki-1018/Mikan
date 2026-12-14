@@ -1,0 +1,623 @@
+// Mikan core bridge: Azahar (FastInterp, no JIT) + Vulkan/MoltenVK on iOS.
+#import "MKCore.h"
+#import "MKLibrary.h"
+#import <AVFoundation/AVFoundation.h>
+#import <UIKit/UIKit.h>
+
+#include <atomic>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "common/file_util.h"
+#include "common/logging/log.h"
+#include "common/param_package.h"
+#include "common/settings.h"
+#include "core/cheats/cheat_base.h"
+#include "core/cheats/cheats.h"
+#include "core/core.h"
+#include "core/frontend/applets/default_applets.h"
+#include "core/frontend/applets/swkbd.h"
+#include "core/frontend/camera/factory.h"
+#include "core/frontend/camera/interface.h"
+#include "core/frontend/emu_window.h"
+#include "core/frontend/input.h"
+#include "core/hle/service/cam/cam.h"
+#include "core/loader/loader.h"
+#include "video_core/gpu.h"
+#include "video_core/renderer_base.h"
+
+// Pull the statically linked MoltenVK entry point into the binary so the
+// core's RTLD_DEFAULT fallback (patch 0003) can find it.
+extern "C" void* vkGetInstanceProcAddr(void*, const char*);
+static void* volatile g_moltenvk_anchor = reinterpret_cast<void*>(&vkGetInstanceProcAddr);
+
+namespace {
+
+// ---------------------------------------------------------------- input state
+struct InputState {
+    std::atomic<bool> buttons[18]{};
+    std::atomic<float> analog[2][2]{}; // [pad][x,y]
+    std::atomic<float> accel[3]{};
+    std::atomic<float> gyro[3]{};
+};
+InputState& State() {
+    static InputState state;
+    return state;
+}
+
+class ButtonDevice final : public Input::ButtonDevice {
+public:
+    explicit ButtonDevice(int index) : index(index) {}
+    bool GetStatus() const override {
+        return index >= 0 && index < 18 && State().buttons[index].load();
+    }
+private:
+    int index;
+};
+class ButtonFactory final : public Input::Factory<Input::ButtonDevice> {
+public:
+    std::unique_ptr<Input::ButtonDevice> Create(const Common::ParamPackage& params) override {
+        return std::make_unique<ButtonDevice>(params.Get("button", 0));
+    }
+};
+class AnalogDevice final : public Input::AnalogDevice {
+public:
+    explicit AnalogDevice(int index) : index(index) {}
+    std::tuple<float, float> GetStatus() const override {
+        if (index < 0 || index > 1) return {0.f, 0.f};
+        return {State().analog[index][0].load(), State().analog[index][1].load()};
+    }
+private:
+    int index;
+};
+class AnalogFactory final : public Input::Factory<Input::AnalogDevice> {
+public:
+    std::unique_ptr<Input::AnalogDevice> Create(const Common::ParamPackage& params) override {
+        return std::make_unique<AnalogDevice>(params.Get("axis", 0));
+    }
+};
+class MotionDevice final : public Input::MotionDevice {
+public:
+    std::tuple<Vec3<float>, Vec3<float>> GetStatus() const override {
+        auto& s = State();
+        return {{s.accel[0].load(), s.accel[1].load(), s.accel[2].load()},
+                {s.gyro[0].load(), s.gyro[1].load(), s.gyro[2].load()}};
+    }
+};
+class MotionFactory final : public Input::Factory<Input::MotionDevice> {
+public:
+    std::unique_ptr<Input::MotionDevice> Create(const Common::ParamPackage&) override {
+        return std::make_unique<MotionDevice>();
+    }
+};
+
+// ---------------------------------------------------------------- emu window
+class MikanWindow final : public Frontend::EmuWindow {
+public:
+    MikanWindow(CAMetalLayer* layer, float scale) {
+        window_info.type = Frontend::WindowSystemType::MacOS;
+        window_info.render_surface = (__bridge void*)layer;
+        window_info.render_surface_scale = scale;
+    }
+    void PollEvents() override {}
+};
+
+// ---------------------------------------------------------------- camera
+// Real AVFoundation camera feeding the 3DS CAM service. Frames are
+// converted to the requested size/format (YUV422 or RGB565) on demand.
+class MikanCamera final : public Camera::CameraInterface {
+public:
+    explicit MikanCamera(bool front) : front(front) {}
+    ~MikanCamera() override { StopCapture(); }
+
+    void StartCapture() override {
+        if (session) return;
+        AVCaptureDevicePosition position =
+            front ? AVCaptureDevicePositionFront : AVCaptureDevicePositionBack;
+        AVCaptureDevice* device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInWideAngleCamera
+                                                                     mediaType:AVMediaTypeVideo
+                                                                      position:position];
+        if (!device) return;
+        NSError* error = nil;
+        AVCaptureDeviceInput* input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&error];
+        if (!input) return;
+        session = [AVCaptureSession new];
+        session.sessionPreset = AVCaptureSessionPreset640x480;
+        if ([session canAddInput:input]) [session addInput:input];
+        output = [AVCaptureVideoDataOutput new];
+        output.videoSettings = @{(NSString*)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)};
+        output.alwaysDiscardsLateVideoFrames = YES;
+        queue = dispatch_queue_create("mikan.camera", DISPATCH_QUEUE_SERIAL);
+        [output setSampleBufferDelegate:(id<AVCaptureVideoDataOutputSampleBufferDelegate>)delegate()
+                                  queue:queue];
+        if ([session canAddOutput:output]) [session addOutput:output];
+        dispatch_async(queue, ^{ [session startRunning]; });
+    }
+    void StopCapture() override {
+        if (session) {
+            AVCaptureSession* s = session;
+            session = nil;
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [s stopRunning]; });
+        }
+    }
+    void SetResolution(const Service::CAM::Resolution& resolution) override {
+        width = resolution.width;
+        height = resolution.height;
+    }
+    void SetFlip(Service::CAM::Flip flip_) override { flip = flip_; }
+    void SetEffect(Service::CAM::Effect) override {}
+    void SetFormat(Service::CAM::OutputFormat format_) override { format = format_; }
+    void SetFrameRate(Service::CAM::FrameRate) override {}
+    bool IsPreviewAvailable() override { return session != nil; }
+
+    std::vector<u16> ReceiveFrame() override {
+        std::vector<u8> bgra;
+        int src_w = 0, src_h = 0;
+        {
+            std::lock_guard lock(mutex);
+            bgra = latest;
+            src_w = latest_w;
+            src_h = latest_h;
+        }
+        std::vector<u16> out(static_cast<std::size_t>(width) * height, 0);
+        if (bgra.empty() || src_w == 0 || width == 0 || height == 0) return out;
+        auto sample = [&](int x, int y, int& r, int& g, int& b) {
+            if (flip == Service::CAM::Flip::Horizontal || flip == Service::CAM::Flip::Reverse)
+                x = width - 1 - x;
+            if (flip == Service::CAM::Flip::Vertical || flip == Service::CAM::Flip::Reverse)
+                y = height - 1 - y;
+            const int sx = x * src_w / width;
+            const int sy = y * src_h / height;
+            const u8* px = &bgra[(static_cast<std::size_t>(sy) * src_w + sx) * 4];
+            b = px[0]; g = px[1]; r = px[2];
+        };
+        if (format == Service::CAM::OutputFormat::RGB565) {
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x) {
+                    int r, g, b;
+                    sample(x, y, r, g, b);
+                    out[static_cast<std::size_t>(y) * width + x] =
+                        static_cast<u16>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+                }
+        } else { // YUV422 packed: Y0 U Y1 V per pair, stored as u16 words
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x + 1 < width; x += 2) {
+                    int r0, g0, b0, r1, g1, b1;
+                    sample(x, y, r0, g0, b0);
+                    sample(x + 1, y, r1, g1, b1);
+                    auto yuv = [](int r, int g, int b, int& yy, int& uu, int& vv) {
+                        yy = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+                        uu = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+                        vv = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+                    };
+                    int y0, u0, v0, y1, u1, v1;
+                    yuv(r0, g0, b0, y0, u0, v0);
+                    yuv(r1, g1, b1, y1, u1, v1);
+                    const std::size_t base = static_cast<std::size_t>(y) * width + x;
+                    out[base] = static_cast<u16>((y0 & 0xFF) | (((u0 + u1) / 2 & 0xFF) << 8));
+                    out[base + 1] = static_cast<u16>((y1 & 0xFF) | (((v0 + v1) / 2 & 0xFF) << 8));
+                }
+        }
+        return out;
+    }
+
+    void StoreFrame(const u8* data, int w, int h, std::size_t row_bytes) {
+        std::lock_guard lock(mutex);
+        latest_w = w;
+        latest_h = h;
+        latest.resize(static_cast<std::size_t>(w) * h * 4);
+        for (int y = 0; y < h; ++y)
+            std::memcpy(&latest[static_cast<std::size_t>(y) * w * 4],
+                        data + static_cast<std::size_t>(y) * row_bytes,
+                        static_cast<std::size_t>(w) * 4);
+    }
+
+private:
+    id delegate(); // defined below (ObjC helper)
+    bool front;
+    int width = 640, height = 480;
+    Service::CAM::Flip flip = Service::CAM::Flip::NoFlip;
+    Service::CAM::OutputFormat format = Service::CAM::OutputFormat::YUV422;
+    AVCaptureSession* session = nil;
+    AVCaptureVideoDataOutput* output = nil;
+    dispatch_queue_t queue = nil;
+    std::mutex mutex;
+    std::vector<u8> latest;
+    int latest_w = 0, latest_h = 0;
+};
+
+} // namespace
+
+@interface MKCameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+@property (nonatomic, assign) void* camera; // MikanCamera*
+@end
+@implementation MKCameraDelegate
+- (void)captureOutput:(AVCaptureOutput*)output
+    didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
+           fromConnection:(AVCaptureConnection*)connection {
+    CVImageBufferRef buffer = CMSampleBufferGetImageBuffer(sampleBuffer);
+    if (!buffer || !self.camera) return;
+    CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+    auto* cam = static_cast<MikanCamera*>(self.camera);
+    cam->StoreFrame(static_cast<const u8*>(CVPixelBufferGetBaseAddress(buffer)),
+                    static_cast<int>(CVPixelBufferGetWidth(buffer)),
+                    static_cast<int>(CVPixelBufferGetHeight(buffer)),
+                    CVPixelBufferGetBytesPerRow(buffer));
+    CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+}
+@end
+
+namespace {
+id MikanCamera::delegate() {
+    static MKCameraDelegate* shared = nil;
+    if (!shared) shared = [MKCameraDelegate new];
+    shared.camera = this;
+    return shared;
+}
+
+class MikanCameraFactory final : public Camera::CameraFactory {
+public:
+    std::unique_ptr<Camera::CameraInterface> Create(const std::string& config,
+                                                    const Service::CAM::Flip&) override {
+        return std::make_unique<MikanCamera>(config == "front");
+    }
+    std::unique_ptr<Camera::CameraInterface> CreatePreview(const std::string& config, int, int,
+                                                           const Service::CAM::Flip& flip) override {
+        return Create(config, flip);
+    }
+};
+
+// ---------------------------------------------------------------- keyboard
+class MikanKeyboard final : public Frontend::SoftwareKeyboard {
+public:
+    void Execute(const Frontend::KeyboardConfig& config_) override {
+        Frontend::SoftwareKeyboard::Execute(config_);
+        NSString* hint = [NSString stringWithUTF8String:config.hint_text.c_str()];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MKCoreSession* session = MKCoreSession.sharedSession;
+            if (session.onKeyboard) {
+                session.onKeyboard(hint, ^(NSString* text) {
+                    // button 1 = OK, 0 = cancel in Azahar's convention
+                    this->Finalize(text ? text.UTF8String : "", text ? 1 : 0);
+                });
+            } else {
+                this->Finalize("", 1);
+            }
+        });
+    }
+    void ShowError(const std::string&) override {}
+};
+
+// ---------------------------------------------------------------- settings
+// Always-maximum GPU configuration. No user-facing performance settings;
+// thermal state is the only automatic step-down.
+void ApplyMaxPerformanceSettings() {
+    auto& v = Settings::values;
+    v.use_cpu_jit.SetValue(false);   // excluded at build time; FastInterp only
+    v.use_fastinterp.SetValue(true);
+    v.use_shader_jit.SetValue(false);
+    v.cpu_clock_percentage.SetValue(100);
+    v.is_new_3ds.SetValue(true);
+    v.graphics_api.SetValue(Settings::GraphicsAPI::Vulkan);
+    v.resolution_factor.SetValue(0); // auto: full drawable resolution
+    v.antialiasing.SetValue(Settings::AntiAliasingMethod::MSAAx4);
+    v.async_shader_compilation.SetValue(true);
+    v.async_presentation.SetValue(true);
+    v.use_hw_shader.SetValue(true);
+    v.use_disk_shader_cache.SetValue(true);
+    v.spirv_shader_gen.SetValue(true);
+    v.disable_spirv_optimizer.SetValue(false);
+    v.shaders_accurate_mul.SetValue(true);
+    v.use_vsync.SetValue(true);
+    v.use_display_refresh_rate_detection.SetValue(true);
+    v.texture_sampling.SetValue(Settings::TextureSampling::Linear);
+    v.texture_filter.SetValue(Settings::TextureFilter::Bicubic);
+    v.use_integer_scaling.SetValue(false);
+    v.disable_right_eye_render.SetValue(true);
+    v.render_3d.SetValue(Settings::StereoRenderOption::Off);
+    v.frame_limit.SetValue(100.0);
+    v.audio_emulation.SetValue(Settings::AudioEmulation::HLE);
+    v.enable_audio_stretching.SetValue(true);
+    v.enable_realtime_audio.SetValue(true);
+    v.volume.SetValue(1.0f);
+    v.layout_option.SetValue(Settings::LayoutOption::Default);
+    v.portrait_layout_option.SetValue(Settings::PortraitLayoutOption::PortraitTopFullWidth);
+    v.swap_screen.SetValue(false);
+    v.upright_screen.SetValue(false);
+
+    auto& profile = v.current_input_profile;
+    for (int i = 0; i < Settings::NativeButton::NumButtons; ++i) {
+        profile.buttons[i] = "button:" + std::to_string(i) + ",engine:mikan";
+    }
+    profile.analogs[Settings::NativeAnalog::CirclePad] = "axis:0,engine:mikan";
+    profile.analogs[Settings::NativeAnalog::CStick] = "axis:1,engine:mikan";
+    profile.motion_device = "engine:mikan";
+    profile.touch_device = "engine:emu_window";
+
+    v.camera_name = {"mikan", "mikan", "mikan"};
+    v.camera_config = {"back", "front", "back"};
+    v.camera_flip = {0, 0, 0};
+}
+
+void RegisterFactoriesOnce() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        Input::RegisterFactory<Input::ButtonDevice>("mikan", std::make_shared<ButtonFactory>());
+        Input::RegisterFactory<Input::AnalogDevice>("mikan", std::make_shared<AnalogFactory>());
+        Input::RegisterFactory<Input::MotionDevice>("mikan", std::make_shared<MotionFactory>());
+        Camera::RegisterFactory("mikan", std::make_unique<MikanCameraFactory>());
+    });
+}
+
+// Point the core user dir at Application Support, with cheats/states
+// symlinked into user-visible Documents, and keys.txt copied to sysdata.
+void PrepareUserDirectory() {
+    MKLibrary* library = MKLibrary.sharedLibrary;
+    [library prepareDirectories];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSURL* core = library.coreUserDirectory;
+    auto link = [&](NSString* name, NSURL* target) {
+        NSURL* dest = [core URLByAppendingPathComponent:name];
+        BOOL isDir = NO;
+        if ([fm fileExistsAtPath:dest.path isDirectory:&isDir]) {
+            if ([[fm destinationOfSymbolicLinkAtPath:dest.path error:nil]
+                    isEqualToString:target.path])
+                return;
+            [fm removeItemAtURL:dest error:nil];
+        }
+        [fm createSymbolicLinkAtURL:dest withDestinationURL:target error:nil];
+    };
+    link(@"cheats", library.cheatsDirectory);
+    link(@"states", library.statesDirectory);
+
+    std::string root = core.path.UTF8String;
+    if (root.empty() || root.back() != '/') root += '/';
+    FileUtil::SetUserPath(root);
+    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::SysDataDir));
+    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::CacheDir));
+    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir));
+    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::NANDDir));
+
+    if (library.hasAESKeys) {
+        NSURL* dest = [NSURL fileURLWithPath:
+            [NSString stringWithUTF8String:
+                (FileUtil::GetUserPath(FileUtil::UserPath::SysDataDir) + "keys.txt").c_str()]];
+        [fm removeItemAtURL:dest error:nil];
+        [fm copyItemAtURL:library.aesKeysURL toURL:dest error:nil];
+    }
+}
+
+} // namespace
+
+@interface MKCoreSession ()
+@property (nonatomic, assign) BOOL running;
+@property (nonatomic, assign) uint64_t titleID;
+@end
+
+@implementation MKCoreSession {
+    std::unique_ptr<MikanWindow> _window;
+    std::thread _emuThread;
+    std::thread _presentThread;
+    std::atomic<bool> _stop{false};
+    std::atomic<bool> _paused{false};
+    std::atomic<bool> _loaded{false};
+    CGSize _pixelSize;
+    BOOL _portrait;
+}
+
++ (instancetype)sharedSession {
+    static MKCoreSession* shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ shared = [MKCoreSession new]; });
+    return shared;
+}
+
+- (BOOL)startWithGameURL:(NSURL*)url
+              metalLayer:(CAMetalLayer*)layer
+               pixelSize:(CGSize)pixelSize
+                   error:(NSString**)error {
+    if (self.running) [self stop];
+    (void)g_moltenvk_anchor;
+    RegisterFactoriesOnce();
+    PrepareUserDirectory();
+    ApplyMaxPerformanceSettings();
+
+    auto& system = Core::System::GetInstance();
+    Frontend::RegisterDefaultApplets(system);
+    system.RegisterSoftwareKeyboard(std::make_shared<MikanKeyboard>());
+    system.RegisterMicPermissionCheck([] {
+        return AVAudioSession.sharedInstance.recordPermission == AVAudioSessionRecordPermissionGranted;
+    });
+    [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) { (void)granted; }];
+
+    _pixelSize = pixelSize;
+    _portrait = pixelSize.height > pixelSize.width;
+    _window = std::make_unique<MikanWindow>(layer, (float)layer.contentsScale);
+    _window->UpdateCurrentFramebufferLayout((unsigned)pixelSize.width,
+                                            (unsigned)pixelSize.height, _portrait);
+    _stop = false;
+    _paused = false;
+    _loaded = false;
+    self.running = YES;
+    self.titleID = [MKCoreSession titleIDForGameURL:url];
+
+    std::string path = url.path.UTF8String;
+    __weak MKCoreSession* weakSelf = self;
+    _emuThread = std::thread([weakSelf, path] {
+        MKCoreSession* self_ = weakSelf;
+        auto& system = Core::System::GetInstance();
+        auto result = system.Load(*self_->_window, path);
+        if (result != Core::System::ResultStatus::Success) {
+            std::string details = system.GetStatusDetails();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                MKCoreSession* s = weakSelf;
+                if (!s) return;
+                s.running = NO;
+                if (s.onError) {
+                    s.onError(details.empty()
+                                  ? @"ゲームを読み込めませんでした。aes_keys.txt が必要かもしれません。"
+                                  : [NSString stringWithUTF8String:details.c_str()]);
+                }
+            });
+            return;
+        }
+        self_->_loaded = true;
+        u64 pid = 0;
+        if (system.GetAppLoader().ReadProgramId(pid) == Loader::ResultStatus::Success) {
+            dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.titleID = pid; });
+            system.GPU().ApplyPerProgramSettings(pid);
+        }
+        while (!self_->_stop.load()) {
+            if (self_->_paused.load()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
+            }
+            result = system.RunLoop();
+            if (result == Core::System::ResultStatus::ShutdownRequested) break;
+            if (result != Core::System::ResultStatus::Success) {
+                std::string details = system.GetStatusDetails();
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    MKCoreSession* s = weakSelf;
+                    if (s && s.onError && !details.empty())
+                        s.onError([NSString stringWithUTF8String:details.c_str()]);
+                });
+                break;
+            }
+        }
+        system.Shutdown();
+        self_->_loaded = false;
+        dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.running = NO; });
+    });
+
+    _presentThread = std::thread([weakSelf] {
+        MKCoreSession* self_ = weakSelf;
+        while (!self_->_stop.load()) {
+            if (self_->_loaded.load()) {
+                Core::System::GetInstance().GPU().Renderer().TryPresent(100, false);
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+    });
+    return YES;
+}
+
+- (void)stop {
+    if (!_emuThread.joinable() && !_presentThread.joinable()) {
+        self.running = NO;
+        return;
+    }
+    _stop = true;
+    _paused = false;
+    Core::System::GetInstance().RequestShutdown();
+    if (_emuThread.joinable()) _emuThread.join();
+    if (_presentThread.joinable()) _presentThread.join();
+    _window.reset();
+    self.running = NO;
+    for (auto& button : State().buttons) button = false;
+}
+
+- (void)setPaused:(BOOL)paused { _paused = paused; }
+
+- (void)resizeToPixelSize:(CGSize)pixelSize portrait:(BOOL)portrait {
+    _pixelSize = pixelSize;
+    _portrait = portrait;
+    if (_window) {
+        _window->UpdateCurrentFramebufferLayout((unsigned)pixelSize.width,
+                                                (unsigned)pixelSize.height, portrait);
+    }
+}
+
+- (void)setButton:(MKButton)button pressed:(BOOL)pressed {
+    if (button >= 0 && button < MKButtonCount) State().buttons[button] = pressed;
+}
+- (void)setAnalog:(NSInteger)index x:(float)x y:(float)y {
+    if (index < 0 || index > 1) return;
+    State().analog[index][0] = x;
+    State().analog[index][1] = y;
+}
+- (void)setMotionAccelX:(float)ax y:(float)ay z:(float)az
+                  gyroX:(float)gx y:(float)gy z:(float)gz {
+    State().accel[0] = ax; State().accel[1] = ay; State().accel[2] = az;
+    State().gyro[0] = gx; State().gyro[1] = gy; State().gyro[2] = gz;
+}
+- (void)touchBeganAtPoint:(CGPoint)point {
+    if (_window) _window->TouchPressed((unsigned)point.x, (unsigned)point.y);
+}
+- (void)touchMovedAtPoint:(CGPoint)point {
+    if (_window) _window->TouchMoved((unsigned)point.x, (unsigned)point.y);
+}
+- (void)touchEnded {
+    if (_window) _window->TouchReleased();
+}
+- (CGSize)framebufferSize {
+    if (!_window) return CGSizeZero;
+    const auto& layout = _window->GetFramebufferLayout();
+    return CGSizeMake(layout.width, layout.height);
+}
+- (CGRect)bottomScreenRect {
+    if (!_window) return CGRectZero;
+    const auto& rect = _window->GetFramebufferLayout().bottom_screen;
+    return CGRectMake(rect.left, rect.top, rect.GetWidth(), rect.GetHeight());
+}
+
+- (void)saveStateSlot:(NSInteger)slot {
+    Core::System::GetInstance().SendSignal(Core::System::Signal::Save, (u32)slot);
+}
+- (void)loadStateSlot:(NSInteger)slot {
+    Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot);
+}
+
+- (NSArray<NSDictionary<NSString*, id>*>*)cheats {
+    NSMutableArray* result = [NSMutableArray array];
+    if (!_loaded.load()) return result;
+    for (const auto& cheat : Core::System::GetInstance().CheatEngine().GetCheats()) {
+        [result addObject:@{
+            @"name": [NSString stringWithUTF8String:cheat->GetName().c_str()],
+            @"enabled": @(cheat->IsEnabled()),
+        }];
+    }
+    return result;
+}
+- (void)setCheatEnabled:(BOOL)enabled atIndex:(NSInteger)index {
+    if (!_loaded.load()) return;
+    auto& engine = Core::System::GetInstance().CheatEngine();
+    auto cheats = engine.GetCheats();
+    if (index < 0 || index >= (NSInteger)cheats.size()) return;
+    cheats[(std::size_t)index]->SetEnabled(enabled);
+    if (self.titleID) engine.SaveCheatFile(self.titleID);
+}
+
+- (void)setSwapScreen:(BOOL)swap {
+    Settings::values.swap_screen.SetValue(swap);
+    [self resizeToPixelSize:_pixelSize portrait:_portrait];
+}
+- (void)setSingleScreen:(BOOL)single {
+    Settings::values.layout_option.SetValue(
+        single ? Settings::LayoutOption::SingleScreen : Settings::LayoutOption::Default);
+    [self resizeToPixelSize:_pixelSize portrait:_portrait];
+}
+
++ (uint64_t)titleIDForGameURL:(NSURL*)url {
+    RegisterFactoriesOnce();
+    PrepareUserDirectory();
+    auto loader = Loader::GetLoader(url.path.UTF8String);
+    if (!loader) return 0;
+    u64 pid = 0;
+    return loader->ReadProgramId(pid) == Loader::ResultStatus::Success ? pid : 0;
+}
++ (NSString*)titleForGameURL:(NSURL*)url {
+    RegisterFactoriesOnce();
+    PrepareUserDirectory();
+    auto loader = Loader::GetLoader(url.path.UTF8String);
+    if (!loader) return nil;
+    std::string title;
+    if (loader->ReadTitle(title, false) != Loader::ResultStatus::Success || title.empty())
+        return nil;
+    return [NSString stringWithUTF8String:title.c_str()];
+}
+
+@end
