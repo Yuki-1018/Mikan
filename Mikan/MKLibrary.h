@@ -1,0 +1,45 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// On-disk layout (all inside the app container, user-visible via Files):
+///   Documents/Games/          imported game files (.3ds/.cci/.cxi/.3dsx/.app/.bcxi/.bcci/.bcia)
+///   Documents/System/         aes_keys.txt and other user-supplied system files
+///   Documents/Saves/          save data import/export staging (Manic-compatible)
+///   Documents/States/         save states
+///   Documents/Cheats/         cheat files
+///   Library/Application Support/Mikan/Core/   core user dir (sdmc, shader caches)
+/// Caches deliberately do NOT live in Library/Caches: iOS may purge that
+/// under storage pressure, which would reintroduce shader-compile stutter.
+@interface MKLibrary : NSObject
+
++ (instancetype)sharedLibrary;
+
+@property (nonatomic, readonly) NSURL *gamesDirectory;
+@property (nonatomic, readonly) NSURL *systemDirectory;
+@property (nonatomic, readonly) NSURL *savesDirectory;
+@property (nonatomic, readonly) NSURL *statesDirectory;
+@property (nonatomic, readonly) NSURL *cheatsDirectory;
+@property (nonatomic, readonly) NSURL *coreUserDirectory;
+
+- (void)prepareDirectories;
+
+/// Game files currently in the library, sorted by name.
+- (NSArray<NSURL *> *)gameFiles;
++ (BOOL)isGameFileURL:(NSURL *)url;
+
+/// Copies a security-scoped URL into the library. Returns destination or nil.
+- (nullable NSURL *)importGameFileAtURL:(NSURL *)url error:(NSError **)error;
+- (BOOL)removeGameFileAtURL:(NSURL *)url error:(NSError **)error;
+
+/// aes_keys.txt handling. The app never bundles keys; the user supplies them.
+@property (nonatomic, readonly) NSURL *aesKeysURL;
+@property (nonatomic, readonly) BOOL hasAESKeys;
+/// Validates format (name=hex lines) without logging key material.
+/// Returns the number of parsed keys, or -1 if the file is invalid.
+- (NSInteger)validateAESKeysAtURL:(NSURL *)url;
+- (BOOL)importAESKeysAtURL:(NSURL *)url error:(NSError **)error;
+
+@end
+
+NS_ASSUME_NONNULL_END

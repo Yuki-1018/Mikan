@@ -1,0 +1,6 @@
+ThirdParty/
+build/
+dist/
+*.ipa
+Resources/Icon-*.png
+.DS_Store

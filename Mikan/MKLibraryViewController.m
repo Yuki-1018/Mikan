@@ -1,0 +1,135 @@
+#import "MKLibraryViewController.h"
+#import "MKLibrary.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+@interface MKLibraryViewController () <UIDocumentPickerDelegate>
+@property (nonatomic, copy) NSArray<NSURL *> *games;
+@end
+
+@implementation MKLibraryViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Mikan";
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
+    self.navigationItem.rightBarButtonItem =
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
+                                                      target:self
+                                                      action:@selector(importTapped)];
+    [self reload];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self reload];
+}
+
+- (void)reload {
+    self.games = [MKLibrary.sharedLibrary gameFiles];
+    [self.tableView reloadData];
+    if (self.games.count == 0) {
+        UILabel *empty = [[UILabel alloc] initWithFrame:CGRectZero];
+        empty.text = @"ゲームがありません\n右上の + から、自分で用意した\nゲームファイルを取り込んでください";
+        empty.numberOfLines = 0;
+        empty.textAlignment = NSTextAlignmentCenter;
+        empty.textColor = UIColor.secondaryLabelColor;
+        empty.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        self.tableView.backgroundView = empty;
+        self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    } else {
+        self.tableView.backgroundView = nil;
+        self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
+    }
+}
+
+- (void)importTapped {
+    UIDocumentPickerViewController *picker =
+        [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData]
+                                                                     asCopy:YES];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+    didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSMutableArray<NSString *> *rejected = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        if (![MKLibrary isGameFileURL:url]) {
+            [rejected addObject:url.lastPathComponent];
+            continue;
+        }
+        NSError *error = nil;
+        if (![MKLibrary.sharedLibrary importGameFileAtURL:url error:&error]) {
+            [rejected addObject:url.lastPathComponent];
+        }
+    }
+    [self reload];
+    if (rejected.count > 0) {
+        UIAlertController *alert =
+            [UIAlertController alertControllerWithTitle:@"取り込めませんでした"
+                                                message:[rejected componentsJoinedByString:@"\n"]
+                                         preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    }
+}
+
+#pragma mark - Table
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.games.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView
+         cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"game"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
+                                      reuseIdentifier:@"game"];
+    }
+    NSURL *url = self.games[(NSUInteger)indexPath.row];
+    cell.textLabel.text = url.lastPathComponent.stringByDeletingPathExtension;
+    NSNumber *size = nil;
+    [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@",
+        url.pathExtension.uppercaseString,
+        [NSByteCountFormatter stringFromByteCount:size.longLongValue
+                                       countStyle:NSByteCountFormatterCountStyleFile]];
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"コア統合中"
+                                            message:@"エミュレーションコアは現在統合・検証中です。"
+                                                     "このビルドではまだゲームを起動できません。"
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                              style:UIAlertActionStyleDefault
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
+    trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSURL *url = self.games[(NSUInteger)indexPath.row];
+    UIContextualAction *delete =
+        [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
+                                                title:@"削除"
+                                              handler:^(UIContextualAction *action,
+                                                        UIView *sourceView,
+                                                        void (^completion)(BOOL)) {
+            NSError *error = nil;
+            BOOL ok = [MKLibrary.sharedLibrary removeGameFileAtURL:url error:&error];
+            [self reload];
+            completion(ok);
+        }];
+    return [UISwipeActionsConfiguration configurationWithActions:@[delete]];
+}
+
+@end

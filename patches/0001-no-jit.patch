@@ -1,0 +1,150 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 814863e..bbd76fb 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -551,19 +551,8 @@ if (ENABLE_FFMPEG)
+     target_include_directories(citra_core PRIVATE ${FFMPEG_INCLUDE_DIRS})
+ endif()
+ 
+-if ("x86_64" IN_LIST ARCHITECTURE OR "arm64" IN_LIST ARCHITECTURE)
+-    target_sources(citra_core PRIVATE
+-        arm/dynarmic/arm_dynarmic.cpp
+-        arm/dynarmic/arm_dynarmic.h
+-        arm/dynarmic/arm_dynarmic_cp15.cpp
+-        arm/dynarmic/arm_dynarmic_cp15.h
+-        arm/dynarmic/arm_exclusive_monitor.cpp
+-        arm/dynarmic/arm_exclusive_monitor.h
+-        arm/dynarmic/arm_tick_counts.cpp
+-        arm/dynarmic/arm_tick_counts.h
+-    )
+-    target_link_libraries(citra_core PRIVATE dynarmic)
+-endif()
++# Mikan: the Dynarmic CPU JIT is unconditionally excluded (App Store build,
++# no sideload variant). FastInterp is the only CPU core besides DynCom.
+ 
+ # FastInterp's dispatch loop requires GCC/Clang computed goto; MSVC builds
+ # fall back to DynCom when the JIT is off.
+diff --git a/src/core/arm/exclusive_monitor.cpp b/src/core/arm/exclusive_monitor.cpp
+index 5ba6dc9..5172002 100644
+--- a/src/core/arm/exclusive_monitor.cpp
++++ b/src/core/arm/exclusive_monitor.cpp
+@@ -1,10 +1,6 @@
+ // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
+-#include "common/arch.h"
+-#if CITRA_ARCH(x86_64) || CITRA_ARCH(arm64)
+-#include "core/arm/dynarmic/arm_exclusive_monitor.h"
+-#endif
+ #include "common/settings.h"
+ #include "core/arm/exclusive_monitor.h"
+ #include "core/memory.h"
+@@ -15,11 +11,6 @@ ExclusiveMonitor::~ExclusiveMonitor() = default;
+ 
+ std::unique_ptr<Core::ExclusiveMonitor> MakeExclusiveMonitor(Memory::MemorySystem& memory,
+                                                              std::size_t num_cores) {
+-#if CITRA_ARCH(x86_64) || CITRA_ARCH(arm64)
+-    if (Settings::values.use_cpu_jit) {
+-        return std::make_unique<Core::DynarmicExclusiveMonitor>(memory, num_cores);
+-    }
+-#endif
+     // TODO(merry): Passthrough exclusive monitor
+     return nullptr;
+ }
+diff --git a/src/core/core.cpp b/src/core/core.cpp
+index 9ddbbdb..1b2a1d6 100644
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -19,9 +19,6 @@
+ #include "core/hle/service/cam/cam.h"
+ #include "core/hle/service/hid/hid.h"
+ #include "core/hle/service/ir/ir_user.h"
+-#if CITRA_ARCH(x86_64) || CITRA_ARCH(arm64)
+-#include "core/arm/dynarmic/arm_dynarmic.h"
+-#endif
+ #include "core/arm/dyncom/arm_dyncom.h"
+ #ifdef HAVE_FASTINTERP
+ #include "core/arm/fastinterp/fastinterp.h"
+@@ -639,21 +636,9 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
+ 
+     exclusive_monitor = MakeExclusiveMonitor(*memory, num_cores);
+     cpu_cores.reserve(num_cores);
+-    if (Settings::values.use_cpu_jit) {
+-#if CITRA_ARCH(x86_64) || CITRA_ARCH(arm64)
+-        for (u32 i = 0; i < num_cores; ++i) {
+-            cpu_cores.push_back(std::make_shared<ARM_Dynarmic>(
+-                *this, *memory, i, timing->GetTimer(i), *exclusive_monitor));
+-        }
+-#else
+-        for (u32 i = 0; i < num_cores; ++i) {
+-            cpu_cores.push_back(
+-                std::make_shared<ARM_DynCom>(*this, *memory, USER32MODE, i, timing->GetTimer(i)));
+-        }
+-        LOG_WARNING(Core, "CPU JIT requested, but Dynarmic not available");
+-#endif
++    // Mikan: no CPU JIT. FastInterp when available, DynCom otherwise.
+ #ifdef HAVE_FASTINTERP
+-    } else if (Settings::values.use_fastinterp) {
++    if (Settings::values.use_fastinterp) {
+         for (u32 i = 0; i < num_cores; ++i) {
+             cpu_cores.push_back(std::make_shared<FastInterp::ARM_FastInterp>(*this, *memory, i,
+                                                                              timing->GetTimer(i)));
+diff --git a/src/video_core/CMakeLists.txt b/src/video_core/CMakeLists.txt
+index 1eafa2d..13bdf94 100644
+--- a/src/video_core/CMakeLists.txt
++++ b/src/video_core/CMakeLists.txt
+@@ -86,12 +86,6 @@ add_library(video_core STATIC EXCLUDE_FROM_ALL
+     shader/shader.h
+     shader/shader_interpreter.cpp
+     shader/shader_interpreter.h
+-    shader/shader_jit.cpp
+-    shader/shader_jit.h
+-    shader/shader_jit_a64_compiler.cpp
+-    shader/shader_jit_a64_compiler.h
+-    shader/shader_jit_x64_compiler.cpp
+-    shader/shader_jit_x64_compiler.h
+     texture/etc1.cpp
+     texture/etc1.h
+     texture/texture_decode.cpp
+@@ -223,13 +217,8 @@ create_target_directory_groups(video_core)
+ target_link_libraries(video_core PUBLIC citra_common citra_core)
+ target_link_libraries(video_core PRIVATE Boost::serialization dds-ktx json-headers nihstro-headers tsl::robin_map)
+ 
+-if ("x86_64" IN_LIST ARCHITECTURE)
+-    target_link_libraries(video_core PUBLIC xbyak)
+-endif()
+-
+-if ("arm64" IN_LIST ARCHITECTURE)
+-    target_link_libraries(video_core PUBLIC oaknut)
+-endif()
++# Mikan: the PICA shader JIT (oaknut/xbyak code generation) is
++# unconditionally excluded; the shader interpreter is used instead.
+ 
+ if (CITRA_USE_PRECOMPILED_HEADERS)
+     target_precompile_headers(video_core PRIVATE precompiled_headers.h)
+diff --git a/src/video_core/shader/shader.cpp b/src/video_core/shader/shader.cpp
+index 61128d2..be6d834 100644
+--- a/src/video_core/shader/shader.cpp
++++ b/src/video_core/shader/shader.cpp
+@@ -4,19 +4,12 @@
+ 
+ #include "common/arch.h"
+ #include "video_core/shader/shader_interpreter.h"
+-#if CITRA_ARCH(x86_64) || CITRA_ARCH(arm64)
+-#include "video_core/shader/shader_jit.h"
+-#endif
+ #include "video_core/shader/shader.h"
+ 
+ namespace Pica {
+ 
+-std::unique_ptr<ShaderEngine> CreateEngine(bool use_jit) {
+-#if CITRA_ARCH(x86_64) || CITRA_ARCH(arm64)
+-    if (use_jit) {
+-        return std::make_unique<Shader::JitEngine>();
+-    }
+-#endif
++std::unique_ptr<ShaderEngine> CreateEngine(bool /*use_jit*/) {
++    // Mikan: no shader JIT; always the interpreter engine.
+ 
+     return std::make_unique<Shader::InterpreterEngine>();
+ }
