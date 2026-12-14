@@ -1,0 +1,61 @@
+name: build-ios
+
+# Builds Mikan (Azahar core with all JITs excluded + frontend) for iOS arm64
+# and packages an unsigned IPA. Based on Azahar's own iOS CI configuration.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decode icons
+        run: sh ./scripts/decode-icons.sh
+
+      - name: Fetch Azahar core (pinned) and apply patches
+        run: sh ./scripts/fetch-azahar.sh
+
+      - name: Configure (Xcode, iOS arm64, no JIT)
+        run: |
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DIOS=ON \
+            -DCMAKE_C_FLAGS=-DIOS \
+            -DCMAKE_CXX_FLAGS=-DIOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+
+      - name: Build
+        run: cmake --build build --config Release -- -quiet
+
+      - name: Verify no JIT code is present
+        run: |
+          APP=$(find build -name 'Mikan.app' -type d | head -1)
+          echo "app: $APP"
+          if nm "$APP/Mikan" 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine'; then
+            echo "ERROR: JIT symbols found in app binary" >&2
+            exit 1
+          fi
+          echo "OK: no JIT symbols (Dynarmic/oaknut/JitEngine)"
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find build -name 'Mikan.app' -type d | head -1)
+          mkdir -p Payload dist
+          cp -R "$APP" Payload/
+          rm -rf Payload/Mikan.app/_CodeSignature Payload/Mikan.app/embedded.mobileprovision
+          zip -qry dist/Mikan-unsigned.ipa Payload
+          ls -lh dist/
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mikan-unsigned-ipa
+          path: dist/Mikan-unsigned.ipa
