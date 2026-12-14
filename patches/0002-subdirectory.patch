@@ -120,3 +120,16 @@ index 1f47eb0..ceac128 100644
          add_subdirectory(spirv-headers EXCLUDE_FROM_ALL)
      endif()
  
+diff --git a/src/common/CMakeLists.txt b/src/common/CMakeLists.txt
+index 5a00858..663a766 100644
+--- a/src/common/CMakeLists.txt
++++ b/src/common/CMakeLists.txt
+@@ -110,7 +110,7 @@ add_library(citra_common STATIC EXCLUDE_FROM_ALL
+     zstd_compression.h
+   )
+ 
+-target_include_directories(citra_common PUBLIC ${CMAKE_BINARY_DIR}/src)
++target_include_directories(citra_common PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/..)
+ 
+ if (UNIX AND NOT APPLE)
+   target_sources(citra_common PRIVATE
