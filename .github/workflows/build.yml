@@ -65,10 +65,10 @@ jobs:
 
       - name: Configure (Ninja, iOS arm64, no JIT)
         run: |
+          set -o pipefail
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_SYSROOT=iphoneos \
             -DIOS=ON \
             -DCMAKE_C_FLAGS=-DIOS \
             -DCMAKE_CXX_FLAGS=-DIOS \
@@ -78,7 +78,18 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+            2>&1 | tee configure.log
+
+      - name: Show configure log on failure
+        if: failure()
+        run: |
+          {
+            echo '### Configure log (tail)'
+            echo '```'
+            tail -n 120 configure.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build
         run: |
