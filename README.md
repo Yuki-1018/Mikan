@@ -1,5 +1,7 @@
 # Mikan3D
 
+CI status: building the Azahar core (all JITs excluded) for iOS arm64 on GitHub Actions.
+
 JITを一切使わない、App Store配布を前提としたiOS向けNintendo 3DSエミュレータ。
 
 - CPU: AzaharのFastInterp（JITなし環境向けインタプリタ）。Dynarmic JITはビルドから完全に除外する
