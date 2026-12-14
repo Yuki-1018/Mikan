@@ -104,6 +104,7 @@ target_link_libraries(Mikan PRIVATE
     "-framework QuartzCore"
     "-framework CoreGraphics"
     "-framework IOSurface"
+    "-framework UniformTypeIdentifiers"
 )
 
 set_target_properties(Mikan PROPERTIES
