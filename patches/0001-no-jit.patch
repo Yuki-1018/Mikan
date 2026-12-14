@@ -1,3 +1,55 @@
+diff --git a/externals/CMakeLists.txt b/externals/CMakeLists.txt
+index 50dd278..1f47eb0 100644
+--- a/externals/CMakeLists.txt
++++ b/externals/CMakeLists.txt
+@@ -91,46 +91,7 @@ else()
+ endif()
+ 
+ 
+-# Xbyak
+-if ("x86_64" IN_LIST ARCHITECTURE)
+-    if(USE_SYSTEM_XBYAK)
+-        find_package(xbyak REQUIRED)
+-        add_library(xbyak INTERFACE)
+-        target_link_libraries(xbyak INTERFACE xbyak::xbyak)
+-    else()
+-        add_subdirectory(xbyak EXCLUDE_FROM_ALL)
+-    endif()
+-endif()
+-
+-# Oaknut
+-if ("arm64" IN_LIST ARCHITECTURE)
+-    if(USE_SYSTEM_OAKNUT)
+-        find_package(oaknut REQUIRED)
+-        add_library(oaknut INTERFACE)
+-        target_link_libraries(oaknut INTERFACE merry::oaknut)
+-    else()
+-        add_subdirectory(oaknut EXCLUDE_FROM_ALL)
+-    endif()
+-endif()
+-
+-# Dynarmic
+-if ("x86_64" IN_LIST ARCHITECTURE OR "arm64" IN_LIST ARCHITECTURE)
+-    if(USE_SYSTEM_DYNARMIC)
+-        find_package(dynarmic REQUIRED)
+-        add_library(dynarmic INTERFACE)
+-        target_link_libraries(dynarmic INTERFACE dynarmic::dynarmic)
+-        # The dynarmic package's cmake files are helpfully completely silent
+-        # so we have to inform the user of its status ourselves
+-        if(TARGET dynarmic::dynarmic)
+-            message(STATUS "Found dynarmic")
+-        endif()
+-    else()
+-        set(DYNARMIC_TESTS OFF CACHE BOOL "")
+-        set(DYNARMIC_FRONTENDS "A32" CACHE STRING "")
+-        set(DYNARMIC_USE_PRECOMPILED_HEADERS ${CITRA_USE_PRECOMPILED_HEADERS} CACHE BOOL "")
+-        add_subdirectory(dynarmic EXCLUDE_FROM_ALL)
+-    endif()
+-endif()
++# Mikan: Xbyak, Oaknut and Dynarmic (JIT code generators) are not added.
+ 
+ # getopt
+ if (MSVC)
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 index 814863e..bbd76fb 100644
 --- a/src/core/CMakeLists.txt
