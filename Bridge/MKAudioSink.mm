@@ -14,25 +14,31 @@
 #include "audio_core/sink.h"
 #include "common/common_types.h"
 
+namespace Core {
+class System;
+}
 namespace AudioCore {
 namespace {
 
 constexpr double kDSPRate = 32728.0;
 
+double PreferredOutputRate() {
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    [session setCategory:AVAudioSessionCategoryPlayAndRecord
+                    mode:AVAudioSessionModeDefault
+                 options:AVAudioSessionCategoryOptionDefaultToSpeaker |
+                         AVAudioSessionCategoryOptionAllowBluetoothA2DP
+                   error:nil];
+    [session setPreferredSampleRate:48000 error:nil];
+    [session setPreferredIOBufferDuration:0.005 error:nil];
+    [session setActive:YES error:nil];
+    return session.sampleRate > 0 ? session.sampleRate : 48000.0;
+}
+
 class MikanSink final : public Sink {
 public:
-    MikanSink() : drc(kDSPRate, 48000.0, 32728) {
+    MikanSink() : outputRate(PreferredOutputRate()), drc(kDSPRate, outputRate, 32728) {
         AVAudioSession* session = AVAudioSession.sharedInstance;
-        [session setCategory:AVAudioSessionCategoryPlayAndRecord
-                        mode:AVAudioSessionModeDefault
-                     options:AVAudioSessionCategoryOptionDefaultToSpeaker |
-                             AVAudioSessionCategoryOptionAllowBluetoothA2DP
-                       error:nil];
-        [session setPreferredSampleRate:48000 error:nil];
-        [session setPreferredIOBufferDuration:0.005 error:nil];
-        [session setActive:YES error:nil];
-        outputRate = session.sampleRate > 0 ? session.sampleRate : 48000.0;
-        drc = mikan::AudioDRC(kDSPRate, outputRate, 32728);
         BOOL bluetooth = NO;
         for (AVAudioSessionPortDescription* port in session.currentRoute.outputs) {
             if ([port.portType isEqualToString:AVAudioSessionPortBluetoothA2DP] ||
@@ -91,8 +97,8 @@ public:
     void SetPaused(bool paused_) override { paused = paused_; }
 
 private:
+    double outputRate;
     mikan::AudioDRC drc;
-    double outputRate = 48000.0;
     std::atomic<bool> paused{false};
     AVAudioEngine* engine = nil;
     AVAudioSourceNode* sourceNode = nil;
