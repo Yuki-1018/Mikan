@@ -424,11 +424,20 @@ void PrepareUserDirectory() {
     std::unique_ptr<MikanWindow> _window;
     std::thread _emuThread;
     std::thread _presentThread;
-    std::atomic<bool> _stop{false};
-    std::atomic<bool> _paused{false};
-    std::atomic<bool> _loaded{false};
+    std::atomic<bool> _stop;
+    std::atomic<bool> _paused;
+    std::atomic<bool> _loaded;
     CGSize _pixelSize;
     BOOL _portrait;
+}
+
+- (instancetype)init {
+    if (self = [super init]) {
+        _stop = false;
+        _paused = false;
+        _loaded = false;
+    }
+    return self;
 }
 
 + (instancetype)sharedSession {
