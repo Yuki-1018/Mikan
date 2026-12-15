@@ -73,7 +73,7 @@ diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 index 814863e..bbd76fb 100644
 --- a/src/core/CMakeLists.txt
 +++ b/src/core/CMakeLists.txt
-@@ -551,19 +551,8 @@ if (ENABLE_FFMPEG)
+@@ -551,19 +551,13 @@ if (ENABLE_FFMPEG)
      target_include_directories(citra_core PRIVATE ${FFMPEG_INCLUDE_DIRS})
  endif()
  
@@ -92,6 +92,11 @@ index 814863e..bbd76fb 100644
 -endif()
 +# Mikan: the Dynarmic CPU JIT is unconditionally excluded (App Store build,
 +# no sideload variant). FastInterp is the only CPU core besides DynCom.
++# arm_tick_counts is a plain timing table FastInterp also uses; keep it.
++target_sources(citra_core PRIVATE
++    arm/dynarmic/arm_tick_counts.cpp
++    arm/dynarmic/arm_tick_counts.h
++)
  
  # FastInterp's dispatch loop requires GCC/Clang computed goto; MSVC builds
  # fall back to DynCom when the JIT is off.
