@@ -284,7 +284,8 @@
     CGFloat d = portrait ? 56 : 50;      // face button diameter
     CGFloat stick = portrait ? 104 : 92;
 
-    auto place = ^(NSInteger tag, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
+    void (^place)(NSInteger, CGFloat, CGFloat, CGFloat, CGFloat) =
+        ^(NSInteger tag, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
         [self controlWithTag:tag].frame = CGRectMake(x, y, w, h);
     };
     // Right cluster: X top, Y left, A right, B bottom
@@ -363,7 +364,8 @@
     GCExtendedGamepad *pad = controller.extendedGamepad;
     if (!pad) return;
     self.controlsView.hidden = YES;
-    auto bind = ^(GCControllerButtonInput *input, MKButton button) {
+    void (^bind)(GCControllerButtonInput *, MKButton) =
+        ^(GCControllerButtonInput *input, MKButton button) {
         input.pressedChangedHandler = ^(GCControllerButtonInput *b, float value, BOOL pressed) {
             [MKCoreSession.sharedSession setButton:button pressed:pressed];
         };
@@ -433,7 +435,7 @@
                                             message:nil
                                      preferredStyle:UIAlertControllerStyleActionSheet];
     __weak MKPlayViewController *weakSelf = self;
-    auto resume = ^{
+    void (^resume)(void) = ^{
         [MKCoreSession.sharedSession setPaused:NO];
     };
     [menu addAction:[UIAlertAction actionWithTitle:@"再開"
