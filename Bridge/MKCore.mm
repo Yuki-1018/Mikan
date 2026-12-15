@@ -608,7 +608,7 @@ void PrepareUserDirectory() {
     State().analog[index][1] = y;
 }
 - (void)setMotionAccelX:(float)ax y:(float)ay z:(float)az
-                  gyroX:(float)gx y:(float)gy z:(float)gz {
+                  gyroX:(float)gx gyroY:(float)gy gyroZ:(float)gz {
     State().accel[0] = ax; State().accel[1] = ay; State().accel[2] = az;
     State().gyro[0] = gx; State().gyro[1] = gy; State().gyro[2] = gz;
 }

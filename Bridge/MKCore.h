@@ -43,7 +43,7 @@ typedef NS_ENUM(NSInteger, MKButton) {
 - (void)setAnalog:(NSInteger)index x:(float)x y:(float)y;
 /// accel in g, gyro in deg/s (device motion).
 - (void)setMotionAccelX:(float)ax y:(float)ay z:(float)az
-                  gyroX:(float)gx y:(float)gy z:(float)gz;
+                  gyroX:(float)gx gyroY:(float)gy gyroZ:(float)gz;
 /// Touch in framebuffer pixel coordinates of the current layout.
 - (void)touchBeganAtPoint:(CGPoint)point;
 - (void)touchMovedAtPoint:(CGPoint)point;
