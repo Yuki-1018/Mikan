@@ -70,6 +70,7 @@ add_executable(Mikan MACOSX_BUNDLE
 set_source_files_properties(${MIKAN_ICONS} PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 
+target_compile_definitions(Mikan PRIVATE ENABLE_VULKAN)
 target_include_directories(Mikan PRIVATE
     Mikan
     Bridge

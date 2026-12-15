@@ -83,7 +83,7 @@ public:
 };
 class MotionDevice final : public Input::MotionDevice {
 public:
-    std::tuple<Vec3<float>, Vec3<float>> GetStatus() const override {
+    std::tuple<Common::Vec3<float>, Common::Vec3<float>> GetStatus() const override {
         auto& s = State();
         return {{s.accel[0].load(), s.accel[1].load(), s.accel[2].load()},
                 {s.gyro[0].load(), s.gyro[1].load(), s.gyro[2].load()}};
