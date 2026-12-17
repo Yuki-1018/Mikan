@@ -55,6 +55,12 @@ typedef NS_ENUM(NSInteger, MKButton) {
 @property (nonatomic, readonly) CGRect bottomScreenRect;
 
 - (void)saveStateSlot:(NSInteger)slot;
+/// Auto state save lives in its own slot (10), separate from manual 1-5.
+@property (nonatomic, readonly) BOOL hasAutoState;
+@property (nonatomic, readonly, nullable) NSDate *autoStateDate;
+- (void)loadAutoState;
+/// 1 = normal speed; frame limit scales, audio stretching keeps pitch sane.
+- (void)setSpeedMultiplier:(double)multiplier;
 - (void)loadStateSlot:(NSInteger)slot;
 /// Each: @{name, enabled}. Empty until the game has booted.
 - (NSArray<NSDictionary<NSString *, id> *> *)cheats;

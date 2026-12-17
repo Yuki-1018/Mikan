@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "No recognizable save data was found";
 "error.save.badTitleID" = "Invalid title ID";
 "error.save.nothingToExport" = "No save data to export";
+"play.speed" = "Speed";
+"settings.autoSave" = "Auto Save State";
+"settings.autoSave.footer" = "Saves automatically every 60 seconds into a separate slot, so a crash loses at most one minute.";
+"play.autoSave.title" = "Resume from Auto Save";
+"play.autoSave.message" = "An auto save state from %@ exists. Resume from it?";
+"play.autoSave.resume" = "Resume";
+"play.autoSave.fresh" = "Start Fresh";

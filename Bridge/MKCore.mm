@@ -560,6 +560,20 @@ void PrepareUserDirectory() {
             while (!self_->_stop.load()) {
                 std::this_thread::sleep_for(std::chrono::seconds(2));
                 if (!self_->_loaded.load() || self_->_paused.load()) continue;
+                // Auto state save every ~60s into its own slot (10), so a
+                // crash loses at most a minute. Default on; Settings toggle.
+                static int autoSaveTicks = 0;
+                if (++autoSaveTicks >= 30) {
+                    autoSaveTicks = 0;
+                    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+                    BOOL enabled = [defaults objectForKey:@"MKAutoStateSave"]
+                                       ? [defaults boolForKey:@"MKAutoStateSave"]
+                                       : YES;
+                    if (enabled && !self_->_stop.load()) {
+                        Core::System::GetInstance().SendSignal(
+                            Core::System::Signal::Save, 10);
+                    }
+                }
                 auto stats = Core::System::GetInstance().GetAndResetPerfStats();
                 NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
                 u32 cap = initial;
@@ -676,6 +690,34 @@ void PrepareUserDirectory() {
 
 - (void)saveStateSlot:(NSInteger)slot {
     Core::System::GetInstance().SendSignal(Core::System::Signal::Save, (u32)slot);
+}
+
+static NSURL* AutoStateURL(uint64_t titleID) {
+    if (!titleID) return nil;
+    NSString* name = [NSString stringWithFormat:@"%016llX.10.cst",
+                      (unsigned long long)titleID];
+    return [MKLibrary.sharedLibrary.statesDirectory URLByAppendingPathComponent:name];
+}
+
+- (BOOL)hasAutoState {
+    NSURL* url = AutoStateURL(self.titleID);
+    return url && [NSFileManager.defaultManager fileExistsAtPath:url.path];
+}
+
+- (NSDate*)autoStateDate {
+    NSURL* url = AutoStateURL(self.titleID);
+    if (!url) return nil;
+    return [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil]
+        [NSFileModificationDate];
+}
+
+- (void)loadAutoState { [self loadStateSlot:10]; }
+
+- (void)setSpeedMultiplier:(double)multiplier {
+    if (multiplier < 0.25) multiplier = 0.25;
+    if (multiplier > 8) multiplier = 8;
+    Settings::values.frame_limit.SetValue(100.0 * multiplier);
+    Settings::ApplySettings();
 }
 - (void)loadStateSlot:(NSInteger)slot {
     Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot);

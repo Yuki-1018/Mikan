@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "Nenhum dado salvo reconhecível foi encontrado";
 "error.save.badTitleID" = "ID de título inválido";
 "error.save.nothingToExport" = "Nenhum dado salvo para exportar";
+"play.speed" = "Velocidade";
+"settings.autoSave" = "Salvamento automático";
+"settings.autoSave.footer" = "Salva a cada 60 segundos em um slot separado; uma falha perde no máximo um minuto.";
+"play.autoSave.title" = "Continuar do salvamento automático";
+"play.autoSave.message" = "Existe um salvamento automático de %@. Continuar?";
+"play.autoSave.resume" = "Continuar";
+"play.autoSave.fresh" = "Começar de novo";

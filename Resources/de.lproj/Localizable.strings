@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "Keine erkennbaren Speicherstände gefunden";
 "error.save.badTitleID" = "Ungültige Titel-ID";
 "error.save.nothingToExport" = "Keine Speicherstände zum Exportieren";
+"play.speed" = "Geschwindigkeit";
+"settings.autoSave" = "Automatisches Speichern";
+"settings.autoSave.footer" = "Speichert alle 60 Sekunden in einem eigenen Slot; ein Absturz kostet höchstens eine Minute.";
+"play.autoSave.title" = "Auto-Speicherstand fortsetzen";
+"play.autoSave.message" = "Ein Auto-Speicherstand von %@ existiert. Fortsetzen?";
+"play.autoSave.resume" = "Fortsetzen";
+"play.autoSave.fresh" = "Neu starten";

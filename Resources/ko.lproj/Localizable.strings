@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "인식할 수 있는 세이브 데이터가 없습니다";
 "error.save.badTitleID" = "타이틀 ID가 올바르지 않습니다";
 "error.save.nothingToExport" = "내보낼 세이브 데이터가 없습니다";
+"play.speed" = "속도";
+"settings.autoSave" = "자동 스테이트 세이브";
+"settings.autoSave.footer" = "60초마다 별도 슬롯에 자동 저장합니다. 충돌해도 최대 1분만 잃습니다.";
+"play.autoSave.title" = "자동 세이브에서 재개";
+"play.autoSave.message" = "%@의 자동 세이브가 있습니다. 재개할까요?";
+"play.autoSave.resume" = "재개";
+"play.autoSave.fresh" = "처음부터";

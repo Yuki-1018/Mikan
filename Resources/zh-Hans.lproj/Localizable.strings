@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "未找到可识别的存档数据";
 "error.save.badTitleID" = "标题 ID 无效";
 "error.save.nothingToExport" = "没有可导出的存档数据";
+"play.speed" = "速度";
+"settings.autoSave" = "自动即时存档";
+"settings.autoSave.footer" = "每60秒自动保存到独立槽位，崩溃最多损失一分钟。";
+"play.autoSave.title" = "从自动存档继续";
+"play.autoSave.message" = "存在 %@ 的自动存档。要继续吗？";
+"play.autoSave.resume" = "继续";
+"play.autoSave.fresh" = "重新开始";

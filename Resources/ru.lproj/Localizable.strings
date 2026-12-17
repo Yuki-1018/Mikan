@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "Распознаваемые данные сохранения не найдены";
 "error.save.badTitleID" = "Неверный ID заголовка";
 "error.save.nothingToExport" = "Нет данных сохранения для экспорта";
+"play.speed" = "Скорость";
+"settings.autoSave" = "Автосохранение";
+"settings.autoSave.footer" = "Сохраняет каждые 60 секунд в отдельный слот; сбой теряет не более минуты.";
+"play.autoSave.title" = "Продолжить с автосохранения";
+"play.autoSave.message" = "Есть автосохранение от %@. Продолжить?";
+"play.autoSave.resume" = "Продолжить";
+"play.autoSave.fresh" = "Начать заново";

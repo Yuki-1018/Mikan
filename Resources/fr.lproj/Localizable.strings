@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "Aucune donnée de sauvegarde reconnaissable";
 "error.save.badTitleID" = "ID de titre invalide";
 "error.save.nothingToExport" = "Aucune donnée de sauvegarde à exporter";
+"play.speed" = "Vitesse";
+"settings.autoSave" = "Sauvegarde automatique";
+"settings.autoSave.footer" = "Sauvegarde toutes les 60 secondes dans un emplacement séparé ; un plantage perd au plus une minute.";
+"play.autoSave.title" = "Reprendre la sauvegarde auto";
+"play.autoSave.message" = "Une sauvegarde automatique du %@ existe. Reprendre ?";
+"play.autoSave.resume" = "Reprendre";
+"play.autoSave.fresh" = "Recommencer";

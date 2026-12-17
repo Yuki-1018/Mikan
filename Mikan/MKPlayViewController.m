@@ -125,6 +125,7 @@
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL swapScreen;
 @property (nonatomic, assign) BOOL singleScreen;
+@property (nonatomic, assign) double speedMultiplier;
 @end
 
 @implementation MKPlayViewController
@@ -142,6 +143,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.speedMultiplier = 1;
     self.view.backgroundColor = UIColor.blackColor;
     _metalView = [MKMetalView new];
     _metalView.frame = self.view.bounds;
@@ -241,6 +243,33 @@
                                        metalLayer:layer
                                         pixelSize:layer.drawableSize
                                             error:&error];
+    // Offer to resume from the auto state save (separate from manual slots).
+    __weak MKPlayViewController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{
+        MKPlayViewController *self_ = weakSelf;
+        if (!self_ || !MKCoreSession.sharedSession.hasAutoState) return;
+        NSDateFormatter *formatter = [NSDateFormatter new];
+        formatter.dateStyle = NSDateFormatterShortStyle;
+        formatter.timeStyle = NSDateFormatterShortStyle;
+        NSString *when = [formatter stringFromDate:MKCoreSession.sharedSession.autoStateDate];
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"play.autoSave.title", nil)
+                             message:[NSString stringWithFormat:
+                                          NSLocalizedString(@"play.autoSave.message", nil), when]
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"play.autoSave.resume", nil)
+                                       style:UIAlertActionStyleDefault
+                                     handler:^(UIAlertAction *a) {
+                                         [MKCoreSession.sharedSession loadAutoState];
+                                     }]];
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"play.autoSave.fresh", nil)
+                                       style:UIAlertActionStyleCancel
+                                     handler:nil]];
+        [self_ presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 - (void)quit {
@@ -451,6 +480,11 @@
                                             handler:^(UIAlertAction *a) {
                                                 [weakSelf stateMenuSaving:NO];
                                             }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.speed", nil)
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+                                                [weakSelf speedMenu];
+                                            }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.cheats", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) { [weakSelf cheatMenu]; }]];
@@ -473,6 +507,34 @@
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.quit", nil)
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *a) { [weakSelf quit]; }]];
+    menu.popoverPresentationController.sourceView = self.view;
+    menu.popoverPresentationController.sourceRect = CGRectMake(12, 12, 40, 40);
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)speedMenu {
+    UIAlertController *menu =
+        [UIAlertController alertControllerWithTitle:NSLocalizedString(@"play.speed", nil)
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSNumber *speed in @[@0.5, @1, @2, @3, @4]) {
+        NSString *title = [NSString stringWithFormat:@"%@%@x",
+                           [speed doubleValue] == self.speedMultiplier ? @"✓ " : @"　",
+                           speed];
+        [menu addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) {
+                                                    self.speedMultiplier = [speed doubleValue];
+                                                    [MKCoreSession.sharedSession
+                                                        setSpeedMultiplier:self.speedMultiplier];
+                                                    [MKCoreSession.sharedSession setPaused:NO];
+                                                }]];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction *a) {
+                                                [MKCoreSession.sharedSession setPaused:NO];
+                                            }]];
     menu.popoverPresentationController.sourceView = self.view;
     menu.popoverPresentationController.sourceRect = CGRectMake(12, 12, 40, 40);
     [self presentViewController:menu animated:YES completion:nil];

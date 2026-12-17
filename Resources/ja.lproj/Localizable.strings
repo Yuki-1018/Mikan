@@ -56,3 +56,10 @@
 "error.save.unrecognized" = "セーブデータとして認識できるファイルがありませんでした";
 "error.save.badTitleID" = "タイトルIDが正しくありません";
 "error.save.nothingToExport" = "書き出すセーブデータがありません";
+"play.speed" = "速度";
+"settings.autoSave" = "自動ステートセーブ";
+"settings.autoSave.footer" = "プレイ中60秒ごとに、手動スロットとは別枠へ自動保存します。クラッシュしても最大1分分のロスで済みます。";
+"play.autoSave.title" = "自動セーブから再開";
+"play.autoSave.message" = "%@ の自動ステートセーブがあります。再開しますか？";
+"play.autoSave.resume" = "再開する";
+"play.autoSave.fresh" = "最初から";
