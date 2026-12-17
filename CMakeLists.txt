@@ -128,6 +128,9 @@ target_link_libraries(Mikan PRIVATE
 )
 
 target_link_options(Mikan PRIVATE "LINKER:-force_load,${MOLTENVK_LIBRARY}")
+# Core dlopen()s libvulkan and dlsym()s vkGetInstanceProcAddr; with static
+# MoltenVK it falls back to RTLD_DEFAULT, which only finds exported symbols.
+target_link_options(Mikan PRIVATE "LINKER:-exported_symbol,_vkGetInstanceProcAddr")
 
 set_target_properties(Mikan PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Info.plist"
