@@ -847,7 +847,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 - (void)setControlsHiddenByUser:(BOOL)hidden {
     if (hidden && !self.controlsHiddenByUser)
         [self.controlsView releaseAll]; // no stuck buttons/sticks
-    self.controlsHiddenByUser = hidden;
+    _controlsHiddenByUser = hidden; // ivar: this method IS the setter
     [self applyControlsVisibility];
 }
 
