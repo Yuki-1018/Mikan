@@ -332,13 +332,15 @@
     // Left: circle pad above, dpad below; in landscape keep them in
     // separate vertical bands so they cannot overlap on short screens.
     if (portrait) {
-        place(200, 20, baseY - stick - d * 1.9, stick, stick);
+        // Higher than the dpad band so the two never overlap (SE portrait).
+        place(200, 20, baseY - stick - d * 2.6, stick, stick);
     } else {
         place(200, 20, baseY - stick - d * 2.05, stick, stick);
     }
     // Landscape: dpad sits right of the circle pad instead of under it.
-    CGFloat dx = 20 + stick + 2;
-    CGFloat dy = baseY - d * 1.55;
+    // Portrait: dpad under the circle pad; landscape: right of it.
+    CGFloat dx = portrait ? 24 : 20 + stick + 2;
+    CGFloat dy = portrait ? baseY - d * 1.55 : baseY - d * 1.55;
     CGFloat dd = d * 0.82;
     place(100 + MKButtonUp, dx + dd, dy - dd, dd, dd);
     place(100 + MKButtonDown, dx + dd, dy + dd * 0.15, dd, dd);
