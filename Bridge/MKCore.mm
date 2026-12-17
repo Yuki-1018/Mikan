@@ -678,7 +678,12 @@ void PrepareUserDirectory() {
             // the visible slowdown. Cap phones at 2x, iPads keep more.
             if (shortEdge <= 900 && initial > 2) initial = 2;
             int goodTicks = 0;
+            int badTicks = 0;
             int autoSaveTicks = 0;
+            int autoSaveDeferred = 0;
+            int cooldownTicks = 0; // no raise for a while after a drop
+            int dropCount = 0;
+            u32 sessionCap = initial; // ratchets down after repeated drops
             while (!self_->_stop.load()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 if (!self_->_loaded.load() || self_->_paused.load()) continue;
@@ -689,37 +694,67 @@ void PrepareUserDirectory() {
                 // toggle. Goes through saveStateSlot: so the thumbnail
                 // is captured and a manual operation is never collided
                 // with (the core rejects overlapping save/load).
+                auto stats = Core::System::GetInstance().GetAndResetPerfStats();
                 if (++autoSaveTicks >= 120) {
-                    autoSaveTicks = 0;
-                    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
-                    BOOL enabled = [defaults objectForKey:@"MKAutoStateSave"]
-                                       ? [defaults boolForKey:@"MKAutoStateSave"]
-                                       : YES;
-                    if (enabled && !self_->_stop.load() &&
-                        !self_->_stateOpPending.load()) {
-                        MKCoreSession* session = self_;
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            [session saveNextAutoState];
-                        });
+                    // Saving serializes on the emu thread and hitches;
+                    // defer while the game is already struggling (movie /
+                    // heavy scene), up to 30s, then save anyway.
+                    bool struggling = stats.emulation_speed > 0 &&
+                                      stats.emulation_speed < 0.99;
+                    if (struggling && autoSaveDeferred < 60) {
+                        autoSaveTicks = 119; // retry next tick
+                        ++autoSaveDeferred;
+                    } else {
+                        autoSaveTicks = 0;
+                        autoSaveDeferred = 0;
+                        NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+                        BOOL enabled = [defaults objectForKey:@"MKAutoStateSave"]
+                                           ? [defaults boolForKey:@"MKAutoStateSave"]
+                                           : YES;
+                        if (enabled && !self_->_stop.load() &&
+                            !self_->_stateOpPending.load()) {
+                            MKCoreSession* session = self_;
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                [session saveNextAutoState];
+                            });
+                        }
                     }
                 }
-                auto stats = Core::System::GetInstance().GetAndResetPerfStats();
                 NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
-                u32 cap = initial;
+                u32 cap = std::min(initial, sessionCap);
                 if (thermal == NSProcessInfoThermalStateSerious) cap = std::min(cap, 2u);
                 if (thermal == NSProcessInfoThermalStateCritical) cap = 1;
+                if (cooldownTicks > 0) --cooldownTicks;
                 u32 next = factor;
-                if ((stats.emulation_speed > 0 && stats.emulation_speed < 0.97) || factor > cap) {
-                    // React within 500ms; drop two steps on a hard hitch
-                    // (e.g. particle-heavy effects) instead of crawling.
-                    u32 drop = stats.emulation_speed < 0.90 ? (factor > 1 ? factor - 1 : 1) : 1; // hard hitch: straight to 1x
+                bool bad = stats.emulation_speed > 0 &&
+                           stats.emulation_speed < 0.97;
+                bool hardBad = stats.emulation_speed > 0 &&
+                               stats.emulation_speed < 0.85;
+                if (bad) ++badTicks; else badTicks = 0;
+                // Every resolution change reallocates framebuffers and
+                // reloads pipelines (ApplySettings), i.e. a hitch of its
+                // own. A single 500ms dip (texture upload while moving)
+                // must not trigger it: require 1s sustained, unless the
+                // drop is severe. Thermal over-cap drops immediately.
+                if (factor > cap || hardBad || (bad && badTicks >= 2)) {
+                    u32 drop = hardBad ? (factor > 1 ? factor - 1 : 1) : 1;
                     next = factor > drop ? factor - drop : 1;
                     if (next > cap) next = cap;
                     goodTicks = 0;
-                } else if (stats.emulation_speed > 0.995 && factor < cap) {
-                    // Step up only after 4s of sustained headroom, so the
-                    // resolution does not oscillate around a heavy scene.
-                    if (++goodTicks >= 8) { ++next; goodTicks = 0; }
+                    badTicks = 0;
+                    if (next < factor) {
+                        ++dropCount;
+                        cooldownTicks = 60; // 30s before any raise
+                        // Repeated drops: this device/game cannot hold
+                        // the higher factor; lock the session cap so it
+                        // stops flapping 2x<->1x during movement.
+                        if (dropCount >= 2 && next < sessionCap)
+                            sessionCap = next;
+                    }
+                } else if (stats.emulation_speed > 0.995 && factor < cap &&
+                           cooldownTicks == 0) {
+                    // Raise only after 20s of sustained headroom.
+                    if (++goodTicks >= 40) { ++next; goodTicks = 0; }
                 } else {
                     goodTicks = 0;
                 }
@@ -798,16 +833,22 @@ void PrepareUserDirectory() {
     });
 
     _presentThread = std::thread([weakSelf] {
-        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+        // Vulkan TryPresent is a no-op in the core (it has its own
+        // present thread via async_presentation); this loop only exists
+        // as a safety net. It must NOT spin: at USER_INTERACTIVE with no
+        // sleep it burned a performance core and starved the emu thread,
+        // which showed up as hitches during movement/movies.
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
         MKCoreSession* self_ = weakSelf;
         while (!self_->_stop.load()) {
             if (self_->_loaded.load()) {
-                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
-                if (self_->_loaded.load() && !self_->_stop.load())
-                    Core::System::GetInstance().GPU().Renderer().TryPresent(100, false);
-            } else {
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                {
+                    std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+                    if (self_->_loaded.load() && !self_->_stop.load())
+                        Core::System::GetInstance().GPU().Renderer().TryPresent(0, false);
+                }
             }
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
         }
     });
     return YES;
