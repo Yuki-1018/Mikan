@@ -48,16 +48,18 @@ diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_co
 index 224508a..d6dc1d6 100644
 --- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-@@ -86,7 +86,11 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
+@@ -86,7 +86,13 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
                               RenderManager& renderpass_cache_, DescriptorUpdateQueue& update_queue_)
      : instance{instance_}, scheduler{scheduler_}, renderpass_cache{renderpass_cache_},
        update_queue{update_queue_},
 -      num_worker_threads{std::max(std::thread::hardware_concurrency(), 2U) / 2},
-+      // Mikan: use every core for first-run shader/pipeline compilation
-+      // (upstream uses half). Compile bursts are the main first-run
-+      // hitch/gray-placeholder source; emu thread is 1 of 6 cores on
-+      // SE-class devices, so half the machine idled during bursts.
-+      num_worker_threads{std::max(std::thread::hardware_concurrency(), 2U)},
++      // Mikan: keep upstream half-per-pool sizing. There are TWO
++      // pools (pipeline + shader) sharing this count, so half each
++      // already totals one worker per core; using every core per
++      // pool oversubscribes 2x and starves the emu/Vulkan threads
++      // during compile bursts (battle transitions). QoS elevation
++      // in thread_worker.h is what speeds first-run compilation.
++      num_worker_threads{std::max(std::thread::hardware_concurrency(), 2U) / 2},
        pipeline_workers{num_worker_threads, "Pipeline workers"},
        shader_workers{num_worker_threads, "Shader workers"},
        descriptor_heaps{

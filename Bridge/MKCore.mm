@@ -411,13 +411,17 @@ public:
     void ShowError(const std::string&) override {}
 };
 
-// MoltenVK tuning, per MoltenVK docs: no command-buffer prefill is the
-// fastest mode; synchronous queue submits are faster on iOS 12+ (async
-// adds GCD latency); log level 0 removes per-frame log cost. Must be set
-// before the Vulkan instance is created.
+// MoltenVK tuning. Must be set before the Vulkan instance is created.
+// Synchronous queue submits were tried and hurt: vkQueueSubmit then
+// blocks until the GPU finishes, and the core already waits for its
+// Vulkan worker every frame (TickFrame) plus limits frames ahead of
+// the GPU, so CPU and GPU could never overlap -- heavy scenes
+// (battle transitions) stuttered. Async submits restore overlap;
+// the core's own waits still bound latency.
 void TuneMoltenVK() {
     setenv("MVK_CONFIG_FAST_MATH_ENABLED", "1", 1);
-    setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "1", 1);
+    setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", 1);
+    setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "1", 1);
     setenv("MVK_CONFIG_RESUME_LOST_DEVICE", "1", 1);
     setenv("MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS", "0", 1);
     setenv("MVK_CONFIG_LOG_LEVEL", "0", 1);
@@ -793,6 +797,7 @@ void PrepareUserDirectory() {
             int autoSaveTicks = 0;
             int autoSaveDeferred = 0;
             int cooldownTicks = 0; // no raise for a while after a drop
+            int sessionTicks = 0;  // 500ms ticks since load (warmup lock)
             int dropCount = 0;
             u32 sessionCap = initial; // ratchets down after repeated drops
             while (!self_->_stop.load()) {
@@ -845,6 +850,7 @@ void PrepareUserDirectory() {
                         }
                     }
                 }
+                ++sessionTicks;
                 NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
                 u32 cap = std::min(initial, sessionCap);
                 if (thermal == NSProcessInfoThermalStateSerious) cap = std::min(cap, 2u);
@@ -866,8 +872,14 @@ void PrepareUserDirectory() {
                 // hitch on top. Only catastrophic drops act instantly.
                 bool catastrophic = stats.emulation_speed > 0 &&
                                     stats.emulation_speed < 0.6;
+                // Warmup lock: no resolution change in the first 15s
+                // (shader/texture compile bursts dip speed and a
+                // change would add an ApplySettings hitch on top),
+                // except thermal over-cap or catastrophic drops.
+                bool warmup = sessionTicks < 30;
                 if (factor > cap || catastrophic ||
-                    (hardBad && badTicks >= 2) || (bad && badTicks >= 2)) {
+                    (!warmup && ((hardBad && badTicks >= 2) ||
+                                 (bad && badTicks >= 2)))) {
                     u32 drop = hardBad ? (factor > 1 ? factor - 1 : 1) : 1;
                     next = factor > drop ? factor - drop : 1;
                     if (next > cap) next = cap;
