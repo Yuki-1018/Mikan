@@ -32,6 +32,7 @@
 #include "core/hle/service/cfg/cfg.h"
 #include "core/system_titles.h"
 #include "network/network.h"
+#include "network/verify_user.h"
 #include <ifaddrs.h>
 #include <arpa/inet.h>
 #include <net/if.h>
@@ -390,7 +391,7 @@ void ApplyMaxPerformanceSettings() {
     v.shaders_accurate_mul.SetValue(false); // perf first
     v.use_vsync.SetValue(true);
     v.use_display_refresh_rate_detection.SetValue(true);
-    v.texture_sampling.SetValue(Settings::TextureSampling::Linear);
+    v.texture_sampling.SetValue(Settings::TextureSampling::GameControlled); // forced Linear filters every texture; game choice is cheaper
     v.texture_filter.SetValue(Settings::TextureFilter::NoFilter); // perf first
     v.use_integer_scaling.SetValue(false);
     v.disable_right_eye_render.SetValue(true);
@@ -658,6 +659,10 @@ void PrepareUserDirectory() {
             double shortEdge = std::min(self_->_pixelSize.width, self_->_pixelSize.height);
             u32 initial = (u32)std::max(1.0, std::round(shortEdge / 240.0));
             if (initial > 4) initial = 4;
+            // Phone-class GPUs (SE: 750px short edge) cannot hold 3x in
+            // heavy scenes; stepping up to 3x then crashing down causes
+            // the visible slowdown. Cap phones at 2x, iPads keep more.
+            if (shortEdge <= 900 && initial > 2) initial = 2;
             int goodTicks = 0;
             while (!self_->_stop.load()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -685,7 +690,7 @@ void PrepareUserDirectory() {
                 if ((stats.emulation_speed > 0 && stats.emulation_speed < 0.97) || factor > cap) {
                     // React within 500ms; drop two steps on a hard hitch
                     // (e.g. particle-heavy effects) instead of crawling.
-                    u32 drop = stats.emulation_speed < 0.85 ? 2 : 1;
+                    u32 drop = stats.emulation_speed < 0.90 ? (factor > 1 ? factor - 1 : 1) : 1; // hard hitch: straight to 1x
                     next = factor > drop ? factor - drop : 1;
                     if (next > cap) next = cap;
                     goodTicks = 0;
@@ -1147,9 +1152,12 @@ static std::array<u8, 6> RoomMacAddress() {
     std::string username = [MKCoreSession roomUsername].UTF8String;
     bool created = false;
     try {
+        // NullBackend is required: core dereferences verify_backend on
+        // every join (host joining its own room included).
         created = room->Create(name.length ? name.UTF8String : "Mikan3D", "", "",
                                port ? port : Network::DefaultRoomPort, "",
-                               maxPlayers > 0 ? (u32)maxPlayers : 16, username);
+                               maxPlayers > 0 ? (u32)maxPlayers : 16, username, "", 0,
+                               std::make_unique<Network::VerifyUser::NullBackend>());
     } catch (const std::exception& e) {
         if (error) *error = [NSString stringWithUTF8String:e.what()];
         return NO;
