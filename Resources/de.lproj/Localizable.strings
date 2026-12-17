@@ -57,6 +57,7 @@
 "error.zip.extractFailed" = "Die Zip-Datei konnte nicht entpackt werden";
 "error.file.unreadable" = "Die Datei konnte nicht gelesen werden";
 "error.save.unrecognized" = "Keine erkennbaren Speicherstände gefunden";
+"error.save.titleMismatch" = "Dieser Spielstand gehört zu einem anderen Spiel (Spielstand: %@ / ausgewähltes Spiel: %@)";
 "error.save.badTitleID" = "Ungültige Titel-ID";
 "error.save.nothingToExport" = "Keine Speicherstände zum Exportieren";
 "play.speed" = "Geschwindigkeit";

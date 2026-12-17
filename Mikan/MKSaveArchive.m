@@ -184,16 +184,22 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
     if (parts.count >= 4 && [parts[0] isEqualToString:@"title"] &&
         IsHex(parts[1], 8) && IsHex(parts[2], 8)) {
         *outTitleID = [parts[1].uppercaseString stringByAppendingString:parts[2].uppercaseString];
+        parts[1] = parts[1].lowercaseString; // core paths are %08x
+        parts[2] = parts[2].lowercaseString;
         return [parts componentsJoinedByString:@"/"];
     }
     if (parts.count >= 4 && [parts[0] isEqualToString:@"extdata"] &&
         IsHex(parts[1], 8) && IsHex(parts[2], 8)) {
         *outTitleID = [parts[1].uppercaseString stringByAppendingString:parts[2].uppercaseString];
+        parts[1] = parts[1].lowercaseString;
+        parts[2] = parts[2].lowercaseString;
         return [parts componentsJoinedByString:@"/"];
     }
     if (parts.count >= 3 && IsHex(parts[0], 8) && IsHex(parts[1], 8) &&
         [parts[2] isEqualToString:@"data"]) {
         *outTitleID = [parts[0].uppercaseString stringByAppendingString:parts[1].uppercaseString];
+        parts[0] = parts[0].lowercaseString;
+        parts[1] = parts[1].lowercaseString;
         return [@"title" stringByAppendingPathComponent:[parts componentsJoinedByString:@"/"]];
     }
     if (parts.count >= 3 && [parts[0] isEqualToString:@"00040000"] && IsHex(parts[1], 8)) {
@@ -201,16 +207,16 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
         NSArray<NSString *> *tail = [parts subarrayWithRange:NSMakeRange(2, parts.count - 2)];
         if ([tail.firstObject isEqualToString:@"data"]) {
             return [NSString stringWithFormat:@"title/00040000/%@/%@",
-                    parts[1], [tail componentsJoinedByString:@"/"]];
+                    parts[1].lowercaseString, [tail componentsJoinedByString:@"/"]];
         }
         return [NSString stringWithFormat:@"title/00040000/%@/data/00000001/%@",
-                parts[1], [tail componentsJoinedByString:@"/"]];
+                parts[1].lowercaseString, [tail componentsJoinedByString:@"/"]];
     }
     if (expectedTitleID.length == 16 && IsHex(expectedTitleID, 16)) {
         // Bare save files: place under the expected title's save directory.
         *outTitleID = expectedTitleID.uppercaseString;
-        NSString *hi = [expectedTitleID substringToIndex:8].uppercaseString;
-        NSString *lo = [expectedTitleID substringFromIndex:8].uppercaseString;
+        NSString *hi = [expectedTitleID substringToIndex:8].lowercaseString;
+        NSString *lo = [expectedTitleID substringFromIndex:8].lowercaseString;
         return [NSString stringWithFormat:@"title/%@/%@/data/00000001/%@",
                 hi, lo, [parts componentsJoinedByString:@"/"]];
     }
@@ -256,11 +262,20 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
         if (error) *error = MKError(NSLocalizedString(@"error.save.unrecognized", nil));
         return nil;
     }
+    if (expectedTitleID.length == 16 &&
+        ![titleID isEqualToString:expectedTitleID.uppercaseString]) {
+        // Importing into a different title would look like "nothing
+        // happened" in the game the user picked. Fail loudly instead.
+        if (error) *error = MKError([NSString stringWithFormat:
+            NSLocalizedString(@"error.save.titleMismatch", nil),
+            titleID, expectedTitleID.uppercaseString]);
+        return nil;
+    }
 
     // Back up existing save data for this title before overwriting.
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *hi = [titleID substringToIndex:8];
-    NSString *lo = [titleID substringFromIndex:8];
+    NSString *hi = [titleID substringToIndex:8].lowercaseString;
+    NSString *lo = [titleID substringFromIndex:8].lowercaseString;
     NSURL *existing = [[root URLByAppendingPathComponent:
         [NSString stringWithFormat:@"title/%@/%@", hi, lo] isDirectory:YES]
         URLByAppendingPathComponent:@"data" isDirectory:YES];

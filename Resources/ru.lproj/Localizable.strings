@@ -57,6 +57,7 @@
 "error.zip.extractFailed" = "Не удалось распаковать zip-файл";
 "error.file.unreadable" = "Не удалось прочитать файл";
 "error.save.unrecognized" = "Распознаваемые данные сохранения не найдены";
+"error.save.titleMismatch" = "Эти данные сохранения для другой игры (сохранение: %@ / выбранная игра: %@)";
 "error.save.badTitleID" = "Неверный ID заголовка";
 "error.save.nothingToExport" = "Нет данных сохранения для экспорта";
 "play.speed" = "Скорость";

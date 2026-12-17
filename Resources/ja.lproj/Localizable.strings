@@ -57,6 +57,7 @@
 "error.zip.extractFailed" = "zipの展開に失敗しました";
 "error.file.unreadable" = "ファイルを読めませんでした";
 "error.save.unrecognized" = "セーブデータとして認識できるファイルがありませんでした";
+"error.save.titleMismatch" = "このセーブデータは別のゲーム用です（セーブ: %@ / 選択したゲーム: %@）";
 "error.save.badTitleID" = "タイトルIDが正しくありません";
 "error.save.nothingToExport" = "書き出すセーブデータがありません";
 "play.speed" = "速度";

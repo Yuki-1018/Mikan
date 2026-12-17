@@ -9,6 +9,7 @@
 @interface MKLibraryViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, copy) NSArray<NSURL *> *games;
 @property (nonatomic, assign) uint64_t saveImportTitleID;
+@property (nonatomic, assign) BOOL saveImportPending;
 @end
 
 @implementation MKLibraryViewController
@@ -63,9 +64,14 @@
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    if (self.saveImportTitleID) {
+    // A .3ds.sav picked via the general + button is a save import too,
+    // not a game file (it used to be rejected as an unknown game).
+    BOOL pickedSave = urls.count == 1 &&
+        [urls.firstObject.pathExtension.lowercaseString isEqualToString:@"sav"];
+    if (self.saveImportPending || pickedSave) {
         uint64_t tid = self.saveImportTitleID;
         self.saveImportTitleID = 0;
+        self.saveImportPending = NO;
         NSURL *url = urls.firstObject;
         // Importing replaces the current save data for this title
         // (a timestamped backup is kept, but confirm against mistaps).
@@ -85,10 +91,20 @@
                                          [weakSelf importSaveArchiveAtURL:url
                                                                   titleID:tid];
                                      }]];
-        [self presentViewController:alert animated:YES completion:nil];
+        // Present after the picker finishes dismissing; presenting
+        // during dismissal can be silently dropped, which made save
+        // import look like it did nothing at all.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self presentViewController:alert animated:YES completion:nil];
+        });
         return;
     }
     [self importGameURLs:urls];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    self.saveImportPending = NO;
+    self.saveImportTitleID = 0;
 }
 
 - (void)importSaveArchiveAtURL:(NSURL *)url titleID:(uint64_t)tid {
@@ -98,11 +114,12 @@
             NSString *result = [MKSaveArchive
                 importSaveArchiveAtURL:url
                 toCoreUserDirectory:MKLibrary.sharedLibrary.coreUserDirectory
-                    expectedTitleID:[NSString stringWithFormat:@"%016llx",
-                                     (unsigned long long)tid]
+                    expectedTitleID:tid ? [NSString stringWithFormat:@"%016llx",
+                                     (unsigned long long)tid] : nil
                               error:&error];
             dispatch_async(dispatch_get_main_queue(), ^{
-                [self showMessage:result ? NSLocalizedString(@"save.imported", nil)
+                [self showMessage:result ? [NSString stringWithFormat:@"%@\n%@",
+                                              NSLocalizedString(@"save.imported", nil), result]
                                          : (error.localizedDescription
                                                 ?: NSLocalizedString(@"save.importFailed", nil))];
             });
@@ -360,6 +377,7 @@
                     handler:^(__kindof UIAction *action) {
                         weakSelf.saveImportTitleID =
                             [MKCoreSession titleIDForGameURL:url];
+                        weakSelf.saveImportPending = YES;
                         UIDocumentPickerViewController *picker =
                             [[UIDocumentPickerViewController alloc]
                                 initForOpeningContentTypes:@[UTTypeData] asCopy:YES];

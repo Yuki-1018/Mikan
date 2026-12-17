@@ -57,6 +57,7 @@
 "error.zip.extractFailed" = "無法解壓縮 zip 檔案";
 "error.file.unreadable" = "無法讀取檔案";
 "error.save.unrecognized" = "未找到可辨識的存檔資料";
+"error.save.titleMismatch" = "此存檔屬於其他遊戲（存檔：%@ / 所選遊戲：%@）";
 "error.save.badTitleID" = "標題 ID 無效";
 "error.save.nothingToExport" = "沒有可匯出的存檔資料";
 "play.speed" = "速度";

@@ -57,6 +57,7 @@
 "error.zip.extractFailed" = "No se pudo extraer el archivo zip";
 "error.file.unreadable" = "No se pudo leer el archivo";
 "error.save.unrecognized" = "No se encontraron datos guardados reconocibles";
+"error.save.titleMismatch" = "Estos datos guardados son de otro juego (guardado: %@ / juego seleccionado: %@)";
 "error.save.badTitleID" = "ID de título no válido";
 "error.save.nothingToExport" = "No hay datos guardados para exportar";
 "play.speed" = "Velocidad";
