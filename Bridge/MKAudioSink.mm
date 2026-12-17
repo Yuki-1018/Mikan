@@ -47,31 +47,49 @@ public:
         }
         drc.SetRouteLatencyHint(bluetooth);
 
-        engine = [AVAudioEngine new];
-        AVAudioFormat* format = [[AVAudioFormat alloc]
-            initWithCommonFormat:AVAudioPCMFormatFloat32
-                      sampleRate:outputRate
-                        channels:2
-                     interleaved:YES];
-        auto* drcPtr = &drc;
-        auto* pausedPtr = &paused;
-        sourceNode = [[AVAudioSourceNode alloc]
-            initWithFormat:format
-               renderBlock:^OSStatus(BOOL* isSilence, const AudioTimeStamp* timestamp,
-                                     AVAudioFrameCount frameCount, AudioBufferList* outputData) {
-                   float* out = static_cast<float*>(outputData->mBuffers[0].mData);
-                   if (pausedPtr->load()) {
-                       std::memset(out, 0, frameCount * 2 * sizeof(float));
-                       *isSilence = YES;
+        // Planar (non-interleaved) float32 is the format AVAudioEngine's
+        // mixer accepts; interleaved throws NSOSStatusErrorDomain -10868
+        // on connect. Never let audio setup crash the game: on failure the
+        // sink stays silent.
+        @try {
+            engine = [AVAudioEngine new];
+            AVAudioFormat* format = [[AVAudioFormat alloc]
+                initStandardFormatWithSampleRate:outputRate channels:2];
+            auto* drcPtr = &drc;
+            auto* pausedPtr = &paused;
+            sourceNode = [[AVAudioSourceNode alloc]
+                initWithFormat:format
+                   renderBlock:^OSStatus(BOOL* isSilence, const AudioTimeStamp* timestamp,
+                                         AVAudioFrameCount frameCount,
+                                         AudioBufferList* outputData) {
+                       float* left = static_cast<float*>(outputData->mBuffers[0].mData);
+                       float* right = outputData->mNumberBuffers > 1
+                                          ? static_cast<float*>(outputData->mBuffers[1].mData)
+                                          : left;
+                       if (pausedPtr->load()) {
+                           std::memset(left, 0, frameCount * sizeof(float));
+                           if (right != left)
+                               std::memset(right, 0, frameCount * sizeof(float));
+                           *isSilence = YES;
+                           return noErr;
+                       }
+                       thread_local std::vector<float> interleaved;
+                       interleaved.resize(static_cast<std::size_t>(frameCount) * 2);
+                       drcPtr->Pull(interleaved.data(), frameCount);
+                       for (AVAudioFrameCount i = 0; i < frameCount; ++i) {
+                           left[i] = interleaved[i * 2];
+                           right[i] = interleaved[i * 2 + 1];
+                       }
                        return noErr;
-                   }
-                   drcPtr->Pull(out, frameCount);
-                   return noErr;
-               }];
-        [engine attachNode:sourceNode];
-        [engine connect:sourceNode to:engine.mainMixerNode format:format];
-        [engine prepare];
-        [engine startAndReturnError:nil];
+                   }];
+            [engine attachNode:sourceNode];
+            [engine connect:sourceNode to:engine.mainMixerNode format:format];
+            [engine prepare];
+            [engine startAndReturnError:nil];
+        } @catch (NSException*) {
+            engine = nil;
+            sourceNode = nil;
+        }
     }
     ~MikanSink() override {
         [engine stop];
@@ -122,8 +140,12 @@ public:
                          block:^(AVAudioPCMBuffer* buffer, AVAudioTime* when) {
                              self->OnBuffer(buffer);
                          }];
-        [engine prepare];
-        sampling = [engine startAndReturnError:nil];
+        @try {
+            [engine prepare];
+            sampling = [engine startAndReturnError:nil];
+        } @catch (NSException*) {
+            sampling = false;
+        }
     }
     void StopSampling() override {
         if (engine) {
