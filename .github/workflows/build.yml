@@ -27,7 +27,12 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     env:
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 8G
+      # Identical inputs must hit even though runner paths/timestamps differ;
+      # any source or flag change still changes the hash and recompiles.
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPRESS: "true"
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +100,7 @@ jobs:
           set -o pipefail
           cmake --build build --parallel 2>&1 | tee build.log
           ccache --show-stats
+          echo "::notice::$(ccache --show-stats | grep -E 'Hits|Misses' | tr '\n' ' ')"
 
       - name: Show build errors on failure
         if: failure()
