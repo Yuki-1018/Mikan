@@ -90,7 +90,7 @@
 "room.error.hostFailed" = "룸을 만들 수 없습니다. 포트가 사용 중일 수 있습니다.";
 "room.error.noAddress" = "IP 주소를 입력하세요.";
 "settings.online" = "온라인 (Pretendo 등)";
-"settings.online.footer" = "자신의 3DS에서 시스템 파일을 설정하고 Nimbus를 설치하면 Pretendo 등 온라인 서비스를 사용할 수 있습니다. 온라인 LLE 사용 시 스테이트 세이브를 사용할 수 없습니다. 시스템 파일과 Nimbus는 포함되어 있지 않습니다.";
+"settings.online.footer" = "자신의 3DS에서 시스템 파일을 설정하고 Nimbus를 설치하면 Pretendo 등 온라인 서비스를 사용할 수 있습니다. 온라인 LLE 사용 시 스테이트 세이브를 사용할 수 없습니다. 시스템 파일과 Nimbus는 포함되어 있지 않습니다. 시스템 파일은 파일 앱의 ‘Mikan3D > Core’에 직접 넣을 수도 있습니다.";
 "online.lleApplets" = "LLE 애플릿 사용";
 "online.lleModules" = "온라인용 필수 LLE 모듈 활성화";
 "online.articOld" = "시스템 파일 설정 (구 3DS)";

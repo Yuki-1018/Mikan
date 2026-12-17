@@ -21,20 +21,108 @@
 - (NSURL *)cheatsDirectory { return [self.documentsDirectory URLByAppendingPathComponent:@"Cheats" isDirectory:YES]; }
 
 - (NSURL *)coreUserDirectory {
+    // Documents/Core, visible in the Files app, so users can manually
+    // place system files dumped from their own 3DS (nand/, sdmc/,
+    // sysdata/, config/, sdmc/luma/, ...).
+    return [self.documentsDirectory URLByAppendingPathComponent:@"Core" isDirectory:YES];
+}
+
+/// Pre-move location of the core user directory (not user-visible).
+- (NSURL *)legacyCoreUserDirectory {
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
                                                           inDomains:NSUserDomainMask].firstObject;
     return [[support URLByAppendingPathComponent:@"Mikan" isDirectory:YES]
                URLByAppendingPathComponent:@"Core" isDirectory:YES];
 }
 
+/// One-time migration from Application Support to Documents/Core.
+/// Per-item move; existing files in Documents/Core are never overwritten
+/// and conflicting legacy items are left in place, so no user data is lost.
+- (void)migrateLegacyCoreDirectoryIfNeeded {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *legacy = self.legacyCoreUserDirectory;
+    NSURL *core = self.coreUserDirectory;
+    if ([legacy.path isEqualToString:core.path]) return;
+    NSArray<NSString *> *items =
+        [fm contentsOfDirectoryAtPath:legacy.path error:nil];
+    if (items.count == 0) return;
+    [fm createDirectoryAtURL:core withIntermediateDirectories:YES
+                  attributes:nil error:nil];
+    NSInteger moved = 0, skipped = 0;
+    for (NSString *item in items) {
+        NSURL *from = [legacy URLByAppendingPathComponent:item];
+        NSURL *to = [core URLByAppendingPathComponent:item];
+        if ([fm fileExistsAtPath:to.path]) { skipped++; continue; }
+        if ([fm moveItemAtURL:from toURL:to error:nil]) moved++;
+        else skipped++;
+    }
+    NSLog(@"Mikan3D: core directory migration moved %ld item(s), skipped %ld",
+          (long)moved, (long)skipped);
+}
+
 - (void)prepareDirectories {
-    for (NSURL *dir in @[self.gamesDirectory, self.systemDirectory, self.savesDirectory,
-                         self.statesDirectory, self.cheatsDirectory, self.coreUserDirectory]) {
+    [self migrateLegacyCoreDirectoryIfNeeded];
+    NSMutableArray<NSURL *> *dirs = [NSMutableArray arrayWithArray:@[
+        self.gamesDirectory, self.systemDirectory, self.savesDirectory,
+        self.statesDirectory, self.cheatsDirectory, self.coreUserDirectory]];
+    // Subdirectories users may fill manually; create them up front so the
+    // layout is visible in the Files app.
+    for (NSString *name in @[@"nand", @"sdmc", @"sysdata", @"config"]) {
+        [dirs addObject:[self.coreUserDirectory URLByAppendingPathComponent:name
+                                                                isDirectory:YES]];
+    }
+    for (NSURL *dir in dirs) {
         [NSFileManager.defaultManager createDirectoryAtURL:dir
                                withIntermediateDirectories:YES
                                                 attributes:nil
                                                      error:nil];
     }
+    [self writeCoreReadmeIfNeeded];
+}
+
+/// Explain the Core/ layout in place; written once, never overwritten.
+- (void)writeCoreReadmeIfNeeded {
+    NSURL *readme = [self.coreUserDirectory URLByAppendingPathComponent:@"README.txt"];
+    if ([NSFileManager.defaultManager fileExistsAtPath:readme.path]) return;
+    NSString *text =
+        @"Mikan3D Core folder / Coreフォルダについて\n"
+        @"========================================\n\n"
+        @"This is the emulator core's user directory. You can place files\n"
+        @"dumped from your own 3DS here manually (Files app > Mikan3D > Core).\n"
+        @"Mikan3D does not include any system files. Only use files from\n"
+        @"your own console; do not download or share them.\n\n"
+        @"Layout:\n"
+        @"  nand/      NAND contents from your console (system titles,\n"
+        @"             certificates, movable.sed, Home Menu data)\n"
+        @"  sdmc/      SD card contents (Nintendo 3DS/..., installed titles,\n"
+        @"             saves). Put the luma folder at sdmc/luma/.\n"
+        @"  sysdata/   keys.txt (AES keys), seeddb.bin, etc.\n"
+        @"  config/    Core configuration\n"
+        @"  cheats/    Cheat files (linked to Documents/Cheats)\n"
+        @"  states/    Save states (linked to Documents/States)\n"
+        @"  cache/     Regenerable caches (safe to delete)\n\n"
+        @"Artic setup (Settings > Online) fills nand/ and sdmc/ for you;\n"
+        @"manual placement is an alternative if you already have a dump.\n\n"
+        @"----------------------------------------\n\n"
+        @"ここはエミュレータコアのユーザーディレクトリです。自分の3DSから\n"
+        @"ダンプしたファイルを、ファイルアプリの「Mikan3D > Core」に自分で\n"
+        @"配置できます。Mikan3Dにシステムファイルは含まれていません。\n"
+        @"自分の本体から取得したファイルだけを使ってください。\n"
+        @"ダウンロードや共有はしないでください。\n\n"
+        @"配置先:\n"
+        @"  nand/      本体のNAND（システムタイトル、証明書、movable.sed、\n"
+        @"             ホームメニューのデータ）\n"
+        @"  sdmc/      SDカードの中身（Nintendo 3DS/...、インストール済み\n"
+        @"             タイトル、セーブデータ）。lumaフォルダは sdmc/luma/ へ。\n"
+        @"  sysdata/   keys.txt（AESキー）、seeddb.bin など\n"
+        @"  config/    コアの設定\n"
+        @"  cheats/    チートファイル（Documents/Cheats へのリンク）\n"
+        @"  states/    ステートセーブ（Documents/States へのリンク）\n"
+        @"  cache/     再生成できるキャッシュ（消しても問題ありません）\n\n"
+        @"設定 > オンライン のArticセットアップでも nand/ と sdmc/ は\n"
+        @"自動で配置されます。手動配置は、既にダンプを持っている場合の\n"
+        @"代替手段です。\n";
+    [text writeToURL:readme atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 + (BOOL)isGameFileURL:(NSURL *)url {

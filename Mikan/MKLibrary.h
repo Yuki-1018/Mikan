@@ -8,7 +8,11 @@ NS_ASSUME_NONNULL_BEGIN
 ///   Documents/Saves/          save data import/export staging (Manic-compatible)
 ///   Documents/States/         save states
 ///   Documents/Cheats/         cheat files
-///   Library/Application Support/Mikan/Core/   core user dir (sdmc, shader caches)
+///   Documents/Core/           core user dir (nand, sdmc, sysdata, config,
+///                             shader caches); visible in Files so users can
+///                             manually place files from their own 3DS.
+///                             Migrated once from the old Application
+///                             Support location, never overwriting files.
 /// Caches deliberately do NOT live in Library/Caches: iOS may purge that
 /// under storage pressure, which would reintroduce shader-compile stutter.
 @interface MKLibrary : NSObject

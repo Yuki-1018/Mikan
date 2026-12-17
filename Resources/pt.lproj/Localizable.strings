@@ -90,7 +90,7 @@
 "room.error.hostFailed" = "Não foi possível criar a sala. A porta pode estar em uso.";
 "room.error.noAddress" = "Digite um endereço IP.";
 "settings.online" = "Online (Pretendo etc.)";
-"settings.online.footer" = "Configure os arquivos do sistema do seu próprio 3DS e instale o Nimbus para usar o Pretendo e outros serviços online. Save states não funcionam com LLE online ativado. Arquivos do sistema e Nimbus não estão incluídos.";
+"settings.online.footer" = "Configure os arquivos do sistema do seu próprio 3DS e instale o Nimbus para usar o Pretendo e outros serviços online. Save states não funcionam com LLE online ativado. Arquivos do sistema e Nimbus não estão incluídos. Você também pode colocar os arquivos do sistema manualmente em Arquivos > Mikan3D > Core.";
 "online.lleApplets" = "Usar applets LLE";
 "online.lleModules" = "Ativar módulos LLE necessários online";
 "online.articOld" = "Configurar arquivos do sistema (Old 3DS)";

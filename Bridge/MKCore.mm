@@ -442,7 +442,8 @@ void RegisterFactoriesOnce() {
     });
 }
 
-// Point the core user dir at Application Support, with cheats/states
+// Point the core user dir at Documents/Core (Files-visible, so system
+// files can be placed manually), with cheats/states
 // symlinked into user-visible Documents, and keys.txt copied to sysdata.
 void PrepareUserDirectory() {
     MKLibrary* library = MKLibrary.sharedLibrary;

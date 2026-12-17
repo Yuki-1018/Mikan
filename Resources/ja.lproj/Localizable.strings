@@ -90,7 +90,7 @@
 "room.error.hostFailed" = "ルームを作成できませんでした。ポートが使用中の可能性があります。";
 "room.error.noAddress" = "IPアドレスを入力してください。";
 "settings.online" = "オンライン（Pretendo等）";
-"settings.online.footer" = "自分の3DSからシステムファイルをセットアップし、NimbusをインストールするとPretendo等のオンラインサービスが使えます。オンライン用LLE有効時はステートセーブが使えません。システムファイルやNimbusは同梱していません。";
+"settings.online.footer" = "自分の3DSからシステムファイルをセットアップし、NimbusをインストールするとPretendo等のオンラインサービスが使えます。オンライン用LLE有効時はステートセーブが使えません。システムファイルやNimbusは同梱していません。システムファイルは、ファイルアプリの「Mikan3D > Core」に自分で配置することもできます。";
 "online.lleApplets" = "LLEアプレットを使う";
 "online.lleModules" = "オンライン用LLEモジュールを有効化";
 "online.articOld" = "システムファイル設定（旧3DS）";

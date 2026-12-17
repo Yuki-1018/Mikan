@@ -90,7 +90,7 @@
 "room.error.hostFailed" = "无法创建房间，端口可能被占用。";
 "room.error.noAddress" = "请输入IP地址。";
 "settings.online" = "在线（Pretendo等）";
-"settings.online.footer" = "从自己的3DS设置系统文件并安装Nimbus后，可使用Pretendo等在线服务。启用在线LLE时无法使用即时存档。不附带系统文件和Nimbus。";
+"settings.online.footer" = "从自己的3DS设置系统文件并安装Nimbus后，可使用Pretendo等在线服务。启用在线LLE时无法使用即时存档。不附带系统文件和Nimbus。也可以在“文件”App的“Mikan3D > Core”中手动放置系统文件。";
 "online.lleApplets" = "使用LLE小程序";
 "online.lleModules" = "启用在线所需的LLE模块";
 "online.articOld" = "设置系统文件（旧3DS）";
