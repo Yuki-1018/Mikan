@@ -219,8 +219,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     return [self kindForPoint:point] != MKTouchNone ? self : nil;
 }
 - (NSInteger)kindForPoint:(CGPoint)point {
-    NSInteger best = MKTouchNone;
-    CGFloat bestScore = CGFLOAT_MAX;
+    __block NSInteger best = MKTouchNone;
+    __block CGFloat bestScore = CGFLOAT_MAX;
     void (^consider)(CGRect, NSInteger) = ^(CGRect frame, NSInteger kind) {
         CGRect expanded = CGRectInset(frame, -7, -7);
         if (!CGRectContainsPoint(expanded, point)) return;
