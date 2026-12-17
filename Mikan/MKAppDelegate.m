@@ -9,10 +9,14 @@
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     [MKLibrary.sharedLibrary prepareDirectories];
 
+    // Window creation lives in MKSceneDelegate (UIScene lifecycle for
+    // iPad free window resizing). This path is only a fallback.
+    return YES;
+}
+
++ (UIViewController *)makeRootViewController {
     // No custom bar appearances: standard UIKit bars adopt Liquid Glass
     // automatically on iOS 26+. Only the accent color is set.
-    UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    window.tintColor = [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:1.0];
 
     MKLibraryViewController *library = [MKLibraryViewController new];
     UINavigationController *libraryNav =
@@ -30,10 +34,17 @@
 
     UITabBarController *tabs = [UITabBarController new];
     tabs.viewControllers = @[libraryNav, settingsNav];
-    window.rootViewController = tabs;
-    [window makeKeyAndVisible];
-    self.window = window;
-    return YES;
+    return tabs;
+}
+
+- (UISceneConfiguration *)application:(UIApplication *)application
+    configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession
+                                   options:(UISceneConnectionOptions *)options {
+    UISceneConfiguration *config =
+        [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
+                                       sessionRole:connectingSceneSession.role];
+    config.delegateClass = NSClassFromString(@"MKSceneDelegate");
+    return config;
 }
 
 @end

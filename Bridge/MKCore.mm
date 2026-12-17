@@ -27,6 +27,7 @@
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/cam/cam.h"
 #include "core/loader/loader.h"
+#include "core/loader/smdh.h"
 #include "video_core/gpu.h"
 #include "video_core/rasterizer_interface.h"
 #include "video_core/renderer_base.h"
@@ -732,6 +733,65 @@ void PrepareUserDirectory() {
         }
         dispatch_async(dispatch_get_main_queue(), ^{ completion(ok, message); });
     });
+}
+
+
++ (UIImage*)iconForGameURL:(NSURL*)url {
+    RegisterFactoriesOnce();
+    PrepareUserDirectory();
+    auto loader = Loader::GetLoader(url.path.UTF8String);
+    if (!loader) return nil;
+    std::vector<u8> buffer;
+    if (loader->ReadIcon(buffer, true) != Loader::ResultStatus::Success ||
+        !Loader::IsValidSMDH(buffer))
+        return nil;
+    Loader::SMDH smdh;
+    std::memcpy(&smdh, buffer.data(), sizeof(smdh));
+    std::vector<u16> rgb565 = smdh.GetIcon(true);
+    const int size = 48;
+    std::vector<u32> rgba(size * size);
+    for (int i = 0; i < size * size; ++i) {
+        u16 px = rgb565[i];
+        u32 r = ((px >> 11) & 0x1F) * 255 / 31;
+        u32 g = ((px >> 5) & 0x3F) * 255 / 63;
+        u32 b = (px & 0x1F) * 255 / 31;
+        rgba[i] = (0xFFu << 24) | (b << 16) | (g << 8) | r;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(rgba.data(), size, size, 8, size * 4, space,
+                                             kCGImageAlphaPremultipliedLast |
+                                                 kCGBitmapByteOrder32Little);
+    CGImageRef image = ctx ? CGBitmapContextCreateImage(ctx) : nullptr;
+    if (ctx) CGContextRelease(ctx);
+    CGColorSpaceRelease(space);
+    if (!image) return nil;
+    UIImage* result = [UIImage imageWithCGImage:image];
+    CGImageRelease(image);
+    return result;
+}
++ (NSString*)publisherForGameURL:(NSURL*)url {
+    RegisterFactoriesOnce();
+    PrepareUserDirectory();
+    auto loader = Loader::GetLoader(url.path.UTF8String);
+    if (!loader) return nil;
+    std::vector<u8> buffer;
+    if (loader->ReadIcon(buffer, true) != Loader::ResultStatus::Success ||
+        !Loader::IsValidSMDH(buffer))
+        return nil;
+    Loader::SMDH smdh;
+    std::memcpy(&smdh, buffer.data(), sizeof(smdh));
+    // Japanese first, then English.
+    for (auto lang : {Loader::SMDH::TitleLanguage::Japanese,
+                      Loader::SMDH::TitleLanguage::English}) {
+        auto& entry = smdh.titles[static_cast<int>(lang)];
+        std::u16string publisher(reinterpret_cast<const char16_t*>(entry.publisher.data()));
+        while (!publisher.empty() && publisher.back() == 0) publisher.pop_back();
+        if (!publisher.empty())
+            return [[NSString alloc] initWithBytes:publisher.data()
+                                            length:publisher.size() * 2
+                                          encoding:NSUTF16LittleEndianStringEncoding];
+    }
+    return nil;
 }
 
 @end

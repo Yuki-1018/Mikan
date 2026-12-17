@@ -66,8 +66,11 @@ add_executable(Mikan MACOSX_BUNDLE
     ${MIKAN_SOURCES}
     ${MIKAN_ICONS}
     Resources/Info.plist
+    Resources/PrivacyInfo.xcprivacy
 )
 set_source_files_properties(${MIKAN_ICONS} PROPERTIES
+    MACOSX_PACKAGE_LOCATION Resources)
+set_source_files_properties(Resources/PrivacyInfo.xcprivacy PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 
 target_compile_definitions(Mikan PRIVATE ENABLE_VULKAN)

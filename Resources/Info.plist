@@ -29,6 +29,7 @@
 				<string>Icon-76</string>
 				<string>Icon-76@2x</string>
 				<string>Icon-83.5@2x</string>
+				<string>Icon-1024</string>
 			</array>
 		</dict>
 	</dict>
@@ -95,6 +96,23 @@
 			<string>DirectionalGamepad</string>
 		</dict>
 	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>MKSceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>GCSupportsControllerUserInteraction</key>
 	<true/>
 </dict>

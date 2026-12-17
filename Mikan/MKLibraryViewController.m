@@ -120,10 +120,37 @@
                               ?: url.lastPathComponent.stringByDeletingPathExtension;
     NSNumber *size = nil;
     [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@",
+    NSString *publisher = [MKCoreSession publisherForGameURL:url];
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@ · %@",
+        publisher ? [publisher stringByAppendingString:@" · "] : @"",
         url.pathExtension.uppercaseString,
         [NSByteCountFormatter stringFromByteCount:size.longLongValue
                                        countStyle:NSByteCountFormatterCountStyleFile]];
+    // SMDH icon, cached; loaded off the main thread (encrypted titles
+    // need key work) and applied only if the cell still shows this game.
+    static NSCache<NSString *, UIImage *> *iconCache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ iconCache = [NSCache new]; });
+    UIImage *icon = [iconCache objectForKey:url.path];
+    cell.imageView.image = icon;
+    cell.imageView.layer.cornerRadius = 8;
+    cell.imageView.clipsToBounds = YES;
+    if (!icon) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            UIImage *loaded = [MKCoreSession iconForGameURL:url];
+            if (!loaded) return;
+            [iconCache setObject:loaded forKey:url.path];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UITableViewCell *visible =
+                    [tableView cellForRowAtIndexPath:indexPath];
+                if (visible && indexPath.row < (NSInteger)self.games.count &&
+                    [self.games[(NSUInteger)indexPath.row] isEqual:url]) {
+                    visible.imageView.image = loaded;
+                    [visible setNeedsLayout];
+                }
+            });
+        });
+    }
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }

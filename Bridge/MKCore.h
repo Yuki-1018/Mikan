@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -73,6 +74,10 @@ typedef NS_ENUM(NSInteger, MKButton) {
 /// Title id / title without booting (0 / nil when unknown).
 + (uint64_t)titleIDForGameURL:(NSURL *)url;
 + (nullable NSString *)titleForGameURL:(NSURL *)url;
+/// 48x48 SMDH icon (nil when the file has none). Cached by the caller.
++ (nullable UIImage *)iconForGameURL:(NSURL *)url;
+/// Publisher string from SMDH (nil when unknown).
++ (nullable NSString *)publisherForGameURL:(NSURL *)url;
 
 @end
 
