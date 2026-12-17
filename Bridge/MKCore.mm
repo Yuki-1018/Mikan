@@ -405,10 +405,17 @@ void PrepareUserDirectory() {
     std::string root = core.path.UTF8String;
     if (root.empty() || root.back() != '/') root += '/';
     FileUtil::SetUserPath(root);
-    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::SysDataDir));
-    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::CacheDir));
-    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir));
-    FileUtil::CreateFullPath(FileUtil::GetUserPath(FileUtil::UserPath::NANDDir));
+    // Create every directory the core may write to (SD card, NAND,
+    // extdata parents, cache, sysdata) up front so SD-card-using games
+    // never hit a missing-directory failure mid-boot.
+    for (auto dir : {FileUtil::UserPath::SysDataDir, FileUtil::UserPath::CacheDir,
+                     FileUtil::UserPath::SDMCDir, FileUtil::UserPath::NANDDir,
+                     FileUtil::UserPath::ConfigDir, FileUtil::UserPath::LoadDir,
+                     FileUtil::UserPath::DumpDir, FileUtil::UserPath::LogDir}) {
+        FileUtil::CreateFullPath(FileUtil::GetUserPath(dir));
+    }
+    // The SD card can grow to gigabytes; keep it out of iCloud backup.
+    [core setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
 
     if (library.hasAESKeys) {
         NSURL* dest = [NSURL fileURLWithPath:
@@ -492,6 +499,13 @@ void PrepareUserDirectory() {
         auto result = system.Load(*self_->_window, path);
         if (result != Core::System::ResultStatus::Success) {
             std::string details = system.GetStatusDetails();
+            if (result == Core::System::ResultStatus::ErrorLoader_ErrorEncrypted) {
+                details = MKLibrary.sharedLibrary.hasAESKeys
+                    ? "このゲームは復号できませんでした。aes_keys.txt が正しいか確認してください。"
+                    : "暗号化されたゲームです。設定タブから aes_keys.txt を取り込んでください。";
+            } else if (result == Core::System::ResultStatus::ErrorLoader_ErrorInvalidFormat) {
+                details = "対応していない形式か、ファイルが壊れています。";
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 MKCoreSession* s = weakSelf;
                 if (!s) return;

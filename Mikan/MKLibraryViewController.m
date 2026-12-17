@@ -158,6 +158,18 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSURL *url = self.games[(NSUInteger)indexPath.row];
+    if ([MKCoreSession titleIDForGameURL:url] == 0 &&
+        !MKLibrary.sharedLibrary.hasAESKeys) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:@"aes_keys.txt が必要です"
+                             message:@"このゲームは暗号化されているようです。設定タブから aes_keys.txt を取り込んでから起動してください。"
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     MKPlayViewController *play = [[MKPlayViewController alloc] initWithGameURL:url];
     [self presentViewController:play animated:YES completion:nil];
 }
