@@ -13,7 +13,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"設定";
+    self.title = NSLocalizedString(@"tab.settings", nil);
     self.navigationController.navigationBar.prefersLargeTitles = YES;
 }
 
@@ -29,12 +29,12 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return @[@"システムファイル", @"このアプリについて"][(NSUInteger)section];
+    return @[NSLocalizedString(@"settings.systemFiles", nil), NSLocalizedString(@"settings.about", nil)][(NSUInteger)section];
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"aes_keys.txt は同梱されません。自分の実機から用意したファイルを取り込んでください。";
+        return NSLocalizedString(@"settings.keys.footer", nil);
     }
     return nil;
 }
@@ -50,14 +50,14 @@
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     if (indexPath.section == 0 && indexPath.row == 0) {
         cell.textLabel.text = @"aes_keys.txt";
-        cell.detailTextLabel.text = MKLibrary.sharedLibrary.hasAESKeys ? @"取り込み済み" : @"未取り込み";
+        cell.detailTextLabel.text = MKLibrary.sharedLibrary.hasAESKeys ? NSLocalizedString(@"settings.keys.imported", nil) : NSLocalizedString(@"settings.keys.notImported", nil);
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (indexPath.section == 0) {
-        cell.textLabel.text = @"ファイルAppで開く";
+        cell.textLabel.text = NSLocalizedString(@"settings.openInFiles", nil);
         cell.detailTextLabel.text = nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else {
-        cell.textLabel.text = @"Mikan3D 0.1.0 (開発中)";
+        cell.textLabel.text = NSLocalizedString(@"settings.version", nil);
         cell.detailTextLabel.text = @"GPLv3+";
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
@@ -91,7 +91,7 @@
         [self.tableView reloadData];
     } else {
         UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:@"取り込めませんでした"
+            [UIAlertController alertControllerWithTitle:NSLocalizedString(@"import.failed", nil)
                                                 message:error.localizedDescription
                                          preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK"

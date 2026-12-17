@@ -32,7 +32,7 @@
     [self.tableView reloadData];
     if (self.games.count == 0) {
         UILabel *empty = [[UILabel alloc] initWithFrame:CGRectZero];
-        empty.text = @"ゲームがありません\n右上の + から、自分で用意した\nゲームファイルを取り込んでください";
+        empty.text = NSLocalizedString(@"library.empty", nil);
         empty.numberOfLines = 0;
         empty.textAlignment = NSTextAlignmentCenter;
         empty.textColor = UIColor.secondaryLabelColor;
@@ -96,7 +96,7 @@
             [self reload];
             if (rejected.count > 0) {
         UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:@"取り込めませんでした"
+            [UIAlertController alertControllerWithTitle:NSLocalizedString(@"import.failed", nil)
                                                 message:[rejected componentsJoinedByString:@"\n"]
                                          preferredStyle:UIAlertControllerStyleAlert];
                 [alert addAction:[UIAlertAction actionWithTitle:@"OK"
@@ -167,8 +167,8 @@
     if ([MKCoreSession titleIDForGameURL:url] == 0 &&
         !MKLibrary.sharedLibrary.hasAESKeys) {
         UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:@"aes_keys.txt が必要です"
-                             message:@"このゲームは暗号化されているようです。設定タブから aes_keys.txt を取り込んでから起動してください。"
+            alertControllerWithTitle:NSLocalizedString(@"library.keysRequired.title", nil)
+                             message:NSLocalizedString(@"library.keysRequired.body", nil)
                       preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK"
                                                   style:UIAlertActionStyleDefault
@@ -185,7 +185,7 @@
     NSURL *url = self.games[(NSUInteger)indexPath.row];
     UIContextualAction *delete =
         [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
-                                                title:@"削除"
+                                                title:NSLocalizedString(@"common.delete", nil)
                                               handler:^(UIContextualAction *action,
                                                         UIView *sourceView,
                                                         void (^completion)(BOOL)) {

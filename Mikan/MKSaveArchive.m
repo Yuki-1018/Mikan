@@ -44,21 +44,21 @@ static NSData *InflateRaw(NSData *compressed, NSUInteger expectedSize) {
 static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
     const uint8_t *bytes = zip.bytes;
     NSUInteger len = zip.length;
-    if (len < 22) { if (error) *error = MKError(@"zipファイルが小さすぎます"); return nil; }
+    if (len < 22) { if (error) *error = MKError(NSLocalizedString(@"error.zip.tooSmall", nil)); return nil; }
     // Find End Of Central Directory record (scan last 64KB).
     NSInteger eocd = -1;
     NSUInteger scanStart = len > 65557 ? len - 65557 : 0;
     for (NSInteger i = (NSInteger)len - 22; i >= (NSInteger)scanStart; i--) {
         if (ReadLE32(bytes + i) == 0x06054b50) { eocd = i; break; }
     }
-    if (eocd < 0) { if (error) *error = MKError(@"zip形式ではありません"); return nil; }
+    if (eocd < 0) { if (error) *error = MKError(NSLocalizedString(@"error.zip.notZip", nil)); return nil; }
     uint16_t count = ReadLE16(bytes + eocd + 10);
     uint32_t cdOffset = ReadLE32(bytes + eocd + 16);
     NSMutableArray<MKZipEntry *> *entries = [NSMutableArray array];
     NSUInteger pos = cdOffset;
     for (uint16_t i = 0; i < count; i++) {
         if (pos + 46 > len || ReadLE32(bytes + pos) != 0x02014b50) {
-            if (error) *error = MKError(@"zipの中央ディレクトリが壊れています");
+            if (error) *error = MKError(NSLocalizedString(@"error.zip.badDirectory", nil));
             return nil;
         }
         uint16_t method = ReadLE16(bytes + pos + 10);
@@ -74,14 +74,14 @@ static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
         pos += 46 + nameLen + extraLen + commentLen;
         if (!name || [name hasSuffix:@"/"]) continue;
         if (localOffset + 30 > len || ReadLE32(bytes + localOffset) != 0x04034b50) {
-            if (error) *error = MKError(@"zipのローカルヘッダが壊れています");
+            if (error) *error = MKError(NSLocalizedString(@"error.zip.badHeader", nil));
             return nil;
         }
         uint16_t lNameLen = ReadLE16(bytes + localOffset + 26);
         uint16_t lExtraLen = ReadLE16(bytes + localOffset + 28);
         NSUInteger dataPos = localOffset + 30 + lNameLen + lExtraLen;
         if (dataPos + compSize > len) {
-            if (error) *error = MKError(@"zipデータが途中で切れています");
+            if (error) *error = MKError(NSLocalizedString(@"error.zip.truncated", nil));
             return nil;
         }
         NSData *comp = [zip subdataWithRange:NSMakeRange(dataPos, compSize)];
@@ -89,7 +89,7 @@ static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
         if (method == 0) raw = comp;
         else if (method == 8) raw = InflateRaw(comp, rawSize);
         if (!raw) {
-            if (error) *error = MKError(@"zipの展開に失敗しました");
+            if (error) *error = MKError(NSLocalizedString(@"error.zip.extractFailed", nil));
             return nil;
         }
         MKZipEntry *entry = [MKZipEntry new];
@@ -235,7 +235,7 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
     NSData *zipData = [NSData dataWithContentsOfURL:url];
     if (scoped) [url stopAccessingSecurityScopedResource];
     if (!zipData) {
-        if (error) *error = MKError(@"ファイルを読めませんでした");
+        if (error) *error = MKError(NSLocalizedString(@"error.file.unreadable", nil));
         return nil;
     }
     NSArray<MKZipEntry *> *entries = ReadZip(zipData, error);
@@ -253,7 +253,7 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
         [mapped addObject:@[relative, entry.data]];
     }
     if (!titleID || mapped.count == 0) {
-        if (error) *error = MKError(@"セーブデータとして認識できるファイルがありませんでした");
+        if (error) *error = MKError(NSLocalizedString(@"error.save.unrecognized", nil));
         return nil;
     }
 
@@ -291,7 +291,7 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
                       toURL:(NSURL *)destinationURL
                       error:(NSError **)error {
     if (titleID.length != 16 || !IsHex(titleID, 16)) {
-        if (error) *error = MKError(@"タイトルIDが正しくありません");
+        if (error) *error = MKError(NSLocalizedString(@"error.save.badTitleID", nil));
         return NO;
     }
     // Verified against a real Manic Emu export (2026-12-14): entries are
@@ -349,7 +349,7 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
         if (![entry.path hasSuffix:@"/"]) { hasFile = YES; break; }
     }
     if (!hasFile) {
-        if (error) *error = MKError(@"書き出すセーブデータがありません");
+        if (error) *error = MKError(NSLocalizedString(@"error.save.nothingToExport", nil));
         return NO;
     }
     return [WriteZip(entries) writeToURL:destinationURL

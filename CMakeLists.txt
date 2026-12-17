@@ -61,7 +61,7 @@ file(GLOB MIKAN_SOURCES
     Bridge/*.mm
 )
 file(GLOB MIKAN_ICONS Resources/Icon-*.png)
-file(GLOB MIKAN_LOCALIZATIONS Resources/*.lproj/Localizable.strings)
+file(GLOB MIKAN_LOCALIZATIONS Resources/*.lproj/*.strings)
 
 add_executable(Mikan MACOSX_BUNDLE
     ${MIKAN_SOURCES}

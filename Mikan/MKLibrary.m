@@ -143,7 +143,7 @@
     if ([self validateAESKeysAtURL:url] < 0) {
         if (error) {
             *error = [NSError errorWithDomain:@"MKLibrary" code:1 userInfo:@{
-                NSLocalizedDescriptionKey: @"aes_keys.txt の形式が正しくありません (name=hex の行が必要です)"
+                NSLocalizedDescriptionKey: NSLocalizedString(@"error.keys.invalidFormat", nil)
             }];
         }
         return NO;

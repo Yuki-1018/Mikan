@@ -1,9 +1,11 @@
 #import "MKWelcomeViewController.h"
+#import <math.h>
 
 @implementation MKWelcomeViewController {
     UIScrollView *_scroll;
     UIPageControl *_pages;
     UIButton *_nextButton;
+    CGSize _lastPageSize;
 }
 
 + (void)presentIfNeededFrom:(UIViewController *)presenter {
@@ -45,11 +47,14 @@
     _pages.currentPageIndicatorTintColor =
         [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:1.0];
     _pages.pageIndicatorTintColor = UIColor.systemGray4Color;
+    [_pages addTarget:self action:@selector(pageControlChanged)
+     forControlEvents:UIControlEventValueChanged];
     _pages.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_pages];
 
     _nextButton = [UIButton buttonWithType:UIButtonTypeSystem];
     _nextButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    _nextButton.titleLabel.adjustsFontForContentSizeCategory = YES;
     [_nextButton setTitle:NSLocalizedString(@"welcome.next", nil)
                  forState:UIControlStateNormal];
     [_nextButton addTarget:self action:@selector(nextTapped)
@@ -80,9 +85,15 @@
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    if (_scroll.subviews.count > 0) return;
     CGSize size = _scroll.bounds.size;
-    if (size.width == 0) return;
+    if (size.width == 0 || size.height == 0) return;
+    // Rebuild on resize (iPad Stage Manager / Split View / rotation):
+    // page frames and contentSize are tied to the scroll view's width.
+    if (fabs(size.width - _lastPageSize.width) < 0.5 &&
+        fabs(size.height - _lastPageSize.height) < 0.5) return;
+    NSInteger currentPage = _pages.currentPage;
+    _lastPageSize = size;
+    for (UIView *subview in [_scroll.subviews copy]) [subview removeFromSuperview];
     NSArray<NSDictionary *> *pages = self.pageData;
     for (NSUInteger i = 0; i < pages.count; ++i) {
         UIView *page = [[UIView alloc] initWithFrame:CGRectMake(size.width * i, 0,
@@ -91,12 +102,14 @@
             initWithImage:[UIImage systemImageNamed:pages[i][@"icon"]]];
         icon.tintColor = [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:1.0];
         icon.contentMode = UIViewContentModeScaleAspectFit;
+        icon.isAccessibilityElement = NO;
         icon.translatesAutoresizingMaskIntoConstraints = NO;
         UILabel *title = [UILabel new];
         title.text = pages[i][@"title"];
         title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle1];
         title.textAlignment = NSTextAlignmentCenter;
         title.numberOfLines = 0;
+        title.adjustsFontForContentSizeCategory = YES;
         title.translatesAutoresizingMaskIntoConstraints = NO;
         UILabel *body = [UILabel new];
         body.text = pages[i][@"body"];
@@ -104,6 +117,7 @@
         body.textColor = UIColor.secondaryLabelColor;
         body.textAlignment = NSTextAlignmentCenter;
         body.numberOfLines = 0;
+        body.adjustsFontForContentSizeCategory = YES;
         body.translatesAutoresizingMaskIntoConstraints = NO;
         [page addSubview:icon];
         [page addSubview:title];
@@ -123,6 +137,12 @@
         [_scroll addSubview:page];
     }
     _scroll.contentSize = CGSizeMake(size.width * pages.count, size.height);
+    _scroll.contentOffset = CGPointMake(size.width * currentPage, 0);
+}
+
+- (void)pageControlChanged {
+    [_scroll setContentOffset:CGPointMake(_scroll.bounds.size.width * _pages.currentPage, 0)
+                     animated:YES];
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {

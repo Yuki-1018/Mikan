@@ -501,10 +501,10 @@ void PrepareUserDirectory() {
             std::string details = system.GetStatusDetails();
             if (result == Core::System::ResultStatus::ErrorLoader_ErrorEncrypted) {
                 details = MKLibrary.sharedLibrary.hasAESKeys
-                    ? "このゲームは復号できませんでした。aes_keys.txt が正しいか確認してください。"
-                    : "暗号化されたゲームです。設定タブから aes_keys.txt を取り込んでください。";
+                    ? NSLocalizedString(@"error.encrypted.badKeys", nil).UTF8String
+                    : NSLocalizedString(@"error.encrypted.noKeys", nil).UTF8String;
             } else if (result == Core::System::ResultStatus::ErrorLoader_ErrorInvalidFormat) {
-                details = "対応していない形式か、ファイルが壊れています。";
+                details = NSLocalizedString(@"error.invalidFormat", nil).UTF8String;
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 MKCoreSession* s = weakSelf;
@@ -512,7 +512,7 @@ void PrepareUserDirectory() {
                 s.running = NO;
                 if (s.onError) {
                     s.onError(details.empty()
-                                  ? @"ゲームを読み込めませんでした。aes_keys.txt が必要かもしれません。"
+                                  ? NSLocalizedString(@"error.loadFailed", nil)
                                   : [NSString stringWithUTF8String:details.c_str()]);
                 }
             });
@@ -739,13 +739,13 @@ void PrepareUserDirectory() {
         if (!ok) {
             switch (status) {
             case Service::AM::InstallStatus::ErrorEncrypted:
-                message = @"暗号化されたCIAです。aes_keysを取り込んでから再試行してください。";
+                message = NSLocalizedString(@"error.cia.encrypted", nil);
                 break;
             case Service::AM::InstallStatus::ErrorInvalid:
-                message = @"CIAとして読み取れませんでした。";
+                message = NSLocalizedString(@"error.cia.invalid", nil);
                 break;
             default:
-                message = @"インストールに失敗しました。";
+                message = NSLocalizedString(@"error.cia.installFailed", nil);
                 break;
             }
         }

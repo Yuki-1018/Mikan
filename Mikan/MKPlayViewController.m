@@ -173,10 +173,10 @@
         MKPlayViewController *self_ = weakSelf;
         if (!self_) return;
         UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:@"エラー"
+            [UIAlertController alertControllerWithTitle:NSLocalizedString(@"common.error", nil)
                                                 message:message
                                          preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"閉じる"
+        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.close", nil)
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     [self_ quit];
@@ -188,11 +188,11 @@
         MKPlayViewController *self_ = weakSelf;
         if (!self_) { submit(nil); return; }
         UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:hint.length ? hint : @"入力"
+            [UIAlertController alertControllerWithTitle:hint.length ? hint : NSLocalizedString(@"keyboard.input", nil)
                                                 message:nil
                                          preferredStyle:UIAlertControllerStyleAlert];
         [alert addTextFieldWithConfigurationHandler:nil];
-        [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル"
+        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
                                                   style:UIAlertActionStyleCancel
                                                 handler:^(UIAlertAction *action) { submit(nil); }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK"
@@ -438,24 +438,24 @@
     void (^resume)(void) = ^{
         [MKCoreSession.sharedSession setPaused:NO];
     };
-    [menu addAction:[UIAlertAction actionWithTitle:@"再開"
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.resume", nil)
                                               style:UIAlertActionStyleCancel
                                             handler:^(UIAlertAction *a) { resume(); }]];
-    [menu addAction:[UIAlertAction actionWithTitle:@"ステートセーブ"
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.saveState", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) {
                                                 [weakSelf stateMenuSaving:YES];
                                             }]];
-    [menu addAction:[UIAlertAction actionWithTitle:@"ステートロード"
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.loadState", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) {
                                                 [weakSelf stateMenuSaving:NO];
                                             }]];
-    [menu addAction:[UIAlertAction actionWithTitle:@"チート"
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.cheats", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) { [weakSelf cheatMenu]; }]];
     [menu addAction:[UIAlertAction
-                         actionWithTitle:self.swapScreen ? @"画面を戻す" : @"上下画面を入れ替え"
+                         actionWithTitle:self.swapScreen ? NSLocalizedString(@"play.unswapScreens", nil) : NSLocalizedString(@"play.swapScreens", nil)
                                    style:UIAlertActionStyleDefault
                                  handler:^(UIAlertAction *a) {
                                      weakSelf.swapScreen = !weakSelf.swapScreen;
@@ -463,14 +463,14 @@
                                      resume();
                                  }]];
     [menu addAction:[UIAlertAction
-                         actionWithTitle:self.singleScreen ? @"2画面表示" : @"1画面表示"
+                         actionWithTitle:self.singleScreen ? NSLocalizedString(@"play.dualScreen", nil) : NSLocalizedString(@"play.singleScreen", nil)
                                    style:UIAlertActionStyleDefault
                                  handler:^(UIAlertAction *a) {
                                      weakSelf.singleScreen = !weakSelf.singleScreen;
                                      [MKCoreSession.sharedSession setSingleScreen:weakSelf.singleScreen];
                                      resume();
                                  }]];
-    [menu addAction:[UIAlertAction actionWithTitle:@"終了"
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.quit", nil)
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *a) { [weakSelf quit]; }]];
     menu.popoverPresentationController.sourceView = self.view;
@@ -480,12 +480,12 @@
 
 - (void)stateMenuSaving:(BOOL)saving {
     UIAlertController *menu =
-        [UIAlertController alertControllerWithTitle:saving ? @"ステートセーブ" : @"ステートロード"
+        [UIAlertController alertControllerWithTitle:saving ? NSLocalizedString(@"play.saveState", nil) : NSLocalizedString(@"play.loadState", nil)
                                             message:nil
                                      preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSInteger slot = 1; slot <= 5; ++slot) {
         [menu addAction:[UIAlertAction
-                             actionWithTitle:[NSString stringWithFormat:@"スロット %ld", (long)slot]
+                             actionWithTitle:[NSString stringWithFormat:NSLocalizedString(@"play.slot", nil), (long)slot]
                                        style:UIAlertActionStyleDefault
                                      handler:^(UIAlertAction *a) {
                                          if (saving)
@@ -495,7 +495,7 @@
                                          [MKCoreSession.sharedSession setPaused:NO];
                                      }]];
     }
-    [menu addAction:[UIAlertAction actionWithTitle:@"キャンセル"
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
                                               style:UIAlertActionStyleCancel
                                             handler:^(UIAlertAction *a) {
                                                 [MKCoreSession.sharedSession setPaused:NO];
@@ -508,10 +508,10 @@
 - (void)cheatMenu {
     NSArray<NSDictionary<NSString *, id> *> *cheats = MKCoreSession.sharedSession.cheats;
     UIAlertController *menu =
-        [UIAlertController alertControllerWithTitle:@"チート"
+        [UIAlertController alertControllerWithTitle:NSLocalizedString(@"play.cheats", nil)
                                             message:cheats.count
                                                         ? nil
-                                                        : @"チートファイルがありません。Documents/Cheats に <titleid>.txt を置いてください。"
+                                                        : NSLocalizedString(@"play.cheats.empty", nil)
                                      preferredStyle:UIAlertControllerStyleActionSheet];
     __weak MKPlayViewController *weakSelf = self;
     [cheats enumerateObjectsUsingBlock:^(NSDictionary<NSString *, id> *cheat, NSUInteger idx,
@@ -527,7 +527,7 @@
                                                     [weakSelf cheatMenu];
                                                 }]];
     }];
-    [menu addAction:[UIAlertAction actionWithTitle:@"閉じる"
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.close", nil)
                                               style:UIAlertActionStyleCancel
                                             handler:^(UIAlertAction *a) {
                                                 [MKCoreSession.sharedSession setPaused:NO];
