@@ -1,0 +1,37 @@
+diff --git a/src/common/dynamic_library.cpp b/src/common/dynamic_library.cpp
+index cb27d73..b9d06b7 100644
+--- a/src/common/dynamic_library.cpp
++++ b/src/common/dynamic_library.cpp
+@@ -32,6 +32,11 @@ DynamicLibrary::~DynamicLibrary() {
+     }
+ }
+ 
++#if defined(__APPLE__) && defined(IOS)
++// Provided by the Mikan frontend, which statically links MoltenVK.
++extern "C" void* MikanGetVkInstanceProcAddr();
++#endif
++
+ bool DynamicLibrary::Load(std::string_view filename) {
+ #if defined(_WIN32)
+     handle = reinterpret_cast<void*>(LoadLibraryA(filename.data()));
+@@ -54,7 +59,7 @@ bool DynamicLibrary::Load(std::string_view filename) {
+         // so there is no libvulkan/libMoltenVK dylib to dlopen. If the
+         // Vulkan entry point is already in the process, use RTLD_DEFAULT
+         // (represented by a null handle; see GetRawSymbol).
+-        if (dlsym(RTLD_DEFAULT, "vkGetInstanceProcAddr") != nullptr) {
++        if (MikanGetVkInstanceProcAddr() != nullptr) {
+             handle = nullptr;
+             return true;
+         }
+@@ -69,6 +74,11 @@ void* DynamicLibrary::GetRawSymbol(std::string_view name) const {
+ #if defined(_WIN32)
+     return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name.data()));
+ #else
++#if defined(__APPLE__) && defined(IOS)
++    if (!handle && name == "vkGetInstanceProcAddr") {
++        return MikanGetVkInstanceProcAddr();
++    }
++#endif
+     return dlsym(handle ? handle : RTLD_DEFAULT, name.data());
+ #endif // defined(_WIN32)
+ }

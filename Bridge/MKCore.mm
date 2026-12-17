@@ -44,6 +44,12 @@
 // core's RTLD_DEFAULT fallback (patch 0003) can find it.
 extern "C" void* vkGetInstanceProcAddr(void*, const char*);
 static void* volatile g_moltenvk_anchor = reinterpret_cast<void*>(&vkGetInstanceProcAddr);
+// Core asks the frontend for the Vulkan entry point directly, because
+// dlsym(RTLD_DEFAULT) cannot see symbols when the app binary is loaded
+// as a bundle (e.g. LiveContainer).
+extern "C" void* MikanGetVkInstanceProcAddr() {
+    return reinterpret_cast<void*>(&vkGetInstanceProcAddr);
+}
 
 namespace {
 
