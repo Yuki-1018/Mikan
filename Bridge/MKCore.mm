@@ -872,14 +872,26 @@ void PrepareUserDirectory() {
                 // hitch on top. Only catastrophic drops act instantly.
                 bool catastrophic = stats.emulation_speed > 0 &&
                                     stats.emulation_speed < 0.6;
+                // Resolution only helps when the GPU side is the
+                // bottleneck. time_gpu is CPU time in GPU command
+                // processing, time_swap includes waiting for the host
+                // GPU. In CPU-bound scenes (battle transition logic,
+                // FastInterp) dropping resolution just adds an
+                // ApplySettings hitch and loses quality for nothing.
+                double gpuShare = stats.time_vblank_interval > 0
+                    ? (stats.time_gpu + stats.time_swap) /
+                          stats.time_vblank_interval
+                    : 0;
+                bool gpuBound = gpuShare > 0.45;
                 // Warmup lock: no resolution change in the first 15s
                 // (shader/texture compile bursts dip speed and a
                 // change would add an ApplySettings hitch on top),
                 // except thermal over-cap or catastrophic drops.
                 bool warmup = sessionTicks < 30;
                 if (factor > cap || catastrophic ||
-                    (!warmup && ((hardBad && badTicks >= 2) ||
-                                 (bad && badTicks >= 2)))) {
+                    (!warmup && gpuBound &&
+                     ((hardBad && badTicks >= 1) ||
+                      (bad && badTicks >= 2)))) {
                     u32 drop = hardBad ? (factor > 1 ? factor - 1 : 1) : 1;
                     next = factor > drop ? factor - drop : 1;
                     if (next > cap) next = cap;
