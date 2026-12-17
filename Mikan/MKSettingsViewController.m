@@ -5,6 +5,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MKSettingsViewController () <UIDocumentPickerDelegate>
+@property (nonatomic, strong) NSTimer *roomStatusTimer;
 @end
 
 @implementation MKSettingsViewController
@@ -22,6 +23,34 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self.tableView reloadData];
+    // Room state changes asynchronously (join success/failure, members);
+    // refresh the status row while visible and surface join errors.
+    __weak MKSettingsViewController *weakSelf = self;
+    [NSNotificationCenter.defaultCenter
+        addObserverForName:@"MKRoomErrorNotification"
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+                    [weakSelf.tableView reloadData];
+                    if (weakSelf.view.window)
+                        [weakSelf showAlertWithTitle:NSLocalizedString(@"settings.room", nil)
+                                             message:note.userInfo[@"message"]];
+                }];
+    self.roomStatusTimer =
+        [NSTimer scheduledTimerWithTimeInterval:2.0
+                                        repeats:YES
+                                          block:^(__unused NSTimer *timer) {
+                                              [weakSelf.tableView reloadData];
+                                          }];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.roomStatusTimer invalidate];
+    self.roomStatusTimer = nil;
+    [NSNotificationCenter.defaultCenter removeObserver:self
+                                                  name:@"MKRoomErrorNotification"
+                                                object:nil];
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }

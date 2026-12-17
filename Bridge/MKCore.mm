@@ -317,6 +317,46 @@ void TuneMoltenVK() {
 // ---------------------------------------------------------------- settings
 // Always-maximum GPU configuration. No user-facing performance settings;
 // thermal state is the only automatic step-down.
+// Network::Init replaces the global Room/RoomMember, so it must run exactly
+// once for the process; a second call would destroy a live room.
+static void EnsureNetworkInit() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        Network::Init();
+        if (auto member = Network::GetRoomMember().lock()) {
+            member->BindOnError([](const Network::RoomMember::Error& error) {
+                NSString* key = nil;
+                switch (error) {
+                case Network::RoomMember::Error::CouldNotConnect:
+                    key = @"room.error.couldNotConnect"; break;
+                case Network::RoomMember::Error::NameCollision:
+                    key = @"room.error.nameCollision"; break;
+                case Network::RoomMember::Error::MacCollision:
+                case Network::RoomMember::Error::ConsoleIdCollision:
+                    key = @"room.error.idCollision"; break;
+                case Network::RoomMember::Error::WrongVersion:
+                    key = @"room.error.wrongVersion"; break;
+                case Network::RoomMember::Error::WrongPassword:
+                    key = @"room.error.wrongPassword"; break;
+                case Network::RoomMember::Error::HostKicked:
+                    key = @"room.error.kicked"; break;
+                case Network::RoomMember::Error::LostConnection:
+                    key = @"room.error.lost"; break;
+                default:
+                    key = @"room.error.unknown"; break;
+                }
+                NSString* message = NSLocalizedString(key, nil);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [NSNotificationCenter.defaultCenter
+                        postNotificationName:@"MKRoomErrorNotification"
+                                      object:nil
+                                    userInfo:@{@"message": message}];
+                });
+            });
+        }
+    });
+}
+
 void ApplyMaxPerformanceSettings() {
     // Core looks up every service in this map with .at(); an empty map
     // throws std::out_of_range on game start. All HLE (no LLE modules).
@@ -511,8 +551,7 @@ void PrepareUserDirectory() {
     PrepareUserDirectory();
     TuneMoltenVK();
     ApplyMaxPerformanceSettings();
-    static std::once_flag networkOnce;
-    std::call_once(networkOnce, [] { Network::Init(); });
+    EnsureNetworkInit();
 
     auto& system = Core::System::GetInstance();
     Frontend::RegisterDefaultApplets(system);
@@ -1000,20 +1039,17 @@ static NSURL* AutoStateURL(uint64_t titleID) {
     for (struct ifaddrs* ifa = interfaces; ifa; ifa = ifa->ifa_next) {
         if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
         if (!(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
+        if (strncmp(ifa->ifa_name, "pdp_ip", 6) == 0) continue; // cellular
         char buffer[INET_ADDRSTRLEN];
         auto* addr = reinterpret_cast<struct sockaddr_in*>(ifa->ifa_addr);
+        if ((ntohl(addr->sin_addr.s_addr) >> 16) == 0xA9FE) continue; // link-local
         if (inet_ntop(AF_INET, &addr->sin_addr, buffer, sizeof(buffer))) {
             result = [NSString stringWithUTF8String:buffer];
-            if (strncmp(ifa->ifa_name, "en", 2) == 0) break; // prefer Wi-Fi
+            if (strcmp(ifa->ifa_name, "en0") == 0) break; // Wi-Fi
         }
     }
     freeifaddrs(interfaces);
     return result;
-}
-
-static void EnsureNetworkInit() {
-    static std::once_flag once;
-    std::call_once(once, [] { Network::Init(); });
 }
 
 - (MKRoomState)roomState {
@@ -1072,6 +1108,18 @@ static void EnsureNetworkInit() {
 - (BOOL)joinRoomAtAddress:(NSString*)address
                      port:(uint16_t)port
                     error:(NSString**)error {
+    address = [address stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // Accept "host:port" as typed; ENet wants host and port separately.
+    NSRange colon = [address rangeOfString:@":" options:NSBackwardsSearch];
+    if (colon.location != NSNotFound &&
+        [address rangeOfString:@":"].location == colon.location) {
+        NSInteger parsed = [address substringFromIndex:colon.location + 1].integerValue;
+        if (parsed > 0 && parsed <= 65535) {
+            port = (uint16_t)parsed;
+            address = [address substringToIndex:colon.location];
+        }
+    }
     if (!address.length) {
         if (error) *error = NSLocalizedString(@"room.error.noAddress", nil);
         return NO;
@@ -1098,8 +1146,17 @@ static void EnsureNetworkInit() {
 }
 
 - (void)leaveRoom {
-    if (auto member = Network::GetRoomMember().lock()) member->Leave();
-    if (auto room = Network::GetRoom().lock()) room->Destroy();
+    // Core Leave()/Destroy() join their thread unconditionally; calling them
+    // when idle (never joined/hosted) crashes. Guard on state.
+    if (auto member = Network::GetRoomMember().lock()) {
+        auto state = member->GetState();
+        if (state != Network::RoomMember::State::Idle &&
+            state != Network::RoomMember::State::Uninitialized)
+            member->Leave();
+    }
+    if (auto room = Network::GetRoom().lock()) {
+        if (room->GetState() == Network::Room::State::Open) room->Destroy();
+    }
 }
 
 + (NSString*)homeMenuPathForRegion:(NSInteger)region {
@@ -1111,6 +1168,8 @@ static void EnsureNetworkInit() {
 }
 
 + (NSString*)articSetupPathForAddress:(NSString*)address new3DS:(BOOL)new3DS {
+    address = [address stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
     return [(new3DS ? @"articinin://" : @"articinio://")
         stringByAppendingString:address ?: @""];
 }

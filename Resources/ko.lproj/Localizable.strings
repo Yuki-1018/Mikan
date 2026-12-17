@@ -99,3 +99,11 @@
 "online.homeMenu" = "홈 메뉴 실행";
 "online.installed" = "설정됨";
 "online.notInstalled" = "미설정";
+"room.error.couldNotConnect" = "Could not connect to the room. Check the IP address and that both devices are on the same Wi-Fi.";
+"room.error.nameCollision" = "That username is already in the room. Change it and try again.";
+"room.error.idCollision" = "Another player in the room has the same console ID or MAC address.";
+"room.error.wrongVersion" = "The room uses a different emulator version.";
+"room.error.wrongPassword" = "Wrong room password.";
+"room.error.kicked" = "You were removed from the room.";
+"room.error.lost" = "Connection to the room was lost.";
+"room.error.unknown" = "Room connection failed.";

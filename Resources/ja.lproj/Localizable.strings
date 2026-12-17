@@ -99,3 +99,11 @@
 "online.homeMenu" = "ホームメニューを起動";
 "online.installed" = "設定済み";
 "online.notInstalled" = "未設定";
+"room.error.couldNotConnect" = "ルームに接続できませんでした。IPアドレスと、同じWi-Fiに接続しているか確認してください。";
+"room.error.nameCollision" = "そのユーザー名は既にルームで使われています。変更して再試行してください。";
+"room.error.idCollision" = "同じ本体IDまたはMACアドレスのプレイヤーが既にルームにいます。";
+"room.error.wrongVersion" = "ルーム側とエミュレータのバージョンが違います。";
+"room.error.wrongPassword" = "ルームのパスワードが違います。";
+"room.error.kicked" = "ルームから退出させられました。";
+"room.error.lost" = "ルームとの接続が切れました。";
+"room.error.unknown" = "ルーム接続に失敗しました。";
