@@ -158,12 +158,12 @@ public:
 private:
     void GrowTarget() {
         double t = targetMs_.load(std::memory_order_relaxed);
-        t = t < 112.0 ? 112.0 : (t < 160.0 ? 160.0 : t);
+        t = t < 128.0 ? 128.0 : (t < 192.0 ? 192.0 : t); // grow fast on crackle
         targetMs_.store(t, std::memory_order_relaxed);
         stablePulls_ = 0;
     }
     void RelaxTarget() {
-        if (++stablePulls_ < 600) return; // ~10s of stable pulls at 60Hz
+        if (++stablePulls_ < 1200) return; // ~20s stable before relaxing
         stablePulls_ = 0;
         double t = targetMs_.load(std::memory_order_relaxed);
         if (t > 80.0) targetMs_.store(t - 16.0, std::memory_order_relaxed);

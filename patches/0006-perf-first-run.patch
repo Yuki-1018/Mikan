@@ -1,0 +1,63 @@
+diff --git a/src/common/thread_worker.h b/src/common/thread_worker.h
+index 40e46e2..94e7407 100644
+--- a/src/common/thread_worker.h
++++ b/src/common/thread_worker.h
+@@ -8,6 +8,9 @@
+ #include <condition_variable>
+ #include <functional>
+ #include <mutex>
++#if defined(__APPLE__)
++#include <pthread.h>
++#endif
+ #include <string>
+ #include <thread>
+ #include <type_traits>
+@@ -41,6 +44,12 @@ public:
+         : workers_queued{num_workers}, thread_name{name} {
+         const auto lambda = [this, func](std::stop_token stop_token, std::size_t index) {
+             Common::SetCurrentThreadName(thread_name.data());
++#if defined(__APPLE__)
++            // Mikan: compile workers at user-initiated QoS so first-run
++            // shader compilation finishes ASAP instead of competing as
++            // background work.
++            pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
++#endif
+             {
+                 [[maybe_unused]] std::conditional_t<with_state, StateType, int> state{func(index)};
+                 while (!stop_token.stop_requested()) {
+diff --git a/src/core/arm/fastinterp/fastinterp_cache.h b/src/core/arm/fastinterp/fastinterp_cache.h
+index de26f90..9a99d44 100644
+--- a/src/core/arm/fastinterp/fastinterp_cache.h
++++ b/src/core/arm/fastinterp/fastinterp_cache.h
+@@ -17,8 +17,12 @@ namespace Core::FastInterp {
+ // O(1) lookups with no per-entry allocation), with LRU replacement.
+ 
+ /// Number of sets in the cache (power of 2)
+-/// 4096 sets * 4 ways * ~660 bytes per block = ~10MB cache
+-constexpr size_t CACHE_SETS = 4096;
++/// 8192 sets * 4 ways * ~660 bytes per block = ~20MB cache.
++/// Mikan: doubled from upstream 4096; large titles (e.g. Pokemon USUM)
++/// thrash 16K blocks and re-decode on scene changes. 32K blocks keeps
++/// the working set resident; cost is ~10MB RAM and a longer (rare)
++/// InvalidateRange walk.
++constexpr size_t CACHE_SETS = 8192;
+ 
+ /// Number of ways per set (associativity)
+ constexpr size_t CACHE_WAYS = 4;
+diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+index 224508a..d6dc1d6 100644
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+@@ -86,7 +86,11 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
+                              RenderManager& renderpass_cache_, DescriptorUpdateQueue& update_queue_)
+     : instance{instance_}, scheduler{scheduler_}, renderpass_cache{renderpass_cache_},
+       update_queue{update_queue_},
+-      num_worker_threads{std::max(std::thread::hardware_concurrency(), 2U) / 2},
++      // Mikan: use every core for first-run shader/pipeline compilation
++      // (upstream uses half). Compile bursts are the main first-run
++      // hitch/gray-placeholder source; emu thread is 1 of 6 cores on
++      // SE-class devices, so half the machine idled during bursts.
++      num_worker_threads{std::max(std::thread::hardware_concurrency(), 2U)},
+       pipeline_workers{num_worker_threads, "Pipeline workers"},
+       shader_workers{num_worker_threads, "Shader workers"},
+       descriptor_heaps{
