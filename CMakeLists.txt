@@ -68,7 +68,6 @@ add_executable(Mikan MACOSX_BUNDLE
     ${MIKAN_ICONS}
     Resources/Info.plist
     Resources/PrivacyInfo.xcprivacy
-    Resources/mikan-test.3dsx
     THIRD_PARTY_NOTICES.md
     ${MIKAN_LOCALIZATIONS}
 )
@@ -76,7 +75,7 @@ set_source_files_properties(${MIKAN_ICONS} PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 set_source_files_properties(Resources/PrivacyInfo.xcprivacy PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
-set_source_files_properties(Resources/mikan-test.3dsx THIRD_PARTY_NOTICES.md PROPERTIES
+set_source_files_properties(THIRD_PARTY_NOTICES.md PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 foreach(_strings ${MIKAN_LOCALIZATIONS})
     get_filename_component(_lproj_dir ${_strings} DIRECTORY)

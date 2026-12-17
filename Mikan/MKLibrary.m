@@ -28,23 +28,6 @@
 }
 
 - (void)prepareDirectories {
-    // Bundled self-made demo homebrew so the app is usable (and reviewable)
-    // before importing anything. Copied once; user may delete it.
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (![defaults boolForKey:@"MKDemoInstalled"]) {
-        NSURL *demo = [NSBundle.mainBundle URLForResource:@"mikan-test"
-                                            withExtension:@"3dsx"];
-        NSURL *dest = [self.gamesDirectory
-            URLByAppendingPathComponent:@"Mikan Test.3dsx"];
-        if (demo && ![NSFileManager.defaultManager fileExistsAtPath:dest.path]) {
-            [NSFileManager.defaultManager createDirectoryAtURL:self.gamesDirectory
-                                   withIntermediateDirectories:YES
-                                                    attributes:nil
-                                                         error:nil];
-            if ([NSFileManager.defaultManager copyItemAtURL:demo toURL:dest error:nil])
-                [defaults setBool:YES forKey:@"MKDemoInstalled"];
-        }
-    }
     for (NSURL *dir in @[self.gamesDirectory, self.systemDirectory, self.savesDirectory,
                          self.statesDirectory, self.cheatsDirectory, self.coreUserDirectory]) {
         [NSFileManager.defaultManager createDirectoryAtURL:dir
