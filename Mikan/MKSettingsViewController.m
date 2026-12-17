@@ -6,6 +6,7 @@
 
 @interface MKSettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSTimer *roomStatusTimer;
+@property (nonatomic, strong) id roomErrorObserver;
 @end
 
 @implementation MKSettingsViewController
@@ -26,7 +27,7 @@
     // Room state changes asynchronously (join success/failure, members);
     // refresh the status row while visible and surface join errors.
     __weak MKSettingsViewController *weakSelf = self;
-    [NSNotificationCenter.defaultCenter
+    self.roomErrorObserver = [NSNotificationCenter.defaultCenter
         addObserverForName:@"MKRoomErrorNotification"
                     object:nil
                      queue:NSOperationQueue.mainQueue
@@ -48,9 +49,9 @@
     [super viewWillDisappear:animated];
     [self.roomStatusTimer invalidate];
     self.roomStatusTimer = nil;
-    [NSNotificationCenter.defaultCenter removeObserver:self
-                                                  name:@"MKRoomErrorNotification"
-                                                object:nil];
+    if (self.roomErrorObserver)
+        [NSNotificationCenter.defaultCenter removeObserver:self.roomErrorObserver];
+    self.roomErrorObserver = nil;
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
