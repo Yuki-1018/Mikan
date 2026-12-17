@@ -45,6 +45,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSInteger)validateAESKeysAtURL:(NSURL *)url;
 - (BOOL)importAESKeysAtURL:(NSURL *)url error:(NSError **)error;
 
+/// Validation of manually placed / Artic-installed system files in
+/// Documents/Core. Returns issue dictionaries @{@"code": NSString,
+/// @"severity": @"error"|@"warning"}; empty when everything checked is
+/// in place. Only structure/existence is asserted — file contents are
+/// not verified (except keys.txt format, read-only, never logged).
+/// Codes: notPlaced, nestedCore, nestedNand, nestedSdmc,
+/// misplacedNintendo3DS, misplacedMovable, movableMissing,
+/// secureInfoMissing, lfcsMissing, homeMenuMissing, keysMalformed,
+/// keysMissing (warning), otpMissing (warning),
+/// sdmcStructureMissing (warning).
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)systemFileIssues;
+/// YES when no system files appear to be placed at all.
+@property (nonatomic, readonly) BOOL systemFilesNotPlaced;
+
 @end
 
 NS_ASSUME_NONNULL_END

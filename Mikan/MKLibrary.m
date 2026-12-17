@@ -250,4 +250,127 @@
     return ok;
 }
 
+#pragma mark - System file validation
+
+static BOOL MKIsDirectory(NSString *path) {
+    BOOL isDir = NO;
+    return [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&isDir] && isDir;
+}
+
+static BOOL MKIsNonEmptyFile(NSString *path) {
+    NSDictionary *attrs =
+        [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    return attrs.fileType == NSFileTypeRegular && attrs.fileSize > 0;
+}
+
+/// Any regular file under dir (bounded walk; system trees can be large,
+/// so stop at the first file found).
+static BOOL MKTreeHasFile(NSString *dir) {
+    NSDirectoryEnumerator<NSString *> *walker =
+        [NSFileManager.defaultManager enumeratorAtPath:dir];
+    for (NSString *rel in walker) {
+        if (MKIsNonEmptyFile([dir stringByAppendingPathComponent:rel])) return YES;
+    }
+    return NO;
+}
+
+- (BOOL)systemFilesNotPlaced {
+    NSString *core = self.coreUserDirectory.path;
+    // prepareDirectories creates empty nand/sdmc/sysdata/config, so
+    // placement is judged by actual content files, not directories.
+    return !MKTreeHasFile([core stringByAppendingPathComponent:@"nand"]) &&
+           !MKIsNonEmptyFile([core stringByAppendingPathComponent:@"sysdata/otp.bin"]);
+}
+
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)systemFileIssues {
+    NSMutableArray *issues = [NSMutableArray array];
+    void (^add)(NSString *, NSString *) = ^(NSString *code, NSString *severity) {
+        [issues addObject:@{@"code" : code, @"severity" : severity}];
+    };
+    NSString *core = self.coreUserDirectory.path;
+    NSString *nand = [core stringByAppendingPathComponent:@"nand"];
+    NSString *sdmc = [core stringByAppendingPathComponent:@"sdmc"];
+    NSString *sysdata = [core stringByAppendingPathComponent:@"sysdata"];
+
+    // Wrong nesting is reported regardless of placement state: the user
+    // clearly tried to place files, just one level too deep / shallow.
+    if (MKIsDirectory([core stringByAppendingPathComponent:@"Core/nand"]) ||
+        MKIsDirectory([core stringByAppendingPathComponent:@"Core/sdmc"]))
+        add(@"nestedCore", @"error");
+    if (MKIsDirectory([nand stringByAppendingPathComponent:@"nand"]))
+        add(@"nestedNand", @"error");
+    if (MKIsDirectory([sdmc stringByAppendingPathComponent:@"sdmc"]))
+        add(@"nestedSdmc", @"error");
+    if (MKIsDirectory([core stringByAppendingPathComponent:@"Nintendo 3DS"]) &&
+        !MKIsDirectory([sdmc stringByAppendingPathComponent:@"Nintendo 3DS"]))
+        add(@"misplacedNintendo3DS", @"error");
+    BOOL movableOK =
+        MKIsNonEmptyFile([nand stringByAppendingPathComponent:@"private/movable.sed"]);
+    if (!movableOK &&
+        (MKIsNonEmptyFile([core stringByAppendingPathComponent:@"movable.sed"]) ||
+         MKIsNonEmptyFile([nand stringByAppendingPathComponent:@"movable.sed"])))
+        add(@"misplacedMovable", @"error");
+
+    if (self.systemFilesNotPlaced) {
+        // Nothing placed: a single clear status instead of a list of
+        // missing pieces. Nesting errors above still show, since they
+        // explain *why* it looks unplaced.
+        add(@"notPlaced", @"error");
+        return issues;
+    }
+
+    if (!movableOK) add(@"movableMissing", @"error");
+    if (!MKIsNonEmptyFile([nand stringByAppendingPathComponent:@"rw/sys/SecureInfo_A"]))
+        add(@"secureInfoMissing", @"error");
+    if (!MKIsNonEmptyFile(
+            [nand stringByAppendingPathComponent:@"rw/sys/LocalFriendCodeSeed_B"]))
+        add(@"lfcsMissing", @"error");
+
+    // HOME Menu: nand/000...0/title/00040030/<region low>/content/*.app
+    // (core: GetMediaTitlePath NAND + home_menu_title lows).
+    NSArray<NSString *> *homeMenuLows = @[
+        @"00008202", @"00008f02", @"00009802", @"0000a102", @"0000a902", @"0000b102"
+    ];
+    BOOL homeMenuFound = NO;
+    NSString *titleRoot = [nand stringByAppendingPathComponent:
+        @"00000000000000000000000000000000/title/00040030"];
+    for (NSString *low in homeMenuLows) {
+        NSString *content = [[titleRoot stringByAppendingPathComponent:low]
+            stringByAppendingPathComponent:@"content"];
+        for (NSString *name in
+             [NSFileManager.defaultManager contentsOfDirectoryAtPath:content error:nil]) {
+            if ([name.pathExtension.lowercaseString isEqualToString:@"app"] &&
+                MKIsNonEmptyFile([content stringByAppendingPathComponent:name])) {
+                homeMenuFound = YES;
+                break;
+            }
+        }
+        if (homeMenuFound) break;
+    }
+    if (!homeMenuFound) add(@"homeMenuMissing", @"error");
+
+    // keys.txt: imported copy (System/) is what gets copied to sysdata;
+    // a manually placed sysdata/keys.txt is used when no import exists.
+    NSURL *sysdataKeys = [NSURL fileURLWithPath:
+        [sysdata stringByAppendingPathComponent:@"keys.txt"]];
+    if (self.hasAESKeys) {
+        if ([self validateAESKeysAtURL:self.aesKeysURL] < 0)
+            add(@"keysMalformed", @"error");
+    } else if (MKIsNonEmptyFile(sysdataKeys.path)) {
+        if ([self validateAESKeysAtURL:sysdataKeys] < 0)
+            add(@"keysMalformed", @"error");
+    } else {
+        // Decrypted games run without keys; this is a warning, not an error.
+        add(@"keysMissing", @"warning");
+    }
+
+    if (!MKIsNonEmptyFile([sysdata stringByAppendingPathComponent:@"otp.bin"]))
+        add(@"otpMissing", @"warning");
+    if (MKTreeHasFile(sdmc) &&
+        !MKIsDirectory([sdmc stringByAppendingPathComponent:@"Nintendo 3DS"]))
+        add(@"sdmcStructureMissing", @"warning");
+
+    return issues;
+}
+
 @end

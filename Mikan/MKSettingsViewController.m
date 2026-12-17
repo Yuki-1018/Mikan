@@ -57,7 +57,7 @@
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : (section == 1 ? 1 : (section == 4 ? 2 : 5));
+    return section == 0 ? 2 : (section == 1 ? 1 : (section == 3 ? 6 : (section == 4 ? 2 : 5)));
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -295,16 +295,63 @@
     }
 }
 
+/// Localized one-line explanation for a system-file issue code.
+- (NSString *)systemFileIssueText:(NSString *)code {
+    return NSLocalizedString([@"syscheck." stringByAppendingString:code], nil);
+}
+
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)systemFileErrors {
+    NSMutableArray *errors = [NSMutableArray array];
+    for (NSDictionary *issue in MKLibrary.sharedLibrary.systemFileIssues) {
+        if ([issue[@"severity"] isEqualToString:@"error"]) [errors addObject:issue];
+    }
+    return errors;
+}
+
+- (NSString *)systemFileStatusText {
+    if (MKLibrary.sharedLibrary.systemFilesNotPlaced)
+        return NSLocalizedString(@"syscheck.status.notPlaced", nil);
+    return self.systemFileErrors.count > 0
+               ? NSLocalizedString(@"syscheck.status.problem", nil)
+               : NSLocalizedString(@"syscheck.status.ok", nil);
+}
+
+- (NSString *)systemFileIssuesDetailText {
+    NSArray *issues = MKLibrary.sharedLibrary.systemFileIssues;
+    if (issues.count == 0)
+        return NSLocalizedString(@"syscheck.allOk", nil);
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSDictionary *issue in issues) {
+        NSString *prefix = [issue[@"severity"] isEqualToString:@"warning"]
+                               ? NSLocalizedString(@"syscheck.warningPrefix", nil)
+                               : @"";
+        [lines addObject:[prefix stringByAppendingString:
+                                     [self systemFileIssueText:issue[@"code"]]]];
+    }
+    return [lines componentsJoinedByString:@"\n\n"];
+}
+
+- (void)showSystemFileIssues {
+    [self showAlertWithTitle:NSLocalizedString(@"syscheck.title", nil)
+                     message:[self systemFileIssuesDetailText]];
+}
+
 - (void)configureOnlineCell:(UITableViewCell *)cell row:(NSInteger)row {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (row == 0 || row == 1) {
+    if (row == 0) {
+        cell.textLabel.text = NSLocalizedString(@"syscheck.title", nil);
+        cell.detailTextLabel.text = [self systemFileStatusText];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return;
+    }
+    if (row == 1 || row == 2) {
         cell.textLabel.text = NSLocalizedString(
-            row == 0 ? @"online.lleApplets" : @"online.lleModules", nil);
+            row == 1 ? @"online.lleApplets" : @"online.lleModules", nil);
         cell.detailTextLabel.text = nil;
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         UISwitch *toggle = [UISwitch new];
         toggle.tag = row;
-        toggle.on = [defaults boolForKey:row == 0 ? @"MKLLEApplets"
+        toggle.on = [defaults boolForKey:row == 1 ? @"MKLLEApplets"
                                                   : @"MKOnlineLLEModules"];
         [toggle addTarget:self
                    action:@selector(onlineToggled:)
@@ -313,11 +360,11 @@
         return;
     }
     NSArray<NSNumber *> *installed = MKCoreSession.systemTitlesInstalled;
-    if (row == 2 || row == 3) {
+    if (row == 3 || row == 4) {
         cell.textLabel.text = NSLocalizedString(
-            row == 2 ? @"online.articOld" : @"online.articNew", nil);
+            row == 3 ? @"online.articOld" : @"online.articNew", nil);
         cell.detailTextLabel.text =
-            installed[(NSUInteger)(row - 2)].boolValue
+            installed[(NSUInteger)(row - 3)].boolValue
                 ? NSLocalizedString(@"online.installed", nil)
                 : NSLocalizedString(@"online.notInstalled", nil);
     } else {
@@ -328,15 +375,40 @@
 }
 
 - (void)onlineToggled:(UISwitch *)toggle {
-    [NSUserDefaults.standardUserDefaults
-        setBool:toggle.on
-         forKey:toggle.tag == 0 ? @"MKLLEApplets" : @"MKOnlineLLEModules"];
+    NSString *key = toggle.tag == 1 ? @"MKLLEApplets" : @"MKOnlineLLEModules";
+    // Enabling online LLE with broken/missing system files will fail at
+    // game start; explain first and let the user decide.
+    if (toggle.on && toggle.tag == 2 && self.systemFileErrors.count > 0) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"syscheck.title", nil)
+                             message:[self systemFileIssuesDetailText]
+                      preferredStyle:UIAlertControllerStyleAlert];
+        __weak UISwitch *weakToggle = toggle;
+        [alert addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                      style:UIAlertActionStyleCancel
+                    handler:^(__unused UIAlertAction *a) {
+                        [weakToggle setOn:NO animated:YES];
+                    }]];
+        [alert addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"syscheck.enableAnyway", nil)
+                      style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *a) {
+                        [NSUserDefaults.standardUserDefaults setBool:YES
+                                                              forKey:key];
+                    }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    [NSUserDefaults.standardUserDefaults setBool:toggle.on forKey:key];
 }
 
 - (void)onlineRowSelected:(NSInteger)row {
     __weak MKSettingsViewController *weakSelf = self;
-    if (row == 2 || row == 3) {
-        BOOL new3DS = row == 3;
+    if (row == 0) {
+        [self showSystemFileIssues];
+    } else if (row == 3 || row == 4) {
+        BOOL new3DS = row == 4;
         [self promptTextWithTitle:NSLocalizedString(
                                       new3DS ? @"online.articNew" : @"online.articOld", nil)
                           message:NSLocalizedString(@"online.artic.message", nil)
@@ -354,12 +426,16 @@
                                                      animated:YES
                                                    completion:nil];
                           }];
-    } else if (row == 4) {
+    } else if (row == 5) {
         NSArray<NSString *> *regions = @[@"JPN", @"USA", @"EUR", @"AUS",
                                          @"CHN", @"KOR", @"TWN"];
+        BOOL anyRegion = NO;
+        for (NSInteger i = 0; i < (NSInteger)regions.count; i++)
+            if ([MKCoreSession homeMenuPathForRegion:i]) anyRegion = YES;
         UIAlertController *sheet = [UIAlertController
             alertControllerWithTitle:NSLocalizedString(@"online.homeMenu", nil)
-                             message:nil
+                             message:anyRegion ? nil
+                                               : [self systemFileIssuesDetailText]
                       preferredStyle:UIAlertControllerStyleActionSheet];
         for (NSInteger i = 0; i < (NSInteger)regions.count; i++) {
             NSString *path = [MKCoreSession homeMenuPathForRegion:i];
