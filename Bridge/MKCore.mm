@@ -718,7 +718,7 @@ static NSURL* AutoStateURL(uint64_t titleID) {
     if (multiplier < 0.25) multiplier = 0.25;
     if (multiplier > 8) multiplier = 8;
     Settings::values.frame_limit.SetValue(100.0 * multiplier);
-    Settings::ApplySettings();
+    Core::System::GetInstance().ApplySettings();
 }
 - (void)loadStateSlot:(NSInteger)slot {
     Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot);
