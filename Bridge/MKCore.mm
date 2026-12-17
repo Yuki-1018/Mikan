@@ -124,6 +124,7 @@ public:
 };
 
 // ---------------------------------------------------------------- camera
+@class MKCameraDelegate;
 // Real AVFoundation camera feeding the 3DS CAM service. Frames are
 // converted to the requested size/format (YUV422 or RGB565) on demand.
 class MikanCamera final : public Camera::CameraInterface {
