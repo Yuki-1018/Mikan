@@ -1,0 +1,19 @@
+diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+index 007e6a6..2862b28 100644
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -493,7 +493,13 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
+         SetupIndexArray();
+     }
+ 
+-    const bool wait_built = !async_shaders || regs.pipeline.num_vertices <= 6;
++    // Mikan: upstream also waits synchronously for draws with <= 6
++    // vertices. Those are exactly the fullscreen-quad transition /
++    // post effects (e.g. Pokemon battle start), so first-encounter
++    // pipeline compilation stalled the emu thread for the whole
++    // effect. With async compilation on, skip the draw until built
++    // like every other draw instead of blocking.
++    const bool wait_built = !async_shaders;
+     if (!pipeline_cache.BindPipeline(pipeline_info, wait_built)) {
+         return true;
+     }

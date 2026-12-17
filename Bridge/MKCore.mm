@@ -859,7 +859,13 @@ void PrepareUserDirectory() {
                 // own. A single 500ms dip (texture upload while moving)
                 // must not trigger it: require 1s sustained, unless the
                 // drop is severe. Thermal over-cap drops immediately.
-                if (factor > cap || hardBad || (bad && badTicks >= 2)) {
+                // A compile burst (battle start) dips speed for one
+                // tick; dropping resolution then adds an ApplySettings
+                // hitch on top. Only catastrophic drops act instantly.
+                bool catastrophic = stats.emulation_speed > 0 &&
+                                    stats.emulation_speed < 0.6;
+                if (factor > cap || catastrophic ||
+                    (hardBad && badTicks >= 2) || (bad && badTicks >= 2)) {
                     u32 drop = hardBad ? (factor > 1 ? factor - 1 : 1) : 1;
                     next = factor > drop ? factor - drop : 1;
                     if (next > cap) next = cap;
