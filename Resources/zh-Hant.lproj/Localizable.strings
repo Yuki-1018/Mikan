@@ -63,3 +63,13 @@
 "play.autoSave.message" = "存在 %@ 的自動存檔。要繼續嗎？";
 "play.autoSave.resume" = "繼續";
 "play.autoSave.fresh" = "重新開始";
+"library.info" = "Info";
+"library.update" = "Update";
+"library.notInstalled" = "Not installed";
+"library.dlcContents" = "contents";
+"save.export" = "Export Save Data";
+"save.import" = "Import Save Data";
+"save.imported" = "Save data imported";
+"save.importFailed" = "Could not import save data";
+"save.exportFailed" = "Could not export save data";
+"play.screenshot" = "Screenshot";

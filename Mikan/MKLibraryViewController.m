@@ -3,10 +3,12 @@
 #import "MKCore.h"
 #import "MKPlayViewController.h"
 #import "MKWelcomeViewController.h"
+#import "MKSaveArchive.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MKLibraryViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, copy) NSArray<NSURL *> *games;
+@property (nonatomic, assign) uint64_t saveImportTitleID;
 @end
 
 @implementation MKLibraryViewController
@@ -61,6 +63,26 @@
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (self.saveImportTitleID) {
+        uint64_t tid = self.saveImportTitleID;
+        self.saveImportTitleID = 0;
+        NSURL *url = urls.firstObject;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *error = nil;
+            NSString *result = [MKSaveArchive
+                importSaveArchiveAtURL:url
+                toCoreUserDirectory:MKLibrary.sharedLibrary.coreUserDirectory
+                    expectedTitleID:[NSString stringWithFormat:@"%016llx",
+                                     (unsigned long long)tid]
+                              error:&error];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self showMessage:result ? NSLocalizedString(@"save.imported", nil)
+                                         : (error.localizedDescription
+                                                ?: NSLocalizedString(@"save.importFailed", nil))];
+            });
+        });
+        return;
+    }
     // Copy on a background queue: ROMs can be gigabytes and must not
     // freeze the UI.
     self.navigationItem.rightBarButtonItem.enabled = NO;
@@ -195,6 +217,119 @@
             completion(ok);
         }];
     return [UISwipeActionsConfiguration configurationWithActions:@[delete]];
+}
+
+- (void)showMessage:(NSString *)message {
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                              style:UIAlertActionStyleDefault
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView
+    contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
+                                        point:(CGPoint)point {
+    NSURL *url = self.games[(NSUInteger)indexPath.row];
+    __weak MKLibraryViewController *weakSelf = self;
+    return [UIContextMenuConfiguration
+        configurationWithIdentifier:nil
+                    previewProvider:nil
+                     actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+        UIAction *info = [UIAction
+            actionWithTitle:NSLocalizedString(@"library.info", nil)
+                      image:[UIImage systemImageNamed:@"info.circle"]
+                 identifier:nil
+                    handler:^(__kindof UIAction *action) {
+                        [weakSelf showInfoForGameURL:url];
+                    }];
+        UIAction *exportSave = [UIAction
+            actionWithTitle:NSLocalizedString(@"save.export", nil)
+                      image:[UIImage systemImageNamed:@"square.and.arrow.up"]
+                 identifier:nil
+                    handler:^(__kindof UIAction *action) {
+                        [weakSelf exportSaveForGameURL:url];
+                    }];
+        UIAction *importSave = [UIAction
+            actionWithTitle:NSLocalizedString(@"save.import", nil)
+                      image:[UIImage systemImageNamed:@"square.and.arrow.down"]
+                 identifier:nil
+                    handler:^(__kindof UIAction *action) {
+                        weakSelf.saveImportTitleID =
+                            [MKCoreSession titleIDForGameURL:url];
+                        UIDocumentPickerViewController *picker =
+                            [[UIDocumentPickerViewController alloc]
+                                initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+                        picker.delegate = weakSelf;
+                        [weakSelf presentViewController:picker animated:YES completion:nil];
+                    }];
+        return [UIMenu menuWithChildren:@[info, exportSave, importSave]];
+    }];
+}
+
+- (void)showInfoForGameURL:(NSURL *)url {
+    uint64_t tid = [MKCoreSession titleIDForGameURL:url];
+    NSDictionary *info = [MKCoreSession installedContentInfoForTitleID:tid];
+    NSMutableString *body = [NSMutableString stringWithFormat:@"Title ID: %016llX",
+                             (unsigned long long)tid];
+    if (info[@"updateVersion"]) {
+        [body appendFormat:@"\n%@: v%@", NSLocalizedString(@"library.update", nil),
+         info[@"updateVersion"]];
+    } else {
+        [body appendFormat:@"\n%@: %@", NSLocalizedString(@"library.update", nil),
+         NSLocalizedString(@"library.notInstalled", nil)];
+    }
+    if (info[@"dlcVersion"]) {
+        [body appendFormat:@"\nDLC: v%@ (%@ %@)", info[@"dlcVersion"],
+         info[@"dlcCount"], NSLocalizedString(@"library.dlcContents", nil)];
+    } else {
+        [body appendFormat:@"\nDLC: %@", NSLocalizedString(@"library.notInstalled", nil)];
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:[MKCoreSession titleForGameURL:url]
+                                        ?: url.lastPathComponent
+                         message:body
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                              style:UIAlertActionStyleDefault
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)exportSaveForGameURL:(NSURL *)url {
+    uint64_t tid = [MKCoreSession titleIDForGameURL:url];
+    if (!tid) {
+        [self showMessage:NSLocalizedString(@"save.exportFailed", nil)];
+        return;
+    }
+    NSString *name = [NSString stringWithFormat:@"%@.3ds.sav",
+                      url.lastPathComponent.stringByDeletingPathExtension];
+    NSURL *dest = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+                                             stringByAppendingPathComponent:name]];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error = nil;
+        BOOL ok = [MKSaveArchive
+            exportSaveForTitleID:[NSString stringWithFormat:@"%016llx",
+                                  (unsigned long long)tid]
+           fromCoreUserDirectory:MKLibrary.sharedLibrary.coreUserDirectory
+                           toURL:dest
+                           error:&error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!ok) {
+                [self showMessage:error.localizedDescription
+                                      ?: NSLocalizedString(@"save.exportFailed", nil)];
+                return;
+            }
+            UIActivityViewController *share =
+                [[UIActivityViewController alloc] initWithActivityItems:@[dest]
+                                                  applicationActivities:nil];
+            share.popoverPresentationController.sourceView = self.view;
+            [self presentViewController:share animated:YES completion:nil];
+        });
+    });
 }
 
 @end

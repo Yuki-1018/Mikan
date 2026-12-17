@@ -24,6 +24,7 @@
 #include "core/frontend/camera/interface.h"
 #include "core/frontend/emu_window.h"
 #include "core/frontend/input.h"
+#include "core/file_sys/title_metadata.h"
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/cam/cam.h"
 #include "core/loader/loader.h"
@@ -747,6 +748,65 @@ static NSURL* AutoStateURL(uint64_t titleID) {
     Settings::values.swap_screen.SetValue(swap);
     [self resizeToPixelSize:_pixelSize portrait:_portrait];
 }
++ (NSDictionary<NSString*, id>*)installedContentInfoForTitleID:(uint64_t)titleID {
+    NSMutableDictionary* info = [NSMutableDictionary dictionary];
+    if (!titleID) return info;
+    PrepareUserDirectory();
+    const u64 lo = titleID & 0xFFFFFFFF;
+    auto readVersion = [&](u64 tid) -> NSNumber* {
+        std::string path = Service::AM::GetTitleMetadataPath(
+            Service::FS::MediaType::SDMC, tid);
+        FileSys::TitleMetadata tmd;
+        if (tmd.Load(path) != Loader::ResultStatus::Success) return nil;
+        return @(tmd.GetTitleVersion());
+    };
+    if (NSNumber* v = readVersion(0x0004000E00000000ULL | lo))
+        info[@"updateVersion"] = v;
+    if (NSNumber* v = readVersion(0x0004008C00000000ULL | lo)) {
+        info[@"dlcVersion"] = v;
+        // Count DLC content files actually installed.
+        NSString* dir = [NSString stringWithFormat:
+            @"%@/sdmc/Nintendo 3DS/00000000000000000000000000000000/"
+             "00000000000000000000000000000000/title/0004008c/%08llx/content",
+            MKLibrary.sharedLibrary.coreUserDirectory.path,
+            (unsigned long long)lo];
+        NSUInteger count = 0;
+        for (NSString* f in [NSFileManager.defaultManager
+                 contentsOfDirectoryAtPath:dir error:nil]) {
+            if ([f.pathExtension isEqualToString:@"app"]) ++count;
+        }
+        info[@"dlcCount"] = @(count);
+    }
+    return info;
+}
+
+- (void)captureScreenshotWithCompletion:(void (^)(UIImage*))completion {
+    if (!_loaded.load() || !_window) { completion(nil); return; }
+    auto layout = _window->GetFramebufferLayout();
+    const std::size_t w = layout.width, h = layout.height;
+    if (!w || !h) { completion(nil); return; }
+    auto* pixels = new uint8_t[w * h * 4];
+    auto* renderer = &Core::System::GetInstance().GPU().Renderer();
+    if (!renderer) { delete[] pixels; completion(nil); return; }
+    renderer->RequestScreenshot(pixels, [completion, pixels, w, h](bool ok) {
+        UIImage* image = nil;
+        if (ok) {
+            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+            CGContextRef ctx = CGBitmapContextCreate(
+                pixels, w, h, 8, w * 4, space,
+                kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+            if (ctx) {
+                CGImageRef cg = CGBitmapContextCreateImage(ctx);
+                if (cg) { image = [UIImage imageWithCGImage:cg]; CGImageRelease(cg); }
+                CGContextRelease(ctx);
+            }
+            CGColorSpaceRelease(space);
+        }
+        delete[] pixels;
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(image); });
+    }, layout);
+}
+
 - (void)setSingleScreen:(BOOL)single {
     Settings::values.layout_option.SetValue(
         single ? Settings::LayoutOption::SingleScreen : Settings::LayoutOption::Default);

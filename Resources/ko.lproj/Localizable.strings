@@ -63,3 +63,13 @@
 "play.autoSave.message" = "%@의 자동 세이브가 있습니다. 재개할까요?";
 "play.autoSave.resume" = "재개";
 "play.autoSave.fresh" = "처음부터";
+"library.info" = "Info";
+"library.update" = "Update";
+"library.notInstalled" = "Not installed";
+"library.dlcContents" = "contents";
+"save.export" = "Export Save Data";
+"save.import" = "Import Save Data";
+"save.imported" = "Save data imported";
+"save.importFailed" = "Could not import save data";
+"save.exportFailed" = "Could not export save data";
+"play.screenshot" = "Screenshot";

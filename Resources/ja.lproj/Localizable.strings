@@ -63,3 +63,13 @@
 "play.autoSave.message" = "%@ の自動ステートセーブがあります。再開しますか？";
 "play.autoSave.resume" = "再開する";
 "play.autoSave.fresh" = "最初から";
+"library.info" = "情報";
+"library.update" = "アップデート";
+"library.notInstalled" = "未インストール";
+"library.dlcContents" = "コンテンツ";
+"save.export" = "セーブデータを書き出す";
+"save.import" = "セーブデータを取り込む";
+"save.imported" = "セーブデータを取り込みました";
+"save.importFailed" = "セーブデータを取り込めませんでした";
+"save.exportFailed" = "セーブデータを書き出せませんでした";
+"play.screenshot" = "スクリーンショット";

@@ -485,6 +485,24 @@
                                             handler:^(UIAlertAction *a) {
                                                 [weakSelf speedMenu];
                                             }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.screenshot", nil)
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) {
+                                                [MKCoreSession.sharedSession setPaused:NO];
+                                                [MKCoreSession.sharedSession
+                                                    captureScreenshotWithCompletion:^(UIImage *image) {
+                                                        if (!image) return;
+                                                        UIActivityViewController *share =
+                                                            [[UIActivityViewController alloc]
+                                                                initWithActivityItems:@[image]
+                                                                applicationActivities:nil];
+                                                        share.popoverPresentationController.sourceView =
+                                                            weakSelf.view;
+                                                        [weakSelf presentViewController:share
+                                                                               animated:YES
+                                                                             completion:nil];
+                                                    }];
+                                            }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.cheats", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) { [weakSelf cheatMenu]; }]];

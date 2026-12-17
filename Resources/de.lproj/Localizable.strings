@@ -63,3 +63,13 @@
 "play.autoSave.message" = "Ein Auto-Speicherstand von %@ existiert. Fortsetzen?";
 "play.autoSave.resume" = "Fortsetzen";
 "play.autoSave.fresh" = "Neu starten";
+"library.info" = "Info";
+"library.update" = "Update";
+"library.notInstalled" = "Not installed";
+"library.dlcContents" = "contents";
+"save.export" = "Export Save Data";
+"save.import" = "Import Save Data";
+"save.imported" = "Save data imported";
+"save.importFailed" = "Could not import save data";
+"save.exportFailed" = "Could not export save data";
+"play.screenshot" = "Screenshot";

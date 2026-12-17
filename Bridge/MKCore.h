@@ -79,6 +79,11 @@ typedef NS_ENUM(NSInteger, MKButton) {
 
 /// Title id / title without booting (0 / nil when unknown).
 + (uint64_t)titleIDForGameURL:(NSURL *)url;
+/// Installed update/DLC status for a game: keys updateVersion (NSNumber,
+/// absent if none), dlcCount, dlcVersion. Versions are raw TMD versions.
++ (NSDictionary<NSString *, id> *)installedContentInfoForTitleID:(uint64_t)titleID;
+/// Captures the next rendered frame; completion on main queue.
+- (void)captureScreenshotWithCompletion:(void (^)(UIImage *_Nullable))completion;
 + (nullable NSString *)titleForGameURL:(NSURL *)url;
 /// 48x48 SMDH icon (nil when the file has none). Cached by the caller.
 + (nullable UIImage *)iconForGameURL:(NSURL *)url;
