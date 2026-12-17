@@ -192,8 +192,9 @@ static void ConfigureCameraConnection(AVCaptureConnection* connection) {
     // not double-flipped.
     connection.automaticallyAdjustsVideoMirroring = NO;
     if (connection.isVideoMirroringSupported) connection.videoMirrored = NO;
-    if (connection.isVideoRotationAngleSupported)
-        connection.videoRotationAngle = g_camera_rotation_angle.load();
+    const CGFloat angle = g_camera_rotation_angle.load();
+    if ([connection isVideoRotationAngleSupported:angle])
+        connection.videoRotationAngle = angle;
 }
 class MikanCamera final : public Camera::CameraInterface {
 public:
@@ -341,8 +342,9 @@ private:
            fromConnection:(AVCaptureConnection*)connection {
     // Pick up orientation changes mid-capture (rotation applied by
     // AVFoundation to subsequent buffers).
-    if (connection.isVideoRotationAngleSupported) {
-        const CGFloat desired = g_camera_rotation_angle.load();
+    {
+        CGFloat desired = g_camera_rotation_angle.load();
+        if (![connection isVideoRotationAngleSupported:desired]) desired = connection.videoRotationAngle;
         if (fabs(connection.videoRotationAngle - desired) > 0.5)
             connection.videoRotationAngle = desired;
     }
