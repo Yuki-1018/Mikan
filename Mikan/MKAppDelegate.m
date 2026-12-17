@@ -21,14 +21,14 @@
     MKLibraryViewController *library = [MKLibraryViewController new];
     UINavigationController *libraryNav =
         [[UINavigationController alloc] initWithRootViewController:library];
-    libraryNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"ライブラリ"
+    libraryNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:NSLocalizedString(@"tab.library", nil)
                                                           image:[UIImage systemImageNamed:@"square.grid.2x2"]
                                                             tag:0];
 
     MKSettingsViewController *settings = [MKSettingsViewController new];
     UINavigationController *settingsNav =
         [[UINavigationController alloc] initWithRootViewController:settings];
-    settingsNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"設定"
+    settingsNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:NSLocalizedString(@"tab.settings", nil)
                                                            image:[UIImage systemImageNamed:@"gearshape"]
                                                              tag:1];
 

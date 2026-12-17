@@ -2,6 +2,7 @@
 #import "MKLibrary.h"
 #import "MKCore.h"
 #import "MKPlayViewController.h"
+#import "MKWelcomeViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MKLibraryViewController () <UIDocumentPickerDelegate>
@@ -42,6 +43,11 @@
         self.tableView.backgroundView = nil;
         self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
     }
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [MKWelcomeViewController presentIfNeededFrom:self.tabBarController ?: self];
 }
 
 - (void)importTapped {

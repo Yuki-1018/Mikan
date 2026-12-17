@@ -61,17 +61,25 @@ file(GLOB MIKAN_SOURCES
     Bridge/*.mm
 )
 file(GLOB MIKAN_ICONS Resources/Icon-*.png)
+file(GLOB MIKAN_LOCALIZATIONS Resources/*.lproj/Localizable.strings)
 
 add_executable(Mikan MACOSX_BUNDLE
     ${MIKAN_SOURCES}
     ${MIKAN_ICONS}
     Resources/Info.plist
     Resources/PrivacyInfo.xcprivacy
+    ${MIKAN_LOCALIZATIONS}
 )
 set_source_files_properties(${MIKAN_ICONS} PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 set_source_files_properties(Resources/PrivacyInfo.xcprivacy PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
+foreach(_strings ${MIKAN_LOCALIZATIONS})
+    get_filename_component(_lproj_dir ${_strings} DIRECTORY)
+    get_filename_component(_lproj_name ${_lproj_dir} NAME)
+    set_source_files_properties(${_strings} PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources/${_lproj_name})
+endforeach()
 
 target_compile_definitions(Mikan PRIVATE ENABLE_VULKAN)
 target_include_directories(Mikan PRIVATE

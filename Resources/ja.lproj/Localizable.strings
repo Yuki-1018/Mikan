@@ -1,0 +1,13 @@
+"welcome.title" = "Mikan3Dへようこそ";
+"welcome.body" = "JITを使わない3DSエミュレータです。設定は不要で、常に最高パフォーマンスで動作します。";
+"welcome.import.title" = "ゲームを取り込む";
+"welcome.import.body" = "ライブラリ右上の + から、自分で用意したゲームファイル（3ds / cci / cxi / 3dsx / cia など）を取り込んでください。アップデートや追加コンテンツのCIAも同じ方法でインストールできます。";
+"welcome.keys.title" = "暗号化ゲームについて";
+"welcome.keys.body" = "暗号化されたゲームには aes_keys.txt が必要です。設定タブから、自分の実機で用意したファイルを取り込んでください。";
+"welcome.controls.title" = "操作";
+"welcome.controls.body" = "画面上のボタン、下画面タッチ、外部コントローラー、キーボードに対応しています。プレイ中にメニューボタンを押すと、ステートセーブやチートが使えます。";
+"welcome.next" = "次へ";
+"welcome.start" = "はじめる";
+"welcome.skip" = "スキップ";
+"tab.library" = "ライブラリ";
+"tab.settings" = "設定";

@@ -1,0 +1,13 @@
+"welcome.title" = "Welcome to Mikan3D";
+"welcome.body" = "A 3DS emulator without JIT. No settings to tweak: it always runs at maximum performance.";
+"welcome.import.title" = "Import your games";
+"welcome.import.body" = "Tap + in the library to import game files you prepared yourself (3ds / cci / cxi / 3dsx / cia and more). Update and DLC CIAs install the same way.";
+"welcome.keys.title" = "Encrypted games";
+"welcome.keys.body" = "Encrypted games need aes_keys.txt. Import the file you prepared from your own console in the Settings tab.";
+"welcome.controls.title" = "Controls";
+"welcome.controls.body" = "On-screen buttons, bottom-screen touch, external controllers and keyboards are supported. Open the menu while playing for save states and cheats.";
+"welcome.next" = "Next";
+"welcome.start" = "Get Started";
+"welcome.skip" = "Skip";
+"tab.library" = "Library";
+"tab.settings" = "Settings";
