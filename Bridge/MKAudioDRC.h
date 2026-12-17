@@ -152,13 +152,13 @@ public:
     // Call when the audio route changes (Bluetooth/AirPlay connect etc.):
     // start from a larger buffer because the path itself adds latency.
     void SetRouteLatencyHint(bool highLatencyRoute) {
-        targetMs_.store(highLatencyRoute ? 112.0 : 64.0, std::memory_order_relaxed);
+        targetMs_.store(highLatencyRoute ? 128.0 : 80.0, std::memory_order_relaxed);
     }
 
 private:
     void GrowTarget() {
         double t = targetMs_.load(std::memory_order_relaxed);
-        t = t < 96.0 ? 96.0 : (t < 128.0 ? 128.0 : t);
+        t = t < 112.0 ? 112.0 : (t < 160.0 ? 160.0 : t);
         targetMs_.store(t, std::memory_order_relaxed);
         stablePulls_ = 0;
     }
@@ -166,7 +166,7 @@ private:
         if (++stablePulls_ < 600) return; // ~10s of stable pulls at 60Hz
         stablePulls_ = 0;
         double t = targetMs_.load(std::memory_order_relaxed);
-        if (t > 64.0) targetMs_.store(t - 16.0, std::memory_order_relaxed);
+        if (t > 80.0) targetMs_.store(t - 16.0, std::memory_order_relaxed);
     }
 
     double inputRate_;
@@ -175,7 +175,7 @@ private:
     std::vector<float> ring_;
     std::atomic<std::size_t> writePos_{0};
     std::atomic<std::size_t> readPos_{0};
-    std::atomic<double> targetMs_{64.0};
+    std::atomic<double> targetMs_{80.0};
     std::atomic<std::uint64_t> underruns_{0};
     std::atomic<std::uint64_t> overruns_{0};
     double phase_ = 0.0;

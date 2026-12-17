@@ -379,7 +379,7 @@ void ApplyMaxPerformanceSettings() {
     v.cpu_clock_percentage.SetValue(100);
     v.is_new_3ds.SetValue(true);
     v.graphics_api.SetValue(Settings::GraphicsAPI::Vulkan);
-    v.resolution_factor.SetValue(0); // auto: full drawable resolution
+    v.resolution_factor.SetValue(2); // start at 2x; governor raises when there is headroom
     v.antialiasing.SetValue(Settings::AntiAliasingMethod::None); // perf first
     v.async_shader_compilation.SetValue(true);
     v.async_presentation.SetValue(true);
@@ -651,16 +651,21 @@ void PrepareUserDirectory() {
         // and back up when there is headroom. No user settings.
         std::thread([self_] {
             pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-            u32 initial = Core::System::GetInstance().GPU().Renderer().GetResolutionScaleFactor();
-            if (initial == 0) initial = 1;
-            u32 factor = initial;
+            u32 factor = Core::System::GetInstance().GPU().Renderer().GetResolutionScaleFactor();
+            if (factor == 0) factor = 2;
+            // Cap by drawable: 3DS top screen is 240px tall; beyond the
+            // drawable height there is no visible gain, only GPU cost.
+            double shortEdge = std::min(self_->_pixelSize.width, self_->_pixelSize.height);
+            u32 initial = (u32)std::max(1.0, std::round(shortEdge / 240.0));
+            if (initial > 4) initial = 4;
+            int goodTicks = 0;
             while (!self_->_stop.load()) {
-                std::this_thread::sleep_for(std::chrono::seconds(2));
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 if (!self_->_loaded.load() || self_->_paused.load()) continue;
                 // Auto state save every ~60s into its own slot (10), so a
                 // crash loses at most a minute. Default on; Settings toggle.
                 static int autoSaveTicks = 0;
-                if (++autoSaveTicks >= 30) {
+                if (++autoSaveTicks >= 120) {
                     autoSaveTicks = 0;
                     NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
                     BOOL enabled = [defaults objectForKey:@"MKAutoStateSave"]
@@ -677,11 +682,19 @@ void PrepareUserDirectory() {
                 if (thermal == NSProcessInfoThermalStateSerious) cap = std::min(cap, 2u);
                 if (thermal == NSProcessInfoThermalStateCritical) cap = 1;
                 u32 next = factor;
-                if ((stats.emulation_speed > 0 && stats.emulation_speed < 0.95) || factor > cap) {
-                    if (next > 1) --next;
+                if ((stats.emulation_speed > 0 && stats.emulation_speed < 0.97) || factor > cap) {
+                    // React within 500ms; drop two steps on a hard hitch
+                    // (e.g. particle-heavy effects) instead of crawling.
+                    u32 drop = stats.emulation_speed < 0.85 ? 2 : 1;
+                    next = factor > drop ? factor - drop : 1;
                     if (next > cap) next = cap;
+                    goodTicks = 0;
                 } else if (stats.emulation_speed > 0.995 && factor < cap) {
-                    ++next;
+                    // Step up only after 4s of sustained headroom, so the
+                    // resolution does not oscillate around a heavy scene.
+                    if (++goodTicks >= 8) { ++next; goodTicks = 0; }
+                } else {
+                    goodTicks = 0;
                 }
                 if (next != factor) {
                     factor = next;
