@@ -20,6 +20,7 @@
 "library.keysRequired.title" = "Требуется aes_keys.txt";
 "library.keysRequired.body" = "Похоже, эта игра зашифрована. Импортируйте aes_keys.txt во вкладке «Настройки» и запустите её снова.";
 "keyboard.input" = "Ввод";
+"play.menu" = "Меню";
 "play.resume" = "Продолжить";
 "play.saveState" = "Сохранить состояние";
 "play.loadState" = "Загрузить состояние";

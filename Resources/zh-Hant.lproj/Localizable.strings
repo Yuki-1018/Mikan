@@ -20,6 +20,7 @@
 "library.keysRequired.title" = "需要 aes_keys.txt";
 "library.keysRequired.body" = "此遊戲似乎已加密。請在「設定」分頁中匯入 aes_keys.txt 後重新啟動。";
 "keyboard.input" = "輸入";
+"play.menu" = "選單";
 "play.resume" = "繼續";
 "play.saveState" = "儲存狀態";
 "play.loadState" = "讀取狀態";

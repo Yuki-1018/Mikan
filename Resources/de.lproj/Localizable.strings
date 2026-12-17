@@ -20,6 +20,7 @@
 "library.keysRequired.title" = "aes_keys.txt erforderlich";
 "library.keysRequired.body" = "Dieses Spiel scheint verschlüsselt zu sein. Importiere aes_keys.txt im Tab „Einstellungen“ und starte es erneut.";
 "keyboard.input" = "Eingabe";
+"play.menu" = "Menü";
 "play.resume" = "Fortsetzen";
 "play.saveState" = "Zustand speichern";
 "play.loadState" = "Zustand laden";

@@ -20,6 +20,7 @@
 "library.keysRequired.title" = "aes_keys.txt が必要です";
 "library.keysRequired.body" = "このゲームは暗号化されているようです。設定タブから aes_keys.txt を取り込んでから起動してください。";
 "keyboard.input" = "入力";
+"play.menu" = "メニュー";
 "play.resume" = "再開";
 "play.saveState" = "ステートセーブ";
 "play.loadState" = "ステートロード";

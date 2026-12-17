@@ -20,6 +20,7 @@
 "library.keysRequired.title" = "aes_keys.txt Required";
 "library.keysRequired.body" = "This game appears to be encrypted. Import aes_keys.txt in the Settings tab, then launch it again.";
 "keyboard.input" = "Input";
+"play.menu" = "Menu";
 "play.resume" = "Resume";
 "play.saveState" = "Save State";
 "play.loadState" = "Load State";

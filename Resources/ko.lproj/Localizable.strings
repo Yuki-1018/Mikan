@@ -20,6 +20,7 @@
 "library.keysRequired.title" = "aes_keys.txt 필요";
 "library.keysRequired.body" = "이 게임은 암호화된 것으로 보입니다. 설정 탭에서 aes_keys.txt를 가져온 뒤 다시 실행하세요.";
 "keyboard.input" = "입력";
+"play.menu" = "메뉴";
 "play.resume" = "계속";
 "play.saveState" = "상태 저장";
 "play.loadState" = "상태 불러오기";

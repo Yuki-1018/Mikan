@@ -20,6 +20,7 @@
 "library.keysRequired.title" = "aes_keys.txt necessário";
 "library.keysRequired.body" = "Este jogo parece estar criptografado. Importe aes_keys.txt na aba Ajustes e inicie-o novamente.";
 "keyboard.input" = "Entrada";
+"play.menu" = "Menu";
 "play.resume" = "Continuar";
 "play.saveState" = "Salvar estado";
 "play.loadState" = "Carregar estado";

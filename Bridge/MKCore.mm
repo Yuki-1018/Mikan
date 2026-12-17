@@ -4,7 +4,9 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -437,8 +439,11 @@ void ApplyMaxPerformanceSettings() {
     v.allow_plugin_loader.SetValue(false);
     v.custom_textures.SetValue(false);
     v.dump_textures.SetValue(false);
-    v.layout_option.SetValue(Settings::LayoutOption::Default);
-    v.portrait_layout_option.SetValue(Settings::PortraitLayoutOption::PortraitTopFullWidth);
+    // Custom layout: the frontend places both screens exactly (see
+    // setScreenLayoutTopRect:) so touch controls live in the margins
+    // around them, real-hardware style, never over the gameplay.
+    v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
+    v.portrait_layout_option.SetValue(Settings::PortraitLayoutOption::PortraitCustomLayout);
     v.swap_screen.SetValue(false);
     v.upright_screen.SetValue(false);
 
@@ -909,6 +914,34 @@ void PrepareUserDirectory() {
     }
 }
 
+- (void)setScreenLayoutTopRect:(CGRect)topRect
+                    bottomRect:(CGRect)bottomRect
+                      portrait:(BOOL)portrait {
+    auto& v = Settings::values;
+    auto clamp16 = [](CGFloat value) {
+        return (u16)std::max<CGFloat>(0, std::min<CGFloat>(65535, std::round(value)));
+    };
+    if (portrait) {
+        v.custom_portrait_top_x.SetValue(clamp16(topRect.origin.x));
+        v.custom_portrait_top_y.SetValue(clamp16(topRect.origin.y));
+        v.custom_portrait_top_width.SetValue(clamp16(topRect.size.width));
+        v.custom_portrait_top_height.SetValue(clamp16(topRect.size.height));
+        v.custom_portrait_bottom_x.SetValue(clamp16(bottomRect.origin.x));
+        v.custom_portrait_bottom_y.SetValue(clamp16(bottomRect.origin.y));
+        v.custom_portrait_bottom_width.SetValue(clamp16(bottomRect.size.width));
+        v.custom_portrait_bottom_height.SetValue(clamp16(bottomRect.size.height));
+    } else {
+        v.custom_top_x.SetValue(clamp16(topRect.origin.x));
+        v.custom_top_y.SetValue(clamp16(topRect.origin.y));
+        v.custom_top_width.SetValue(clamp16(topRect.size.width));
+        v.custom_top_height.SetValue(clamp16(topRect.size.height));
+        v.custom_bottom_x.SetValue(clamp16(bottomRect.origin.x));
+        v.custom_bottom_y.SetValue(clamp16(bottomRect.origin.y));
+        v.custom_bottom_width.SetValue(clamp16(bottomRect.size.width));
+        v.custom_bottom_height.SetValue(clamp16(bottomRect.size.height));
+    }
+}
+
 - (void)setButton:(MKButton)button pressed:(BOOL)pressed {
     if (button >= 0 && button < MKButtonCount) State().buttons[button] = pressed;
 }
@@ -1301,7 +1334,7 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
 
 - (void)setSingleScreen:(BOOL)single {
     Settings::values.layout_option.SetValue(
-        single ? Settings::LayoutOption::SingleScreen : Settings::LayoutOption::Default);
+        single ? Settings::LayoutOption::SingleScreen : Settings::LayoutOption::CustomLayout);
     [self resizeToPixelSize:_pixelSize portrait:_portrait];
 }
 

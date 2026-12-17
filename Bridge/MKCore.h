@@ -82,6 +82,12 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 - (void)leaveRoom;
 - (void)setPaused:(BOOL)paused;
 - (void)resizeToPixelSize:(CGSize)pixelSize portrait:(BOOL)portrait;
+/// Exact screen placement (framebuffer pixels) via the core's custom
+/// layout, so the frontend can keep controls in the margins around
+/// the screens instead of overlaying them. Call before resize/start.
+- (void)setScreenLayoutTopRect:(CGRect)topRect
+                    bottomRect:(CGRect)bottomRect
+                      portrait:(BOOL)portrait;
 
 - (void)setButton:(MKButton)button pressed:(BOOL)pressed;
 /// index 0 = Circle Pad, 1 = C-Stick. x/y in [-1, 1], y up.
