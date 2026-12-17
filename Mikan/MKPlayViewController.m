@@ -12,106 +12,364 @@
 + (Class)layerClass { return CAMetalLayer.class; }
 @end
 
-// MARK: - Touch button
+// MARK: - Touch controls
+//
+// Original layout informed by common emulator ergonomics (thumb-arc
+// clusters in the bottom corners, shoulders at the top corners,
+// menu top-center) but drawn and arranged for Mikan3D: translucent
+// dark glass shapes, orange pressed state, SF Symbol menu icon.
+// A single overlay view owns all touches so a finger can slide
+// between buttons (e.g. Y -> A, or roll around the ABXY diamond),
+// hold combinations, and use the d-pad diagonally. Touches that
+// miss every control fall through to the 3DS touchscreen.
 
-@interface MKPadButton : UIControl
+static UIColor *MKPadIdleColor(void) {
+    return [UIColor colorWithWhite:0.08 alpha:0.38];
+}
+static UIColor *MKPadPressedColor(void) {
+    return [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:0.85];
+}
+
+@interface MKPadButton : UIView
 @property (nonatomic, assign) MKButton button;
 @property (nonatomic, strong) UILabel *label;
+@property (nonatomic, assign) BOOL pressed;
+- (instancetype)initWithTitle:(NSString *)title button:(MKButton)button;
 @end
 @implementation MKPadButton
 - (instancetype)initWithTitle:(NSString *)title button:(MKButton)button {
     if (self = [super initWithFrame:CGRectZero]) {
         _button = button;
-        self.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.45];
-        self.layer.cornerRadius = 14;
+        self.userInteractionEnabled = NO;
+        self.backgroundColor = MKPadIdleColor();
         self.layer.borderWidth = 1;
-        self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor;
+        self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
         _label = [UILabel new];
         _label.text = title;
-        _label.textColor = UIColor.whiteColor;
+        _label.textColor = [UIColor colorWithWhite:1 alpha:0.92];
         _label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
         _label.textAlignment = NSTextAlignmentCenter;
-        _label.userInteractionEnabled = NO;
         [self addSubview:_label];
-        [self addTarget:self action:@selector(down) forControlEvents:UIControlEventTouchDown];
-        [self addTarget:self
-                   action:@selector(up)
-         forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside |
-                          UIControlEventTouchCancel];
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = title;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
     }
     return self;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.label.frame = self.bounds;
-    self.layer.cornerRadius = MIN(self.bounds.size.width, self.bounds.size.height) / 2.5;
+    CGFloat h = self.bounds.size.height;
+    self.layer.cornerRadius = h / 2;
+    CGFloat fontSize = self.label.text.length > 2 ? h * 0.34 : h * 0.42;
+    self.label.font = [UIFont systemFontOfSize:MAX(11, fontSize)
+                                        weight:UIFontWeightSemibold];
 }
-- (void)down {
-    self.backgroundColor = [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:0.75];
-    [MKCoreSession.sharedSession setButton:self.button pressed:YES];
-    [UIImpactFeedbackGenerator.alloc initWithStyle:UIImpactFeedbackStyleLight];
-}
-- (void)up {
-    self.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.45];
-    [MKCoreSession.sharedSession setButton:self.button pressed:NO];
+- (void)setPressed:(BOOL)pressed {
+    if (_pressed == pressed) return;
+    _pressed = pressed;
+    self.backgroundColor = pressed ? MKPadPressedColor() : MKPadIdleColor();
+    self.transform = pressed ? CGAffineTransformMakeScale(0.93, 0.93)
+                             : CGAffineTransformIdentity;
 }
 @end
 
-// MARK: - Analog stick
+// One cross-shaped d-pad (drawn, no assets). pressedMask bits:
+// 1 up, 2 down, 4 left, 8 right; diagonals set two bits.
+@interface MKDpadView : UIView
+@property (nonatomic, assign) NSUInteger pressedMask;
+@end
+@implementation MKDpadView
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (self = [super initWithFrame:frame]) {
+        self.userInteractionEnabled = NO;
+        self.backgroundColor = UIColor.clearColor;
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = @"D-pad";
+    }
+    return self;
+}
+- (void)setPressedMask:(NSUInteger)mask {
+    if (_pressedMask == mask) return;
+    _pressedMask = mask;
+    [self setNeedsDisplay];
+}
+- (void)drawRect:(CGRect)rect {
+    CGFloat w = rect.size.width, h = rect.size.height;
+    CGFloat arm = MIN(w, h) * 0.34;
+    CGFloat cx = w / 2, cy = h / 2;
+    CGFloat x0 = cx - arm / 2, x1 = cx + arm / 2;
+    CGFloat y0 = cy - arm / 2, y1 = cy + arm / 2;
+    // Cross outline (12 points), rounded by the stroke join.
+    UIBezierPath *cross = [UIBezierPath bezierPath];
+    CGPoint pts[] = {{x0, 0}, {x1, 0}, {x1, y0}, {w, y0}, {w, y1}, {x1, y1},
+                     {x1, h}, {x0, h}, {x0, y1}, {0, y1}, {0, y0}, {x0, y0}};
+    [cross moveToPoint:pts[0]];
+    for (int i = 1; i < 12; i++) [cross addLineToPoint:pts[i]];
+    [cross closePath];
+    [MKPadIdleColor() setFill];
+    [cross fill];
+    // Pressed arms.
+    [MKPadPressedColor() setFill];
+    if (self.pressedMask & 1) UIRectFill(CGRectMake(x0, 0, arm, cy));
+    if (self.pressedMask & 2) UIRectFill(CGRectMake(x0, cy, arm, cy));
+    if (self.pressedMask & 4) UIRectFill(CGRectMake(0, y0, cx, arm));
+    if (self.pressedMask & 8) UIRectFill(CGRectMake(cx, y0, cx, arm));
+    cross.lineWidth = 1;
+    cross.lineJoinStyle = kCGLineJoinRound;
+    [[UIColor colorWithWhite:1 alpha:0.35] setStroke];
+    [cross stroke];
+    // Chevrons.
+    [[UIColor colorWithWhite:1 alpha:0.85] setStroke];
+    CGFloat c = arm * 0.22, d = arm * 0.62;
+    struct { CGFloat x, y, dx, dy; } chev[] = {
+        {cx, d, 0, -1}, {cx, h - d, 0, 1}, {d, cy, -1, 0}, {w - d, cy, 1, 0}};
+    for (int i = 0; i < 4; i++) {
+        UIBezierPath *p = [UIBezierPath bezierPath];
+        CGFloat px = chev[i].x, py = chev[i].y;
+        CGFloat dx = chev[i].dx, dy = chev[i].dy;
+        [p moveToPoint:CGPointMake(px - dy * c - dx * c, py - dx * c - dy * c)];
+        [p addLineToPoint:CGPointMake(px + dx * c, py + dy * c)];
+        [p addLineToPoint:CGPointMake(px + dy * c - dx * c, py + dx * c - dy * c)];
+        p.lineWidth = 2;
+        p.lineCapStyle = kCGLineCapRound;
+        p.lineJoinStyle = kCGLineJoinRound;
+        [p stroke];
+    }
+}
+@end
 
-@interface MKStickView : UIControl
+@interface MKStickView : UIView
 @property (nonatomic, assign) NSInteger index; // 0 circle pad, 1 c-stick
 @property (nonatomic, strong) UIView *knob;
+- (instancetype)initWithIndex:(NSInteger)index;
+- (void)setVectorX:(CGFloat)dx y:(CGFloat)dy; // -1..1, y down
+- (void)resetAnimated:(BOOL)animated;
 @end
 @implementation MKStickView
 - (instancetype)initWithIndex:(NSInteger)index {
     if (self = [super initWithFrame:CGRectZero]) {
         _index = index;
-        self.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.35];
+        self.userInteractionEnabled = NO;
+        self.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.30];
         self.layer.borderWidth = 1;
-        self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor;
+        self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
         _knob = [UIView new];
-        _knob.backgroundColor = [UIColor colorWithWhite:1 alpha:0.55];
-        _knob.userInteractionEnabled = NO;
+        _knob.backgroundColor = [UIColor colorWithWhite:1 alpha:0.45];
+        _knob.layer.borderWidth = 1;
+        _knob.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.5].CGColor;
         [self addSubview:_knob];
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = index == 0 ? @"Circle Pad" : @"C-Stick";
     }
     return self;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.layer.cornerRadius = self.bounds.size.width / 2;
-    CGFloat knobSize = self.bounds.size.width * 0.45;
-    self.knob.frame = CGRectMake((self.bounds.size.width - knobSize) / 2,
-                                 (self.bounds.size.height - knobSize) / 2, knobSize, knobSize);
+    [self setVectorX:0 y:0];
+}
+- (void)setVectorX:(CGFloat)dx y:(CGFloat)dy {
+    CGFloat radius = self.bounds.size.width / 2;
+    CGFloat knobSize = self.bounds.size.width * 0.46;
+    self.knob.frame = CGRectMake(radius + dx * radius * 0.52 - knobSize / 2,
+                                 radius + dy * radius * 0.52 - knobSize / 2,
+                                 knobSize, knobSize);
     self.knob.layer.cornerRadius = knobSize / 2;
 }
-- (void)updateWithTouch:(UITouch *)touch {
-    CGPoint point = [touch locationInView:self];
-    CGFloat radius = self.bounds.size.width / 2;
-    CGFloat dx = (point.x - radius) / radius;
-    CGFloat dy = (point.y - radius) / radius;
+- (void)resetAnimated:(BOOL)animated {
+    [MKCoreSession.sharedSession setAnalog:self.index x:0 y:0];
+    if (animated) {
+        [UIView animateWithDuration:0.15 animations:^{ [self setVectorX:0 y:0]; }];
+    } else {
+        [self setVectorX:0 y:0];
+    }
+}
+@end
+
+// Touch assignment kinds stored per UITouch.
+enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 = 201 };
+
+@interface MKControlsView : UIView
+@property (nonatomic, strong) NSMutableArray<MKPadButton *> *buttons;
+@property (nonatomic, strong) MKDpadView *dpad;
+@property (nonatomic, strong) MKStickView *circlePad;
+@property (nonatomic, strong) MKStickView *cStick;
+@property (nonatomic, strong) NSMapTable<UITouch *, NSNumber *> *touchKinds;
+@property (nonatomic, strong) UIImpactFeedbackGenerator *haptics;
+- (void)releaseAll;
+@end
+@implementation MKControlsView
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (self = [super initWithFrame:frame]) {
+        self.multipleTouchEnabled = YES;
+        self.backgroundColor = UIColor.clearColor;
+        _buttons = [NSMutableArray array];
+        _touchKinds = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory
+                                            valueOptions:NSPointerFunctionsStrongMemory];
+        _haptics = [[UIImpactFeedbackGenerator alloc]
+            initWithStyle:UIImpactFeedbackStyleLight];
+    }
+    return self;
+}
+// Only claim touches that land on a control (with a small expanded
+// hit area); everything else reaches the 3DS touchscreen below.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (self.hidden || !self.userInteractionEnabled) return nil;
+    return [self kindForPoint:point] != MKTouchNone ? self : nil;
+}
+- (NSInteger)kindForPoint:(CGPoint)point {
+    NSInteger best = MKTouchNone;
+    CGFloat bestScore = CGFLOAT_MAX;
+    void (^consider)(CGRect, NSInteger) = ^(CGRect frame, NSInteger kind) {
+        CGRect expanded = CGRectInset(frame, -7, -7);
+        if (!CGRectContainsPoint(expanded, point)) return;
+        CGFloat dx = point.x - CGRectGetMidX(frame);
+        CGFloat dy = point.y - CGRectGetMidY(frame);
+        CGFloat score = hypot(dx, dy) / MAX(frame.size.width, frame.size.height);
+        if (score < bestScore) { bestScore = score; best = kind; }
+    };
+    for (MKPadButton *button in self.buttons)
+        consider(button.frame, button.button);
+    consider(self.dpad.frame, MKTouchDpad);
+    consider(self.circlePad.frame, MKTouchStick0);
+    consider(self.cStick.frame, MKTouchStick1);
+    return best;
+}
+- (NSUInteger)dpadMaskForPoint:(CGPoint)point {
+    CGRect frame = self.dpad.frame;
+    CGFloat dx = point.x - CGRectGetMidX(frame);
+    CGFloat dy = point.y - CGRectGetMidY(frame);
+    CGFloat dead = frame.size.width * 0.10;
+    if (hypot(dx, dy) < dead) return 0;
+    NSUInteger mask = 0;
+    // Wide diagonal sectors so rolling the thumb gives 8-way input.
+    if (fabs(dx) > fabs(dy) * 0.45) mask |= dx < 0 ? 4 : 8;
+    if (fabs(dy) > fabs(dx) * 0.45) mask |= dy < 0 ? 1 : 2;
+    return mask;
+}
+- (void)updateStick:(MKStickView *)stick withPoint:(CGPoint)point {
+    CGRect frame = stick.frame;
+    CGFloat radius = frame.size.width / 2;
+    CGFloat dx = (point.x - CGRectGetMidX(frame)) / radius;
+    CGFloat dy = (point.y - CGRectGetMidY(frame)) / radius;
     CGFloat length = hypot(dx, dy);
-    if (length > 1) { dx /= length; dy /= length; }
-    [MKCoreSession.sharedSession setAnalog:self.index x:(float)dx y:(float)-dy];
-    CGFloat knobSize = self.bounds.size.width * 0.45;
-    self.knob.frame = CGRectMake(radius + dx * radius * 0.55 - knobSize / 2,
-                                 radius + dy * radius * 0.55 - knobSize / 2, knobSize, knobSize);
+    const CGFloat deadzone = 0.12;
+    if (length < deadzone) {
+        dx = dy = 0;
+    } else {
+        CGFloat scaled = MIN(1, (length - deadzone) / (1 - deadzone));
+        dx = dx / length * scaled;
+        dy = dy / length * scaled;
+    }
+    [stick setVectorX:dx y:dy];
+    [MKCoreSession.sharedSession setAnalog:stick.index x:(float)dx y:(float)-dy];
 }
-- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
-    [self updateWithTouch:touch];
-    return YES;
+// Recompute the full pressed set from every active touch and apply
+// only the changes, so sliding between buttons and holding
+// combinations both work.
+- (void)refreshPressedWithEvent:(UIEvent *)event {
+    NSMutableSet<NSNumber *> *pressed = [NSMutableSet set];
+    NSUInteger dpadMask = 0;
+    for (UITouch *touch in event.allTouches) {
+        NSNumber *kindNumber = [self.touchKinds objectForKey:touch];
+        if (!kindNumber) continue;
+        if (touch.phase == UITouchPhaseEnded ||
+            touch.phase == UITouchPhaseCancelled)
+            continue;
+        NSInteger kind = kindNumber.integerValue;
+        CGPoint point = [touch locationInView:self];
+        if (kind == MKTouchDpad) {
+            dpadMask |= [self dpadMaskForPoint:point];
+        } else if (kind == MKTouchStick0) {
+            [self updateStick:self.circlePad withPoint:point];
+        } else if (kind == MKTouchStick1) {
+            [self updateStick:self.cStick withPoint:point];
+        } else if (kind != MKTouchNone) {
+            [pressed addObject:@(kind)];
+        }
+    }
+    struct { NSUInteger bit; MKButton button; } dirs[] = {
+        {1, MKButtonUp}, {2, MKButtonDown}, {4, MKButtonLeft}, {8, MKButtonRight}};
+    for (int i = 0; i < 4; i++)
+        if (dpadMask & dirs[i].bit) [pressed addObject:@(dirs[i].button)];
+    BOOL newPress = NO;
+    for (MKPadButton *button in self.buttons) {
+        BOOL now = [pressed containsObject:@(button.button)];
+        if (now && !button.pressed) newPress = YES;
+        if (now != button.pressed) {
+            button.pressed = now;
+            [MKCoreSession.sharedSession setButton:button.button pressed:now];
+        }
+    }
+    // D-pad directions are not MKPadButtons; drive them directly.
+    NSUInteger oldMask = self.dpad.pressedMask;
+    if (dpadMask != oldMask) {
+        if (dpadMask & ~oldMask) newPress = YES;
+        for (int i = 0; i < 4; i++) {
+            BOOL now = (dpadMask & dirs[i].bit) != 0;
+            BOOL was = (oldMask & dirs[i].bit) != 0;
+            if (now != was)
+                [MKCoreSession.sharedSession setButton:dirs[i].button pressed:now];
+        }
+        self.dpad.pressedMask = dpadMask;
+    }
+    if (newPress) {
+        [self.haptics prepare];
+        [self.haptics impactOccurredWithIntensity:0.6];
+    }
 }
-- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
-    [self updateWithTouch:touch];
-    return YES;
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self.haptics prepare];
+    for (UITouch *touch in touches) {
+        NSInteger kind = [self kindForPoint:[touch locationInView:self]];
+        [self.touchKinds setObject:@(kind) forKey:touch];
+    }
+    [self refreshPressedWithEvent:event];
 }
-- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
-    [MKCoreSession.sharedSession setAnalog:self.index x:0 y:0];
-    [self setNeedsLayout];
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    // Buttons and the d-pad follow the finger (slide/roll); sticks
+    // stay captured by the touch that grabbed them.
+    for (UITouch *touch in touches) {
+        NSInteger kind = [[self.touchKinds objectForKey:touch] integerValue];
+        if (kind == MKTouchStick0 || kind == MKTouchStick1) continue;
+        NSInteger next = [self kindForPoint:[touch locationInView:self]];
+        if (next == MKTouchStick0 || next == MKTouchStick1) next = MKTouchNone;
+        [self.touchKinds setObject:@(next) forKey:touch];
+    }
+    [self refreshPressedWithEvent:event];
 }
-- (void)cancelTrackingWithEvent:(UIEvent *)event {
-    [MKCoreSession.sharedSession setAnalog:self.index x:0 y:0];
-    [self setNeedsLayout];
+- (void)endTouches:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    for (UITouch *touch in touches) {
+        NSInteger kind = [[self.touchKinds objectForKey:touch] integerValue];
+        if (kind == MKTouchStick0) [self.circlePad resetAnimated:YES];
+        if (kind == MKTouchStick1) [self.cStick resetAnimated:YES];
+        [self.touchKinds removeObjectForKey:touch];
+    }
+    [self refreshPressedWithEvent:event];
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self endTouches:touches withEvent:event];
+}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self endTouches:touches withEvent:event];
+}
+- (void)releaseAll {
+    [self.touchKinds removeAllObjects];
+    for (MKPadButton *button in self.buttons) {
+        if (button.pressed) {
+            button.pressed = NO;
+            [MKCoreSession.sharedSession setButton:button.button pressed:NO];
+        }
+    }
+    if (self.dpad.pressedMask) {
+        MKButton dirs[] = {MKButtonUp, MKButtonDown, MKButtonLeft, MKButtonRight};
+        for (int i = 0; i < 4; i++)
+            [MKCoreSession.sharedSession setButton:dirs[i] pressed:NO];
+        self.dpad.pressedMask = 0;
+    }
+    [self.circlePad resetAnimated:NO];
+    [self.cStick resetAnimated:NO];
 }
 @end
 
@@ -274,7 +532,8 @@
 @property (nonatomic, strong) NSURL *gameURL;
 @property (nonatomic, strong) NSString *bootPath;
 @property (nonatomic, strong) MKMetalView *metalView;
-@property (nonatomic, strong) UIView *controlsView;
+@property (nonatomic, strong) MKControlsView *controlsView;
+@property (nonatomic, strong) UIButton *menuButton;
 @property (nonatomic, strong) CMMotionManager *motionManager;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL autoPaused;
@@ -318,20 +577,23 @@
     layer.maximumDrawableCount = 3;
     [self.view addSubview:_metalView];
 
-    _controlsView = [UIView new];
+    _controlsView = [MKControlsView new];
     _controlsView.frame = self.view.bounds;
     _controlsView.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:_controlsView];
     [self buildControls];
 
-    UIButton *menu = [UIButton buttonWithType:UIButtonTypeSystem];
-    [menu setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"]
-          forState:UIControlStateNormal];
-    menu.tintColor = [UIColor colorWithWhite:1 alpha:0.7];
-    menu.frame = CGRectMake(12, 12, 40, 40);
-    [menu addTarget:self action:@selector(showMenu) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:menu];
+    _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal"]
+                 forState:UIControlStateNormal];
+    _menuButton.tintColor = [UIColor colorWithWhite:1 alpha:0.85];
+    _menuButton.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.38];
+    _menuButton.layer.borderWidth = 1;
+    _menuButton.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
+    [_menuButton addTarget:self action:@selector(showMenu)
+          forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_menuButton];
 
     __weak MKPlayViewController *weakSelf = self;
     MKCoreSession.sharedSession.onError = ^(NSString *message) {
@@ -475,7 +737,6 @@
     struct { NSString *title; MKButton button; } defs[] = {
         {@"A", MKButtonA}, {@"B", MKButtonB}, {@"X", MKButtonX}, {@"Y", MKButtonY},
         {@"L", MKButtonL}, {@"R", MKButtonR}, {@"ZL", MKButtonZL}, {@"ZR", MKButtonZR},
-        {@"▲", MKButtonUp}, {@"▼", MKButtonDown}, {@"◀", MKButtonLeft}, {@"▶", MKButtonRight},
         {@"START", MKButtonStart}, {@"SELECT", MKButtonSelect},
     };
     for (NSUInteger i = 0; i < sizeof(defs) / sizeof(defs[0]); ++i) {
@@ -483,66 +744,109 @@
                                                           button:defs[i].button];
         button.tag = 100 + (NSInteger)defs[i].button;
         [self.controlsView addSubview:button];
+        [self.controlsView.buttons addObject:button];
     }
-    MKStickView *circle = [[MKStickView alloc] initWithIndex:0];
-    circle.tag = 200;
-    [self.controlsView addSubview:circle];
-    MKStickView *cstick = [[MKStickView alloc] initWithIndex:1];
-    cstick.tag = 201;
-    [self.controlsView addSubview:cstick];
+    self.controlsView.dpad = [MKDpadView new];
+    [self.controlsView addSubview:self.controlsView.dpad];
+    self.controlsView.circlePad = [[MKStickView alloc] initWithIndex:0];
+    [self.controlsView addSubview:self.controlsView.circlePad];
+    self.controlsView.cStick = [[MKStickView alloc] initWithIndex:1];
+    [self.controlsView addSubview:self.controlsView.cStick];
 }
 
 - (UIView *)controlWithTag:(NSInteger)tag { return [self.controlsView viewWithTag:tag]; }
 
+// Geometry verified numerically (no overlaps) for iPhone SE
+// 667x375 / 375x667, notched iPhones, and iPad both orientations.
+// Landscape: shoulders top corners with ZL/ZR tucked below them,
+// circle pad upper-left with the d-pad diagonally below-right,
+// ABXY diamond lower-right with the C-stick above it, menu
+// top-center, Start/Select bottom-center. Portrait: same clusters
+// stacked in the lower half, shoulders above the clusters with
+// ZL/ZR on the inner side. Scale grows with the short edge and is
+// capped so iPad controls stay thumb-sized instead of huge.
 - (void)layoutControls {
     CGSize size = self.view.bounds.size;
+    if (size.width == 0 || size.height == 0) return;
+    UIEdgeInsets safe = self.view.safeAreaInsets;
     BOOL portrait = size.height > size.width;
-    CGFloat safeBottom = self.view.safeAreaInsets.bottom;
-    CGFloat baseY = size.height - safeBottom;
-    // Scale with the short edge so small phones (iPhone SE landscape
-    // 667x375) never overlap clusters.
     CGFloat shortEdge = MIN(size.width, size.height);
-    CGFloat d = portrait ? 56 : MIN(50, shortEdge * 0.125);
-    CGFloat stick = portrait ? 104 : MIN(92, shortEdge * 0.23);
+    CGFloat s = portrait ? MIN(1.25, MAX(0.92, size.width / 375.0))
+                         : MIN(1.30, MAX(0.92, shortEdge / 375.0));
+    CGFloat margin = 12 * s;
+    CGFloat base = size.height - safe.bottom - margin;
+
+    CGFloat menuSize = 42 * s;
+    self.menuButton.frame = CGRectMake(size.width / 2 - menuSize / 2,
+                                       safe.top + 8 * s, menuSize, menuSize);
+    self.menuButton.layer.cornerRadius = menuSize / 2;
 
     void (^place)(NSInteger, CGFloat, CGFloat, CGFloat, CGFloat) =
         ^(NSInteger tag, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
         [self controlWithTag:tag].frame = CGRectMake(x, y, w, h);
     };
-    // Right cluster: X top, Y left, A right, B bottom
-    CGFloat rx = size.width - d * 2.6 - 16;
-    CGFloat ry = baseY - d * 3.1 - 8;
-    place(100 + MKButtonX, rx + d * 0.8, ry, d, d);
-    place(100 + MKButtonY, rx, ry + d * 0.8, d, d);
-    place(100 + MKButtonA, rx + d * 1.6, ry + d * 0.8, d, d);
-    place(100 + MKButtonB, rx + d * 0.8, ry + d * 1.6, d, d);
-    // C-stick above face cluster
-    place(201, size.width - stick * 0.72 - 20, ry - stick * 0.72 - 12, stick * 0.72, stick * 0.72);
-    // Left: circle pad above, dpad below; in landscape keep them in
-    // separate vertical bands so they cannot overlap on short screens.
-    if (portrait) {
-        // Higher than the dpad band so the two never overlap (SE portrait).
-        place(200, 20, baseY - stick - d * 2.6, stick, stick);
+
+    if (!portrait) {
+        CGFloat sw = 94 * s, sh = 42 * s, zw = 68 * s, zh = 34 * s;
+        place(100 + MKButtonL, safe.left + margin, safe.top + 8 * s, sw, sh);
+        place(100 + MKButtonR, size.width - safe.right - margin - sw,
+              safe.top + 8 * s, sw, sh);
+        place(100 + MKButtonZL, safe.left + margin, safe.top + 8 * s + sh + 6 * s, zw, zh);
+        place(100 + MKButtonZR, size.width - safe.right - margin - zw,
+              safe.top + 8 * s + sh + 6 * s, zw, zh);
+
+        CGFloat stick = 104 * s, dpad = 104 * s;
+        self.controlsView.dpad.frame =
+            CGRectMake(safe.left + margin + stick + 8 * s, base - dpad, dpad, dpad);
+        self.controlsView.circlePad.frame =
+            CGRectMake(safe.left + margin, base - dpad - stick * 0.72, stick, stick);
+
+        CGFloat btn = 52 * s, sp = 52 * s;
+        CGFloat cx = size.width - safe.right - margin - (sp + btn / 2);
+        CGFloat cy = base - (sp + btn / 2) - 6 * s;
+        place(100 + MKButtonX, cx - btn / 2, cy - sp - btn / 2, btn, btn);
+        place(100 + MKButtonB, cx - btn / 2, cy + sp - btn / 2, btn, btn);
+        place(100 + MKButtonY, cx - sp - btn / 2, cy - btn / 2, btn, btn);
+        place(100 + MKButtonA, cx + sp - btn / 2, cy - btn / 2, btn, btn);
+        CGFloat cs = 76 * s;
+        self.controlsView.cStick.frame =
+            CGRectMake(cx - cs / 2, cy - sp - btn / 2 - 10 * s - cs, cs, cs);
+
+        CGFloat pw = 80 * s, ph = 36 * s;
+        place(100 + MKButtonSelect, size.width / 2 - pw - 6 * s, base - ph, pw, ph);
+        place(100 + MKButtonStart, size.width / 2 + 6 * s, base - ph, pw, ph);
     } else {
-        place(200, 20, baseY - stick - d * 2.05, stick, stick);
+        CGFloat btn = 50 * s, sp = 50 * s;
+        CGFloat cx = size.width - safe.right - margin - (sp + btn / 2);
+        CGFloat cy = base - 82 * s;
+        place(100 + MKButtonX, cx - btn / 2, cy - sp - btn / 2, btn, btn);
+        place(100 + MKButtonB, cx - btn / 2, cy + sp - btn / 2, btn, btn);
+        place(100 + MKButtonY, cx - sp - btn / 2, cy - btn / 2, btn, btn);
+        place(100 + MKButtonA, cx + sp - btn / 2, cy - btn / 2, btn, btn);
+        CGFloat cs = 72 * s;
+        self.controlsView.cStick.frame =
+            CGRectMake(cx - cs / 2, cy - sp - btn / 2 - 12 * s - cs, cs, cs);
+
+        CGFloat stick = 96 * s, dpad = 96 * s;
+        self.controlsView.dpad.frame =
+            CGRectMake(safe.left + margin, base - dpad, dpad, dpad);
+        self.controlsView.circlePad.frame =
+            CGRectMake(safe.left + margin, base - dpad - 10 * s - stick, stick, stick);
+
+        CGFloat sh = 40 * s, sw = 86 * s, zw = 56 * s;
+        CGFloat sy = MIN(CGRectGetMinY(self.controlsView.circlePad.frame),
+                         CGRectGetMinY(self.controlsView.cStick.frame)) - sh - 12 * s;
+        place(100 + MKButtonL, safe.left + margin, sy, sw, sh);
+        place(100 + MKButtonZL, safe.left + margin + sw + 8 * s, sy, zw, sh);
+        place(100 + MKButtonR, size.width - safe.right - margin - sw, sy, sw, sh);
+        place(100 + MKButtonZR, size.width - safe.right - margin - sw - 8 * s - zw,
+              sy, zw, sh);
+
+        CGFloat pw = 70 * s, ph = 36 * s;
+        place(100 + MKButtonSelect, size.width / 2 - pw - 5 * s, base - ph, pw, ph);
+        place(100 + MKButtonStart, size.width / 2 + 5 * s, base - ph, pw, ph);
     }
-    // Landscape: dpad sits right of the circle pad instead of under it.
-    // Portrait: dpad under the circle pad; landscape: right of it.
-    CGFloat dx = portrait ? 24 : 20 + stick + 2;
-    CGFloat dy = portrait ? baseY - d * 1.55 : baseY - d * 1.55;
-    CGFloat dd = d * 0.82;
-    place(100 + MKButtonUp, dx + dd, dy - dd, dd, dd);
-    place(100 + MKButtonDown, dx + dd, dy + dd * 0.15, dd, dd);
-    place(100 + MKButtonLeft, dx, dy - dd * 0.42, dd, dd);
-    place(100 + MKButtonRight, dx + dd * 2, dy - dd * 0.42, dd, dd);
-    // Shoulders
-    place(100 + MKButtonL, 16, 56, 64, 36);
-    place(100 + MKButtonZL, 88, 56, 56, 36);
-    place(100 + MKButtonR, size.width - 80, 56, 64, 36);
-    place(100 + MKButtonZR, size.width - 144, 56, 56, 36);
-    // Start/select bottom center
-    place(100 + MKButtonSelect, size.width / 2 - 108, baseY - 40, 100, 32);
-    place(100 + MKButtonStart, size.width / 2 + 8, baseY - 40, 100, 32);
+    [self.controlsView.dpad setNeedsDisplay];
 }
 
 // MARK: Touchscreen (touches on the metal view map to the bottom screen)
@@ -593,6 +897,7 @@
     GCController *controller = GCController.controllers.firstObject;
     GCExtendedGamepad *pad = controller.extendedGamepad;
     if (!pad) return;
+    [self.controlsView releaseAll];
     self.controlsView.hidden = YES;
     void (^bind)(GCControllerButtonInput *, MKButton) =
         ^(GCControllerButtonInput *input, MKButton button) {
@@ -727,7 +1032,7 @@
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *a) { [weakSelf quit]; }]];
     menu.popoverPresentationController.sourceView = self.view;
-    menu.popoverPresentationController.sourceRect = CGRectMake(12, 12, 40, 40);
+    menu.popoverPresentationController.sourceRect = self.menuButton.frame;
     [self presentViewController:menu animated:YES completion:nil];
 }
 
@@ -755,7 +1060,7 @@
                                                 [MKCoreSession.sharedSession setPaused:NO];
                                             }]];
     menu.popoverPresentationController.sourceView = self.view;
-    menu.popoverPresentationController.sourceRect = CGRectMake(12, 12, 40, 40);
+    menu.popoverPresentationController.sourceRect = self.menuButton.frame;
     [self presentViewController:menu animated:YES completion:nil];
 }
 
@@ -826,7 +1131,7 @@
                                                 [MKCoreSession.sharedSession setPaused:NO];
                                             }]];
     menu.popoverPresentationController.sourceView = self.view;
-    menu.popoverPresentationController.sourceRect = CGRectMake(12, 12, 40, 40);
+    menu.popoverPresentationController.sourceRect = self.menuButton.frame;
     [self presentViewController:menu animated:YES completion:nil];
 }
 
