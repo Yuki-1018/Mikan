@@ -153,3 +153,4 @@
 "confirm.overwriteImport.message" = "Файл с таким именем уже существует:\n%@";
 "confirm.importSave.title" = "Импортировать данные сохранения?";
 "confirm.importSave.message" = "Текущие данные сохранения будут заменены (резервная копия сохранится).";
+"play.perfOverlay" = "Производительность";

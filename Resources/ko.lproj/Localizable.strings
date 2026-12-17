@@ -153,3 +153,4 @@
 "confirm.overwriteImport.message" = "같은 이름의 파일이 이미 있습니다:\n%@";
 "confirm.importSave.title" = "세이브 데이터를 가져올까요?";
 "confirm.importSave.message" = "현재 세이브 데이터가 교체됩니다(백업은 보관됩니다).";
+"play.perfOverlay" = "성능 표시";

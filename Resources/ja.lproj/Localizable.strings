@@ -153,3 +153,4 @@
 "confirm.overwriteImport.message" = "同じ名前のファイルが既にあります：\n%@";
 "confirm.importSave.title" = "セーブデータを取り込みますか？";
 "confirm.importSave.message" = "現在のセーブデータが置き換わります（バックアップは保存されます）。";
+"play.perfOverlay" = "性能表示";

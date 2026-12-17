@@ -597,6 +597,9 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 @property (nonatomic, assign) BOOL swapScreen;
 @property (nonatomic, assign) BOOL singleScreen;
 @property (nonatomic, assign) double speedMultiplier;
+@property (nonatomic, strong) UILabel *perfLabel;
+@property (nonatomic, strong) NSTimer *perfTimer;
+@property (nonatomic, assign) BOOL perfOverlay;
 @end
 
 @implementation MKPlayViewController
@@ -684,6 +687,16 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         initWithTarget:self action:@selector(restoreControlsLongPressed:)];
     [_restoreControlsButton addGestureRecognizer:longPress];
     [self.view addSubview:_restoreControlsButton];
+
+    _perfLabel = [UILabel new];
+    _perfLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightMedium];
+    _perfLabel.textColor = UIColor.whiteColor;
+    _perfLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+    _perfLabel.hidden = YES;
+    _perfLabel.userInteractionEnabled = NO;
+    [self.view addSubview:_perfLabel];
+    self.perfOverlay = [NSUserDefaults.standardUserDefaults boolForKey:@"MKPerfOverlay"];
+    if (self.perfOverlay) [self setPerfOverlayEnabled:YES];
 
     UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc]
         initWithTarget:self action:@selector(threeFingerTapped:)];
@@ -1253,6 +1266,35 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+- (void)setPerfOverlayEnabled:(BOOL)enabled {
+    self.perfOverlay = enabled;
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"MKPerfOverlay"];
+    self.perfLabel.hidden = !enabled;
+    [self.perfTimer invalidate];
+    self.perfTimer = nil;
+    if (enabled) {
+        [self updatePerfLabel];
+        self.perfTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+                                                            target:self
+                                                          selector:@selector(updatePerfLabel)
+                                                          userInfo:nil
+                                                           repeats:YES];
+    }
+}
+- (void)updatePerfLabel {
+    NSDictionary<NSString *, NSNumber *> *st = MKCoreSession.sharedSession.perfStats;
+    self.perfLabel.text = [NSString stringWithFormat:@" %.0f%%  %.0ffps  %.1fms  gpu %.1f  swap %.1f  %dx ",
+        st[@"speed"].doubleValue * 100, st[@"gameFps"].doubleValue,
+        st[@"frametimeMs"].doubleValue, st[@"gpuMs"].doubleValue,
+        st[@"swapMs"].doubleValue, st[@"factor"].intValue];
+    [self.perfLabel sizeToFit];
+    CGRect safe = self.view.safeAreaLayoutGuide.layoutFrame;
+    self.perfLabel.frame = CGRectMake(safe.origin.x + 6, safe.origin.y + 4,
+                                      self.perfLabel.frame.size.width,
+                                      self.perfLabel.frame.size.height);
+    [self.view bringSubviewToFront:self.perfLabel];
+}
+
 - (void)showMenu {
     [self setControlsHiddenByUser:NO]; // opening the menu restores
     [MKCoreSession.sharedSession setPaused:YES];
@@ -1317,6 +1359,15 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                  handler:^(UIAlertAction *a) {
                                      weakSelf.singleScreen = !weakSelf.singleScreen;
                                      [MKCoreSession.sharedSession setSingleScreen:weakSelf.singleScreen];
+                                     resume();
+                                 }]];
+    [menu addAction:[UIAlertAction
+                         actionWithTitle:[NSString stringWithFormat:@"%@ %@",
+                             self.perfOverlay ? @"✓" : @"　",
+                             NSLocalizedString(@"play.perfOverlay", nil)]
+                                   style:UIAlertActionStyleDefault
+                                 handler:^(UIAlertAction *a) {
+                                     [weakSelf setPerfOverlayEnabled:!weakSelf.perfOverlay];
                                      resume();
                                  }]];
     [menu addAction:[UIAlertAction

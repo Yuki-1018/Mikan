@@ -153,3 +153,4 @@
 "confirm.overwriteImport.message" = "A file with the same name already exists:\n%@";
 "confirm.importSave.title" = "Import save data?";
 "confirm.importSave.message" = "Your current save data will be replaced (a backup is kept).";
+"play.perfOverlay" = "Performance overlay";

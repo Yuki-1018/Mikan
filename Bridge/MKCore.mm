@@ -486,14 +486,18 @@ void ApplyMaxPerformanceSettings() {
     v.cpu_clock_percentage.SetValue(100);
     v.is_new_3ds.SetValue(true);
     v.graphics_api.SetValue(Settings::GraphicsAPI::Vulkan);
-    v.resolution_factor.SetValue(2); // start at 2x; governor raises when there is headroom
+    // Start at native 1x: at 2x every fullscreen effect (battle
+    // transition blur) costs 4x the fill of 1x, and the governor's
+    // warmup lock + GPU-bound gate meant it often never dropped in
+    // time. Governor raises to 2x only after sustained headroom.
+    v.resolution_factor.SetValue(1);
     v.antialiasing.SetValue(Settings::AntiAliasingMethod::None); // perf first
     v.async_shader_compilation.SetValue(true);
     v.async_presentation.SetValue(true);
     v.use_hw_shader.SetValue(true);
     v.use_disk_shader_cache.SetValue(true);
     v.spirv_shader_gen.SetValue(true);
-    v.disable_spirv_optimizer.SetValue(false);
+    v.disable_spirv_optimizer.SetValue(true); // upstream default; optimizer slows first-run compile
     v.shaders_accurate_mul.SetValue(false); // perf first
     v.use_vsync.SetValue(true);
     v.use_display_refresh_rate_detection.SetValue(true);
@@ -651,6 +655,9 @@ void PrepareUserDirectory() {
     // kernel, services; any concurrent frontend touch of those is a
     // null/UAF deref (state-load crash at 0x8).
     std::mutex _coreAccessMutex;
+    std::atomic<double> _perfSpeed{0}, _perfGameFps{0}, _perfFrametimeMs{0};
+    std::atomic<double> _perfGpuMs{0}, _perfSwapMs{0};
+    std::atomic<int> _perfFactor{1};
     CGSize _pixelSize;
     BOOL _portrait;
 }
@@ -808,7 +815,7 @@ void PrepareUserDirectory() {
                 // Wait briefly for a slice boundary, else skip the tick.
                 std::unique_lock<std::mutex> coreLock(self_->_coreAccessMutex,
                                                       std::try_to_lock);
-                for (int i = 0; i < 40 && !coreLock.owns_lock() &&
+                for (int i = 0; i < 5 && !coreLock.owns_lock() &&
                                 !self_->_stop.load();
                      ++i) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -825,6 +832,12 @@ void PrepareUserDirectory() {
                 // is captured and a manual operation is never collided
                 // with (the core rejects overlapping save/load).
                 auto stats = Core::System::GetInstance().GetAndResetPerfStats();
+                self_->_perfSpeed = stats.emulation_speed;
+                self_->_perfGameFps = stats.game_fps;
+                self_->_perfFrametimeMs = stats.time_vblank_interval * 1000.0;
+                self_->_perfGpuMs = stats.time_gpu * 1000.0;
+                self_->_perfSwapMs = stats.time_swap * 1000.0;
+                self_->_perfFactor = (int)factor;
                 if (++autoSaveTicks >= 120) {
                     // Saving serializes on the emu thread and hitches;
                     // defer while the game is already struggling (movie /
@@ -908,8 +921,8 @@ void PrepareUserDirectory() {
                     }
                 } else if (stats.emulation_speed > 0.995 && factor < cap &&
                            cooldownTicks == 0) {
-                    // Raise only after 20s of sustained headroom.
-                    if (++goodTicks >= 40) { ++next; goodTicks = 0; }
+                    // Raise only after 10s of sustained headroom.
+                    if (++goodTicks >= 20) { ++next; goodTicks = 0; }
                 } else {
                     goodTicks = 0;
                 }
@@ -1578,6 +1591,11 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
 
 // --- Local-wireless multiplayer (Azahar Room) + online system files ---
 
+- (NSDictionary<NSString*, NSNumber*>*)perfStats {
+    return @{@"speed": @(_perfSpeed.load()), @"gameFps": @(_perfGameFps.load()),
+             @"frametimeMs": @(_perfFrametimeMs.load()), @"gpuMs": @(_perfGpuMs.load()),
+             @"swapMs": @(_perfSwapMs.load()), @"factor": @(_perfFactor.load())};
+}
 + (NSString*)roomUsername {
     NSString* name = [NSUserDefaults.standardUserDefaults stringForKey:@"MKRoomUsername"];
     return name.length ? name : @"Mikan3D";

@@ -153,3 +153,4 @@
 "confirm.overwriteImport.message" = "Eine Datei mit demselben Namen existiert bereits:\n%@";
 "confirm.importSave.title" = "Speicherdaten importieren?";
 "confirm.importSave.message" = "Deine aktuellen Speicherdaten werden ersetzt (eine Sicherung wird aufbewahrt).";
+"play.perfOverlay" = "Leistungsanzeige";

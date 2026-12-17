@@ -153,3 +153,4 @@
 "confirm.overwriteImport.message" = "已存在同名檔案：\n%@";
 "confirm.importSave.title" = "要匯入存檔資料嗎？";
 "confirm.importSave.message" = "目前的存檔資料將被取代（會保留備份）。";
+"play.perfOverlay" = "效能顯示";
