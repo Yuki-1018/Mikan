@@ -509,6 +509,7 @@ void PrepareUserDirectory() {
     _emuThread = std::thread([weakSelf, path] {
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
         MKCoreSession* self_ = weakSelf;
+        try {
         auto& system = Core::System::GetInstance();
         auto result = system.Load(*self_->_window, path);
         if (result != Core::System::ResultStatus::Success) {
@@ -542,12 +543,14 @@ void PrepareUserDirectory() {
         // transitions do not hitch on first use.
         std::thread([self_] {
             pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+            try {
             auto* rasterizer = Core::System::GetInstance().GPU().Renderer().Rasterizer();
             if (rasterizer) {
                 rasterizer->LoadDefaultDiskResources(self_->_stop,
                                                      [](VideoCore::LoadCallbackStage, std::size_t,
                                                         std::size_t, const std::string&) {});
             }
+            } catch (...) {}
         }).detach();
         // Adaptive resolution governor: keep full speed on low-end devices
         // by stepping the internal resolution down only when emulation
@@ -612,6 +615,20 @@ void PrepareUserDirectory() {
             }
         }
         system.Shutdown();
+        } catch (const std::exception& e) {
+            // Never let a core exception abort the app: surface it.
+            std::string message = e.what();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                MKCoreSession* s = weakSelf;
+                if (s && s.onError)
+                    s.onError([NSString stringWithUTF8String:message.c_str()]);
+            });
+        } catch (...) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                MKCoreSession* s = weakSelf;
+                if (s && s.onError) s.onError(NSLocalizedString(@"error.loadFailed", nil));
+            });
+        }
         self_->_loaded = false;
         dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.running = NO; });
     });
