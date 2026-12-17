@@ -132,6 +132,69 @@ public:
 // ---------------------------------------------------------------- camera
 // Real AVFoundation camera feeding the 3DS CAM service. Frames are
 // converted to the requested size/format (YUV422 or RGB565) on demand.
+
+// The iPhone sensor is landscape-native, so without a rotation angle the
+// frames arrive sideways in portrait play (and upside down in one
+// landscape direction). Track the interface orientation and rotate the
+// capture connection so the image is always upright on screen. The angle
+// is shared by all cameras; front/back use the same mapping and mirroring
+// is handled separately (disabled; the game's CAM Flip setting applies).
+static std::atomic<int> g_camera_rotation_angle{90};
+
+static void UpdateCameraRotationAngle() {
+    // Main thread only (UIKit orientation reads).
+    UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+    for (UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:UIWindowScene.class]) {
+            orientation = ((UIWindowScene*)scene).interfaceOrientation;
+            if (orientation != UIInterfaceOrientationUnknown) break;
+        }
+    }
+    int angle = -1;
+    switch (orientation) {
+    case UIInterfaceOrientationPortrait: angle = 90; break;
+    case UIInterfaceOrientationPortraitUpsideDown: angle = 270; break;
+    case UIInterfaceOrientationLandscapeRight: angle = 0; break;
+    case UIInterfaceOrientationLandscapeLeft: angle = 180; break;
+    default: break;
+    }
+    if (angle < 0) {
+        switch (UIDevice.currentDevice.orientation) {
+        case UIDeviceOrientationPortrait: angle = 90; break;
+        case UIDeviceOrientationPortraitUpsideDown: angle = 270; break;
+        case UIDeviceOrientationLandscapeLeft: angle = 0; break;  // home button right
+        case UIDeviceOrientationLandscapeRight: angle = 180; break;
+        default: break; // face up/down: keep the last angle
+        }
+    }
+    if (angle >= 0) g_camera_rotation_angle.store(angle);
+}
+
+static void EnsureCameraOrientationObserver() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [UIDevice.currentDevice beginGeneratingDeviceOrientationNotifications];
+        [NSNotificationCenter.defaultCenter
+            addObserverForName:UIDeviceOrientationDidChangeNotification
+                        object:nil
+                         queue:NSOperationQueue.mainQueue
+                    usingBlock:^(__unused NSNotification* note) {
+                        UpdateCameraRotationAngle();
+                    }];
+    });
+    dispatch_async(dispatch_get_main_queue(), ^{ UpdateCameraRotationAngle(); });
+}
+
+static void ConfigureCameraConnection(AVCaptureConnection* connection) {
+    if (!connection) return;
+    // No mirroring from AVFoundation: the 3DS CAM Flip setting (applied in
+    // ReceiveFrame) is the single source of truth, so the front camera is
+    // not double-flipped.
+    connection.automaticallyAdjustsVideoMirroring = NO;
+    if (connection.isVideoMirroringSupported) connection.videoMirrored = NO;
+    if (connection.isVideoRotationAngleSupported)
+        connection.videoRotationAngle = g_camera_rotation_angle.load();
+}
 class MikanCamera final : public Camera::CameraInterface {
 public:
     explicit MikanCamera(bool front) : front(front) {}
@@ -158,6 +221,8 @@ public:
         [output setSampleBufferDelegate:(id<AVCaptureVideoDataOutputSampleBufferDelegate>)delegate()
                                   queue:queue];
         if ([session canAddOutput:output]) [session addOutput:output];
+        EnsureCameraOrientationObserver();
+        ConfigureCameraConnection([output connectionWithMediaType:AVMediaTypeVideo]);
         dispatch_async(queue, ^{ [session startRunning]; });
     }
     void StopCapture() override {
@@ -193,13 +258,22 @@ public:
         }
         std::vector<u16> out(static_cast<std::size_t>(width) * height, 0);
         if (bgra.empty() || src_w == 0 || width == 0 || height == 0) return out;
+        // Aspect-fill: center-crop the source to the requested aspect
+        // ratio instead of stretching (e.g. 640x480 or rotated 480x640
+        // source into a 400x240 request).
+        const float scale = std::max(static_cast<float>(width) / src_w,
+                                     static_cast<float>(height) / src_h);
+        const float crop_w = width / scale;
+        const float crop_h = height / scale;
+        const float crop_x = (src_w - crop_w) / 2.0f;
+        const float crop_y = (src_h - crop_h) / 2.0f;
         auto sample = [&](int x, int y, int& r, int& g, int& b) {
             if (flip == Service::CAM::Flip::Horizontal || flip == Service::CAM::Flip::Reverse)
                 x = width - 1 - x;
             if (flip == Service::CAM::Flip::Vertical || flip == Service::CAM::Flip::Reverse)
                 y = height - 1 - y;
-            const int sx = x * src_w / width;
-            const int sy = y * src_h / height;
+            const int sx = std::clamp(static_cast<int>(crop_x + (x + 0.5f) / scale), 0, src_w - 1);
+            const int sy = std::clamp(static_cast<int>(crop_y + (y + 0.5f) / scale), 0, src_h - 1);
             const u8* px = &bgra[(static_cast<std::size_t>(sy) * src_w + sx) * 4];
             b = px[0]; g = px[1]; r = px[2];
         };
@@ -265,6 +339,13 @@ private:
 - (void)captureOutput:(AVCaptureOutput*)output
     didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
            fromConnection:(AVCaptureConnection*)connection {
+    // Pick up orientation changes mid-capture (rotation applied by
+    // AVFoundation to subsequent buffers).
+    if (connection.isVideoRotationAngleSupported) {
+        const CGFloat desired = g_camera_rotation_angle.load();
+        if (fabs(connection.videoRotationAngle - desired) > 0.5)
+            connection.videoRotationAngle = desired;
+    }
     CVImageBufferRef buffer = CMSampleBufferGetImageBuffer(sampleBuffer);
     if (!buffer || !self.camera) return;
     CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
