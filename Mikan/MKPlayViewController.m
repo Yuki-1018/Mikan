@@ -124,6 +124,7 @@
 @property (nonatomic, strong) UIView *controlsView;
 @property (nonatomic, strong) CMMotionManager *motionManager;
 @property (nonatomic, assign) BOOL started;
+@property (nonatomic, assign) BOOL autoPaused;
 @property (nonatomic, assign) BOOL swapScreen;
 @property (nonatomic, assign) BOOL singleScreen;
 @property (nonatomic, assign) double speedMultiplier;
@@ -219,6 +220,18 @@
                                            selector:@selector(controllerChanged)
                                                name:GCControllerDidConnectNotification
                                              object:nil];
+    // Long-session stability: pause emulation when backgrounded or
+    // interrupted (call, app switch) so the emu/present threads and
+    // audio do not spin against a suspended surface; resume on return
+    // only if we were the ones who paused.
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(appWillResignActive)
+                                               name:UIApplicationWillResignActiveNotification
+                                             object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(appDidBecomeActive)
+                                               name:UIApplicationDidBecomeActiveNotification
+                                             object:nil];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -288,7 +301,22 @@
     });
 }
 
+- (void)appWillResignActive {
+    if (self.started && !self.autoPaused) {
+        self.autoPaused = YES;
+        [MKCoreSession.sharedSession setPaused:YES];
+    }
+}
+
+- (void)appDidBecomeActive {
+    if (self.autoPaused) {
+        self.autoPaused = NO;
+        [MKCoreSession.sharedSession setPaused:NO];
+    }
+}
+
 - (void)quit {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [self.motionManager stopDeviceMotionUpdates];
     [MKCoreSession.sharedSession stop];
     MKCoreSession.sharedSession.onError = nil;

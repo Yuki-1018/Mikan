@@ -159,7 +159,7 @@
     // need key work) and applied only if the cell still shows this game.
     static NSCache<NSString *, UIImage *> *iconCache;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ iconCache = [NSCache new]; });
+    dispatch_once(&once, ^{ iconCache = [NSCache new]; iconCache.countLimit = 200; iconCache.totalCostLimit = 4 * 1024 * 1024; });
     UIImage *icon = [iconCache objectForKey:url.path];
     cell.imageView.image = icon;
     cell.imageView.layer.cornerRadius = 8;
@@ -168,7 +168,7 @@
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             UIImage *loaded = [MKCoreSession iconForGameURL:url];
             if (!loaded) return;
-            [iconCache setObject:loaded forKey:url.path];
+            [iconCache setObject:loaded forKey:url.path cost:(NSUInteger)(loaded.size.width * loaded.size.height * 4)];
             dispatch_async(dispatch_get_main_queue(), ^{
                 UITableViewCell *visible =
                     [tableView cellForRowAtIndexPath:indexPath];

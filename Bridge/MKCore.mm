@@ -491,6 +491,18 @@ void PrepareUserDirectory() {
         FileUtil::GetUserPath(FileUtil::UserPath::CacheDir).c_str()]];
     [cacheDir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     [core setResourceValue:@NO forKey:NSURLIsExcludedFromBackupKey error:nil];
+    // Cap core log growth over long sessions: rotate away >5MB logs.
+    NSURL* logDir = [NSURL fileURLWithPath:[NSString stringWithUTF8String:
+        FileUtil::GetUserPath(FileUtil::UserPath::LogDir).c_str()]];
+    for (NSURL* file in [fm contentsOfDirectoryAtURL:logDir
+                          includingPropertiesForKeys:@[NSURLFileSizeKey]
+                                             options:0
+                                               error:nil]) {
+        NSNumber* size = nil;
+        [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+        if (size.longLongValue > 5 * 1024 * 1024)
+            [fm removeItemAtURL:file error:nil];
+    }
 
     if (library.hasAESKeys) {
         NSURL* dest = [NSURL fileURLWithPath:

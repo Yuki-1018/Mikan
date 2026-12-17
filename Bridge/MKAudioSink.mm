@@ -80,12 +80,43 @@ public:
             [engine connect:sourceNode to:engine.mainMixerNode format:format];
             [engine prepare];
             [engine startAndReturnError:nil];
+            // Phone calls / Siri / route changes stop the engine; restart
+            // it when the interruption ends so sound returns without
+            // relaunching the game.
+            auto* selfPtr = this;
+            interruptionObserver = [NSNotificationCenter.defaultCenter
+                addObserverForName:AVAudioSessionInterruptionNotification
+                            object:nil
+                             queue:NSOperationQueue.mainQueue
+                        usingBlock:^(NSNotification* note) {
+                            NSNumber* type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+                            if (type.unsignedIntegerValue ==
+                                AVAudioSessionInterruptionTypeEnded) {
+                                [AVAudioSession.sharedInstance setActive:YES error:nil];
+                                if (selfPtr->engine && !selfPtr->engine.isRunning)
+                                    [selfPtr->engine startAndReturnError:nil];
+                            }
+                        }];
+            routeObserver = [NSNotificationCenter.defaultCenter
+                addObserverForName:AVAudioSessionRouteChangeNotification
+                            object:nil
+                             queue:NSOperationQueue.mainQueue
+                        usingBlock:^(NSNotification* note) {
+                            if (selfPtr->engine && !selfPtr->engine.isRunning) {
+                                [AVAudioSession.sharedInstance setActive:YES error:nil];
+                                [selfPtr->engine startAndReturnError:nil];
+                            }
+                        }];
         } @catch (NSException*) {
             engine = nil;
             sourceNode = nil;
         }
     }
     ~MikanSink() override {
+        if (interruptionObserver)
+            [NSNotificationCenter.defaultCenter removeObserver:interruptionObserver];
+        if (routeObserver)
+            [NSNotificationCenter.defaultCenter removeObserver:routeObserver];
         [engine stop];
     }
 
@@ -114,6 +145,8 @@ private:
     std::atomic<bool> paused{false};
     AVAudioEngine* engine = nil;
     AVAudioSourceNode* sourceNode = nil;
+    id interruptionObserver = nil;
+    id routeObserver = nil;
 };
 
 class MikanInput final : public Input {
