@@ -36,8 +36,21 @@ double PreferredOutputRate() {
 }
 
 class MikanSink final : public Sink {
+    // Shared so the AVAudioEngine render block and notification
+    // observers never touch freed memory: the core destroys and
+    // recreates the sink on every state load, while render/observer
+    // callbacks can still be in flight.
+    struct State {
+        mikan::AudioDRC drc;
+        std::atomic<bool> paused{false};
+        AVAudioEngine* engine = nil;
+        explicit State(double rate) : drc(kDSPRate, rate, 32728) {}
+    };
+    double outputRate;
+    std::shared_ptr<State> state;
+
 public:
-    MikanSink() : outputRate(PreferredOutputRate()), drc(kDSPRate, outputRate, 32728) {
+    MikanSink() : outputRate(PreferredOutputRate()), state(std::make_shared<State>(outputRate)) {
         AVAudioSession* session = AVAudioSession.sharedInstance;
         BOOL bluetooth = NO;
         for (AVAudioSessionPortDescription* port in session.currentRoute.outputs) {
@@ -45,7 +58,7 @@ public:
                 [port.portType isEqualToString:AVAudioSessionPortAirPlay])
                 bluetooth = YES;
         }
-        drc.SetRouteLatencyHint(bluetooth);
+        state->drc.SetRouteLatencyHint(bluetooth);
 
         // Planar (non-interleaved) float32 is the format AVAudioEngine's
         // mixer accepts; interleaved throws NSOSStatusErrorDomain -10868
@@ -53,10 +66,10 @@ public:
         // sink stays silent.
         @try {
             engine = [AVAudioEngine new];
+            state->engine = engine;
             AVAudioFormat* format = [[AVAudioFormat alloc]
                 initStandardFormatWithSampleRate:outputRate channels:2];
-            auto* drcPtr = &drc;
-            auto* pausedPtr = &paused;
+            auto st = state;
             sourceNode = [[AVAudioSourceNode alloc]
                 initWithFormat:format
                    renderBlock:^OSStatus(BOOL* isSilence, const AudioTimeStamp* timestamp,
@@ -66,14 +79,14 @@ public:
                        float* right = outputData->mNumberBuffers > 1
                                           ? static_cast<float*>(outputData->mBuffers[1].mData)
                                           : left;
-                       if (pausedPtr->load()) {
+                       if (st->paused.load()) {
                            std::memset(left, 0, frameCount * sizeof(float));
                            if (right != left)
                                std::memset(right, 0, frameCount * sizeof(float));
                            *isSilence = YES;
                            return noErr;
                        }
-                       drcPtr->PullPlanar(left, right, frameCount);
+                       st->drc.PullPlanar(left, right, frameCount);
                        return noErr;
                    }];
             [engine attachNode:sourceNode];
@@ -83,7 +96,7 @@ public:
             // Phone calls / Siri / route changes stop the engine; restart
             // it when the interruption ends so sound returns without
             // relaunching the game.
-            auto* selfPtr = this;
+            auto st2 = state;
             interruptionObserver = [NSNotificationCenter.defaultCenter
                 addObserverForName:AVAudioSessionInterruptionNotification
                             object:nil
@@ -93,8 +106,8 @@ public:
                             if (type.unsignedIntegerValue ==
                                 AVAudioSessionInterruptionTypeEnded) {
                                 [AVAudioSession.sharedInstance setActive:YES error:nil];
-                                if (selfPtr->engine && !selfPtr->engine.isRunning)
-                                    [selfPtr->engine startAndReturnError:nil];
+                                if (st2->engine && !st2->engine.isRunning)
+                                    [st2->engine startAndReturnError:nil];
                             }
                         }];
             routeObserver = [NSNotificationCenter.defaultCenter
@@ -102,9 +115,9 @@ public:
                             object:nil
                              queue:NSOperationQueue.mainQueue
                         usingBlock:^(NSNotification* note) {
-                            if (selfPtr->engine && !selfPtr->engine.isRunning) {
+                            if (st2->engine && !st2->engine.isRunning) {
                                 [AVAudioSession.sharedInstance setActive:YES error:nil];
-                                [selfPtr->engine startAndReturnError:nil];
+                                [st2->engine startAndReturnError:nil];
                             }
                         }];
         } @catch (NSException*) {
@@ -117,7 +130,9 @@ public:
             [NSNotificationCenter.defaultCenter removeObserver:interruptionObserver];
         if (routeObserver)
             [NSNotificationCenter.defaultCenter removeObserver:routeObserver];
+        state->paused = true;
         [engine stop];
+        state->engine = nil;
     }
 
     unsigned int GetNativeSampleRate() const override {
@@ -132,17 +147,14 @@ public:
         while (num_samples > 0) {
             const std::size_t chunk = num_samples < 1024 ? num_samples : 1024;
             for (std::size_t i = 0; i < chunk * 2; ++i) buffer[i] = in[i] / 32768.0f;
-            drc.Push(buffer, chunk);
+            state->drc.Push(buffer, chunk);
             in += chunk * 2;
             num_samples -= chunk;
         }
     }
-    void SetPaused(bool paused_) override { paused = paused_; }
+    void SetPaused(bool paused_) override { state->paused = paused_; }
 
 private:
-    double outputRate;
-    mikan::AudioDRC drc;
-    std::atomic<bool> paused{false};
     AVAudioEngine* engine = nil;
     AVAudioSourceNode* sourceNode = nil;
     id interruptionObserver = nil;
@@ -150,22 +162,31 @@ private:
 };
 
 class MikanInput final : public Input {
+    struct State {
+        std::mutex mutex;
+        std::deque<float> queue;
+        double phase = 0.0;
+        double inputRate = 48000.0;
+        InputParameters parameters{};
+    };
+    std::shared_ptr<State> state = std::make_shared<State>();
+
 public:
     ~MikanInput() override { StopSampling(); }
 
     void StartSampling(const InputParameters& params) override {
-        parameters = params;
+        state->parameters = params;
         if (engine) return;
         engine = [AVAudioEngine new];
         AVAudioInputNode* input = engine.inputNode;
         AVAudioFormat* format = [input outputFormatForBus:0];
-        inputRate = format.sampleRate > 0 ? format.sampleRate : 48000.0;
-        auto* self = this;
+        state->inputRate = format.sampleRate > 0 ? format.sampleRate : 48000.0;
+        auto st = state;
         [input installTapOnBus:0
                     bufferSize:1024
                         format:format
                          block:^(AVAudioPCMBuffer* buffer, AVAudioTime* when) {
-                             self->OnBuffer(buffer);
+                             OnBuffer(st, buffer);
                          }];
         @try {
             [engine prepare];
@@ -183,29 +204,29 @@ public:
         sampling = false;
     }
     bool IsSampling() override { return sampling; }
-    void AdjustSampleRate(u32 sample_rate) override { parameters.sample_rate = sample_rate; }
+    void AdjustSampleRate(u32 sample_rate) override { state->parameters.sample_rate = sample_rate; }
 
     Samples Read() override {
         // ~16 samples per call at the requested rate/format.
         const std::size_t count = 16;
         Samples out;
-        out.reserve(count * parameters.sample_size);
-        std::lock_guard lock(mutex);
+        out.reserve(count * state->parameters.sample_size);
+        std::lock_guard lock(state->mutex);
         for (std::size_t i = 0; i < count; ++i) {
             float value = 0.0f;
-            if (!queue.empty()) {
-                value = queue.front();
-                queue.pop_front();
+            if (!state->queue.empty()) {
+                value = state->queue.front();
+                state->queue.pop_front();
             }
-            if (parameters.sample_size == 2) {
+            if (state->parameters.sample_size == 2) {
                 s16 sample = static_cast<s16>(value * 32767.0f);
-                if (parameters.sign == Signedness::Unsigned)
+                if (state->parameters.sign == Signedness::Unsigned)
                     sample = static_cast<s16>(sample + 32768);
                 out.push_back(static_cast<u8>(sample & 0xFF));
                 out.push_back(static_cast<u8>((sample >> 8) & 0xFF));
             } else {
                 int sample = static_cast<int>(value * 127.0f);
-                if (parameters.sign == Signedness::Unsigned) sample += 128;
+                if (state->parameters.sign == Signedness::Unsigned) sample += 128;
                 out.push_back(static_cast<u8>(sample & 0xFF));
             }
         }
@@ -213,25 +234,21 @@ public:
     }
 
 private:
-    void OnBuffer(AVAudioPCMBuffer* buffer) {
+    static void OnBuffer(const std::shared_ptr<State>& st, AVAudioPCMBuffer* buffer) {
         if (!buffer.floatChannelData || buffer.frameLength == 0) return;
         const float* channel = buffer.floatChannelData[0];
-        const double targetRate = parameters.sample_rate ? parameters.sample_rate : 16360.0;
-        const double step = inputRate / targetRate;
-        std::lock_guard lock(mutex);
-        for (double pos = phase; pos < buffer.frameLength; pos += step) {
-            queue.push_back(channel[static_cast<std::size_t>(pos)]);
-            phase = pos - buffer.frameLength;
+        const double targetRate = st->parameters.sample_rate ? st->parameters.sample_rate : 16360.0;
+        const double step = st->inputRate / targetRate;
+        std::lock_guard lock(st->mutex);
+        for (double pos = st->phase; pos < buffer.frameLength; pos += step) {
+            st->queue.push_back(channel[static_cast<std::size_t>(pos)]);
+            st->phase = pos - buffer.frameLength;
         }
-        while (queue.size() > 16384) queue.pop_front();
+        while (st->queue.size() > 16384) st->queue.pop_front();
     }
 
     AVAudioEngine* engine = nil;
     bool sampling = false;
-    double inputRate = 48000.0;
-    double phase = 0.0;
-    std::mutex mutex;
-    std::deque<float> queue;
 };
 
 } // namespace

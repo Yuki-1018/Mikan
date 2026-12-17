@@ -155,10 +155,15 @@ public:
         dispatch_async(queue, ^{ [session startRunning]; });
     }
     void StopCapture() override {
+        // The shared delegate holds a raw pointer to this camera; clear
+        // it and stop synchronously so no frame callback can run into
+        // a destroyed camera (CAM objects are recreated on state load).
+        if (auto* d = (MKCameraDelegate*)delegateIfMine()) d.camera = nil;
         if (session) {
             AVCaptureSession* s = session;
             session = nil;
-            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [s stopRunning]; });
+            output = nil;
+            [s stopRunning];
         }
     }
     void SetResolution(const Service::CAM::Resolution& resolution) override {
@@ -235,6 +240,7 @@ public:
 
 private:
     id delegate(); // defined below (ObjC helper)
+    id delegateIfMine();
     bool front;
     int width = 640, height = 480;
     Service::CAM::Flip flip = Service::CAM::Flip::NoFlip;
@@ -269,11 +275,21 @@ private:
 @end
 
 namespace {
-id MikanCamera::delegate() {
+namespace {
+MKCameraDelegate* SharedCameraDelegate() {
     static MKCameraDelegate* shared = nil;
     if (!shared) shared = [MKCameraDelegate new];
+    return shared;
+}
+} // namespace
+id MikanCamera::delegate() {
+    MKCameraDelegate* shared = SharedCameraDelegate();
     shared.camera = this;
     return shared;
+}
+id MikanCamera::delegateIfMine() {
+    MKCameraDelegate* shared = SharedCameraDelegate();
+    return shared.camera == this ? shared : nil;
 }
 
 class MikanCameraFactory final : public Camera::CameraFactory {
@@ -531,14 +547,16 @@ void PrepareUserDirectory() {
 @implementation MKCoreSession {
     std::unique_ptr<MikanWindow> _window;
     std::thread _emuThread;
-    std::thread _presentThread;
     std::atomic<bool> _stop;
     std::atomic<bool> _paused;
     std::atomic<bool> _loaded;
     std::atomic<bool> _stateOpPending;
     std::atomic<bool> _screenshotPending;
-    // Serializes present-thread TryPresent against core Shutdown on the
-    // emu thread; presenting into a destroyed renderer is a null deref.
+    // Serializes frontend core access (governor, settings, screenshot,
+    // cheats) against the emu thread's RunLoop. LoadState runs inside
+    // RunLoop and Shutdown(true)+Init destroys/recreates gpu, dsp,
+    // kernel, services; any concurrent frontend touch of those is a
+    // null/UAF deref (state-load crash at 0x8).
     std::mutex _coreAccessMutex;
     CGSize _pixelSize;
     BOOL _portrait;
@@ -647,26 +665,30 @@ void PrepareUserDirectory() {
             dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.titleID = pid; });
             system.GPU().ApplyPerProgramSettings(pid);
         }
-        // Pre-compile cached shaders/pipelines in the background so scene
-        // transitions do not hitch on first use.
-        std::thread([self_] {
-            pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
-            try {
-            auto* rasterizer = Core::System::GetInstance().GPU().Renderer().Rasterizer();
+        // Pre-compile cached shaders/pipelines before the first frame,
+        // on the emu thread like official Azahar. A detached thread
+        // raced renderer destruction on state load (raw rasterizer
+        // pointer) and concurrent rendering.
+        try {
+            auto* rasterizer = system.GPU().Renderer().Rasterizer();
             if (rasterizer) {
-                rasterizer->LoadDefaultDiskResources(self_->_stop,
-                                                     [](VideoCore::LoadCallbackStage, std::size_t,
-                                                        std::size_t, const std::string&) {});
+                rasterizer->LoadDefaultDiskResources(
+                    self_->_stop,
+                    [](VideoCore::LoadCallbackStage, std::size_t, std::size_t,
+                       const std::string&) {});
             }
-            } catch (...) {}
-        }).detach();
+        } catch (...) {}
         // Adaptive resolution governor: keep full speed on low-end devices
         // by stepping the internal resolution down only when emulation
         // speed actually drops (or the device is thermally throttling),
         // and back up when there is headroom. No user settings.
         std::thread([self_] {
             pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-            u32 factor = Core::System::GetInstance().GPU().Renderer().GetResolutionScaleFactor();
+            u32 factor;
+            {
+                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+                factor = Core::System::GetInstance().GPU().Renderer().GetResolutionScaleFactor();
+            }
             if (factor == 0) factor = 2;
             // Cap by drawable: 3DS top screen is 240px tall; beyond the
             // drawable height there is no visible gain, only GPU cost.
@@ -687,6 +709,20 @@ void PrepareUserDirectory() {
             while (!self_->_stop.load()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 if (!self_->_loaded.load() || self_->_paused.load()) continue;
+                // Never touch core objects while the emu thread is in
+                // RunLoop: LoadState destroys/recreates them there.
+                // Wait briefly for a slice boundary, else skip the tick.
+                std::unique_lock<std::mutex> coreLock(self_->_coreAccessMutex,
+                                                      std::try_to_lock);
+                for (int i = 0; i < 40 && !coreLock.owns_lock() &&
+                                !self_->_stop.load();
+                     ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    coreLock.try_lock();
+                }
+                if (!coreLock.owns_lock() || !self_->_loaded.load() ||
+                    self_->_paused.load())
+                    continue;
                 // Auto state save every ~60s, rotating through the auto
                 // slots (6-10, oldest overwritten) so a crash loses at
                 // most a minute and older points stay loadable. Manual
@@ -771,7 +807,13 @@ void PrepareUserDirectory() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 continue;
             }
-            result = system.RunLoop();
+            {
+                // LoadState (Shutdown+Init+deserialize) happens inside
+                // RunLoop; hold the core mutex so no frontend thread
+                // touches gpu/dsp/kernel while they are destroyed.
+                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+                result = system.RunLoop();
+            }
             if (result == Core::System::ResultStatus::ShutdownRequested) break;
             if (result == Core::System::ResultStatus::ErrorSavestate ||
                 result == Core::System::ResultStatus::ErrorSavestateBuildMismatch) {
@@ -832,30 +874,15 @@ void PrepareUserDirectory() {
         dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.running = NO; });
     });
 
-    _presentThread = std::thread([weakSelf] {
-        // Vulkan TryPresent is a no-op in the core (it has its own
-        // present thread via async_presentation); this loop only exists
-        // as a safety net. It must NOT spin: at USER_INTERACTIVE with no
-        // sleep it burned a performance core and starved the emu thread,
-        // which showed up as hitches during movement/movies.
-        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-        MKCoreSession* self_ = weakSelf;
-        while (!self_->_stop.load()) {
-            if (self_->_loaded.load()) {
-                {
-                    std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
-                    if (self_->_loaded.load() && !self_->_stop.load())
-                        Core::System::GetInstance().GPU().Renderer().TryPresent(0, false);
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(16));
-        }
-    });
+    // No present thread: Vulkan TryPresent is a no-op in the core (it
+    // presents on its own thread via async_presentation), and calling
+    // GPU().Renderer() every 16ms raced LoadState's renderer teardown
+    // (null deref at 0x8). Official Azahar's Vulkan frontend has none.
     return YES;
 }
 
 - (void)stop {
-    if (!_emuThread.joinable() && !_presentThread.joinable()) {
+    if (!_emuThread.joinable()) {
         self.running = NO;
         return;
     }
@@ -865,7 +892,6 @@ void PrepareUserDirectory() {
     _stateOpPending = false;
     Core::System::GetInstance().RequestShutdown();
     if (_emuThread.joinable()) _emuThread.join();
-    if (_presentThread.joinable()) _presentThread.join();
     _window.reset();
     self.running = NO;
     for (auto& button : State().buttons) button = false;
@@ -1090,6 +1116,9 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     bool expected = false;
     if (!_stateOpPending.compare_exchange_strong(expected, true))
         return fail(@"state.error.busy");
+    // A screenshot request pending in the old renderer dies with it on
+    // load; don't let its guard block all future thumbnails.
+    _screenshotPending = false;
     if (!Core::System::GetInstance().SendSignal(Core::System::Signal::Load,
                                                 (u32)slot)) {
         _stateOpPending = false;
@@ -1104,9 +1133,14 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
             [NSThread sleepForTimeInterval:0.1];
             MKCoreSession* s = weakSelf;
             if (!s || s->_stop.load()) break;
-            if (i >= 9 && Core::System::GetInstance().GetSaveStateStatus() ==
-                              Core::System::SaveStateStatus::NONE)
-                break;
+            if (i >= 9) {
+                std::unique_lock<std::mutex> lock(s->_coreAccessMutex,
+                                                  std::try_to_lock);
+                if (lock.owns_lock() &&
+                    Core::System::GetInstance().GetSaveStateStatus() ==
+                        Core::System::SaveStateStatus::NONE)
+                    break;
+            }
         }
         MKCoreSession* s = weakSelf;
         if (s) s->_stateOpPending = false;
@@ -1118,11 +1152,13 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     if (multiplier < 0.25) multiplier = 0.25;
     if (multiplier > 8) multiplier = 8;
     Settings::values.frame_limit.SetValue(100.0 * multiplier);
+    std::lock_guard<std::mutex> lock(_coreAccessMutex);
     Core::System::GetInstance().ApplySettings();
 }
 - (NSArray<NSDictionary<NSString*, id>*>*)cheats {
     NSMutableArray* result = [NSMutableArray array];
     if (!_loaded.load()) return result;
+    std::lock_guard<std::mutex> lock(_coreAccessMutex);
     for (const auto& cheat : Core::System::GetInstance().CheatEngine().GetCheats()) {
         [result addObject:@{
             @"name": [NSString stringWithUTF8String:cheat->GetName().c_str()],
@@ -1133,6 +1169,7 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
 }
 - (void)setCheatEnabled:(BOOL)enabled atIndex:(NSInteger)index {
     if (!_loaded.load()) return;
+    std::lock_guard<std::mutex> lock(_coreAccessMutex);
     auto& engine = Core::System::GetInstance().CheatEngine();
     auto cheats = engine.GetCheats();
     if (index < 0 || index >= (NSInteger)cheats.size()) return;
@@ -1218,6 +1255,12 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     };
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC),
                    dispatch_get_main_queue(), ^{ finish(nil, false); });
+    std::lock_guard<std::mutex> lock(_coreAccessMutex);
+    if (!_loaded.load()) {
+        _screenshotPending = false;
+        finish(nil, false);
+        return;
+    }
     Core::System::GetInstance().GPU().Renderer().RequestScreenshot(
         capture->pixels,
         [capture, finish, w, h](bool invertY) {

@@ -379,7 +379,9 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 // thumbnail and date, or Empty / Incompatible; empty and invalid
 // slots cannot be loaded.
 @interface MKStateSlotsViewController : UITableViewController
+    <UIAdaptivePresentationControllerDelegate>
 @property (nonatomic, assign) BOOL saving;
+@property (nonatomic, assign) BOOL finished;
 @property (nonatomic, copy) void (^onSelect)(NSInteger slot);
 @property (nonatomic, copy) void (^onCancel)(void);
 @property (nonatomic, strong) NSArray<NSNumber *> *autoSlots;
@@ -414,11 +416,23 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     return self;
 }
 
-- (void)cancelTapped {
+// Every exit path must resume the game exactly once: Cancel button,
+// swipe-to-dismiss of the sheet, or selecting a slot. The swipe path
+// previously never called onCancel, leaving the game paused forever.
+- (void)finishWithCancel {
+    if (self.finished) return;
+    self.finished = YES;
     void (^onCancel)(void) = self.onCancel;
+    if (onCancel) onCancel();
+}
+- (void)cancelTapped {
     [self dismissViewControllerAnimated:YES completion:^{
-        if (onCancel) onCancel();
+        [self finishWithCancel];
     }];
+}
+- (void)presentationControllerDidDismiss:
+    (UIPresentationController *)presentationController {
+    [self finishWithCancel];
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -520,6 +534,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         return;
     void (^onSelect)(NSInteger) = self.onSelect;
     void (^proceed)(void) = ^{
+        if (self.finished) return;
+        self.finished = YES;
         [self dismissViewControllerAnimated:YES completion:^{
             if (onSelect) onSelect(slot);
         }];
@@ -1157,6 +1173,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     UINavigationController *nav =
         [[UINavigationController alloc] initWithRootViewController:slots];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    nav.presentationController.delegate = slots;
     [self presentViewController:nav animated:YES completion:nil];
 }
 
