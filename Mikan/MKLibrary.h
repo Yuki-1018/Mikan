@@ -3,7 +3,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// On-disk layout (all inside the app container, user-visible via Files):
-///   Documents/Games/          imported game files (.3ds/.cci/.cxi/.3dsx/.app/.bcxi/.bcci/.bcia)
+///   Documents/Games/          imported game files (all loader formats incl. Z3DS/elf/axf)
 ///   Documents/System/         aes_keys.txt and other user-supplied system files
 ///   Documents/Saves/          save data import/export staging (Manic-compatible)
 ///   Documents/States/         save states

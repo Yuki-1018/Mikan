@@ -312,6 +312,14 @@ void TuneMoltenVK() {
 // Always-maximum GPU configuration. No user-facing performance settings;
 // thermal state is the only automatic step-down.
 void ApplyMaxPerformanceSettings() {
+    // Core looks up every service in this map with .at(); an empty map
+    // throws std::out_of_range on game start. All HLE (no LLE modules).
+    for (const char* name : {"FS","PM","LDR","PXI","ERR","AC","ACT","AM","BOSS",
+                             "CAM","CECD","CFG","DLP","DSP","FRD","GSP","HID",
+                             "IR","MIC","MVD","NDM","NEWS","NFC","NIM","NS",
+                             "NWM","PTM","QTM","CSND","HTTP","SOC","SSL","PS",
+                             "PLGLDR","MCU","CDC","GPIO","I2C","MP","PDN","SPI"})
+        Settings::values.lle_modules.try_emplace(name, false);
     auto& v = Settings::values;
     v.use_cpu_jit.SetValue(false);   // excluded at build time; FastInterp only
     v.use_fastinterp.SetValue(true);
@@ -536,6 +544,7 @@ void PrepareUserDirectory() {
                                   : [NSString stringWithUTF8String:details.c_str()]);
                 }
             });
+            try { system.Shutdown(); } catch (...) {}
             return;
         }
         self_->_loaded = true;
@@ -622,6 +631,7 @@ void PrepareUserDirectory() {
         system.Shutdown();
         } catch (const std::exception& e) {
             // Never let a core exception abort the app: surface it.
+            try { Core::System::GetInstance().Shutdown(); } catch (...) {}
             std::string message = e.what();
             dispatch_async(dispatch_get_main_queue(), ^{
                 MKCoreSession* s = weakSelf;
@@ -629,6 +639,7 @@ void PrepareUserDirectory() {
                     s.onError([NSString stringWithUTF8String:message.c_str()]);
             });
         } catch (...) {
+            try { Core::System::GetInstance().Shutdown(); } catch (...) {}
             dispatch_async(dispatch_get_main_queue(), ^{
                 MKCoreSession* s = weakSelf;
                 if (s && s.onError) s.onError(NSLocalizedString(@"error.loadFailed", nil));

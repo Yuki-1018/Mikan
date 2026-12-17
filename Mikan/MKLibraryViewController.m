@@ -94,7 +94,8 @@
                 continue;
             }
             NSString *ext = url.pathExtension.lowercaseString;
-            if ([ext isEqualToString:@"cia"] || [ext isEqualToString:@"bcia"]) {
+            if ([ext isEqualToString:@"cia"] || [ext isEqualToString:@"bcia"] ||
+                [ext isEqualToString:@"zcia"]) {
                 // CIA = install (game/update/DLC), not a plain copy.
                 dispatch_semaphore_t done = dispatch_semaphore_create(0);
                 __block BOOL ok = NO;

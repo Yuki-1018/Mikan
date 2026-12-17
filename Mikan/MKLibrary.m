@@ -41,8 +41,13 @@
     static NSSet<NSString *> *extensions;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // Every extension the Azahar loader accepts (loader.cpp), including
+        // Z3DS-compressed variants and homebrew elf/axf. zcia installs via
+        // InstallCIA, which decompresses Z3DS internally.
         extensions = [NSSet setWithArray:@[@"3ds", @"cci", @"cxi", @"3dsx", @"app",
-                                           @"bcxi", @"bcci", @"bcia", @"cia"]];
+                                           @"bcxi", @"bcci", @"bcia", @"cia",
+                                           @"zcci", @"zcxi", @"z3dsx", @"zcia",
+                                           @"elf", @"axf"]];
     });
     return [extensions containsObject:url.pathExtension.lowercaseString];
 }
