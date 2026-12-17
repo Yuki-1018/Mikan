@@ -242,12 +242,22 @@
         cell.detailTextLabel.text = [self roomStatusText];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     } else {
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        // Host/join only when idle; leave only when in a room.
+        BOOL idle = MKCoreSession.sharedSession.roomState == MKRoomStateIdle;
+        BOOL enabled = (row == 3) ? !idle : idle;
+        cell.textLabel.enabled = enabled;
+        cell.selectionStyle = enabled ? UITableViewCellSelectionStyleDefault
+                                      : UITableViewCellSelectionStyleNone;
+        cell.accessoryType = enabled ? UITableViewCellAccessoryDisclosureIndicator
+                                     : UITableViewCellAccessoryNone;
     }
 }
 
 - (void)roomRowSelected:(NSInteger)row {
     __weak MKSettingsViewController *weakSelf = self;
+    BOOL idle = MKCoreSession.sharedSession.roomState == MKRoomStateIdle;
+    if ((row == 1 || row == 2) && !idle) return;
+    if (row == 3 && idle) return;
     if (row == 0) {
         [self promptTextWithTitle:NSLocalizedString(@"room.username", nil)
                           message:nil

@@ -1103,6 +1103,34 @@ static NSURL* AutoStateURL(uint64_t titleID) {
     return member ? (NSInteger)member->GetMemberInformation().size() : 0;
 }
 
+
+// Stable per-install identity for Room. Do NOT use Service::CFG here:
+// its module only exists while a game is loaded, and room creation from
+// Settings (no game running) dereferenced null and crashed.
+static NSString* RoomConsoleId() {
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    NSString* uuid = [defaults stringForKey:@"MKRoomConsoleId"];
+    if (!uuid.length) {
+        uuid = [NSUUID.UUID.UUIDString stringByReplacingOccurrencesOfString:@"-"
+                                                                 withString:@""]
+                   .lowercaseString;
+        [defaults setObject:uuid forKey:@"MKRoomConsoleId"];
+    }
+    return uuid;
+}
+static std::array<u8, 6> RoomMacAddress() {
+    NSString* uuid = RoomConsoleId();
+    std::array<u8, 6> mac{};
+    for (int i = 0; i < 6; ++i) {
+        unsigned int byte = 0;
+        [[NSScanner scannerWithString:[uuid substringWithRange:NSMakeRange(i * 2, 2)]]
+            scanHexInt:&byte];
+        mac[i] = (u8)byte;
+    }
+    mac[0] = (mac[0] & 0xFC) | 0x02; // locally administered, unicast
+    return mac;
+}
+
 - (BOOL)hostRoomWithName:(NSString*)name
                     port:(uint16_t)port
               maxPlayers:(NSInteger)maxPlayers
@@ -1130,10 +1158,8 @@ static NSURL* AutoStateURL(uint64_t titleID) {
         if (error) *error = NSLocalizedString(@"room.error.hostFailed", nil);
         return NO;
     }
-    auto& system = Core::System::GetInstance();
-    member->Join(username, Service::CFG::GetConsoleIdHash(system), "127.0.0.1",
-                 port ? port : Network::DefaultRoomPort, 0,
-                 Service::CFG::GetConsoleMacAddress(system));
+    member->Join(username, RoomConsoleId().UTF8String, "127.0.0.1",
+                 port ? port : Network::DefaultRoomPort, 0, RoomMacAddress());
     return YES;
 }
 
@@ -1164,12 +1190,10 @@ static NSURL* AutoStateURL(uint64_t titleID) {
         return NO;
     }
     [self leaveRoom];
-    auto& system = Core::System::GetInstance();
     try {
         member->Join([MKCoreSession roomUsername].UTF8String,
-                     Service::CFG::GetConsoleIdHash(system), address.UTF8String,
-                     port ? port : Network::DefaultRoomPort, 0,
-                     Service::CFG::GetConsoleMacAddress(system));
+                     RoomConsoleId().UTF8String, address.UTF8String,
+                     port ? port : Network::DefaultRoomPort, 0, RoomMacAddress());
     } catch (const std::exception& e) {
         if (error) *error = [NSString stringWithUTF8String:e.what()];
         return NO;
