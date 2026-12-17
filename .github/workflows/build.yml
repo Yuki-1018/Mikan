@@ -32,7 +32,7 @@ jobs:
       # Pin the directory so the actions/cache path below is the real one;
       # without this the cache step saves/restores an empty directory and
       # every run is a near-full rebuild (0.77% hit rate observed).
-      CCACHE_DIR: ${{ runner.temp }}/ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
       # Identical inputs must hit even though runner paths/timestamps differ;
       # any source or flag change still changes the hash and recompiles.
       CCACHE_COMPILERCHECK: content
@@ -57,7 +57,7 @@ jobs:
       - name: Cache ccache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ccache
+          path: .ccache
           key: ccache2-ios-${{ github.sha }}
           restore-keys: ccache2-ios-
 
