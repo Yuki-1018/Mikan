@@ -31,6 +31,8 @@
 "play.singleScreen" = "Single Screen";
 "play.dualScreen" = "Dual Screen";
 "play.quit" = "Quit";
+"play.hideControls" = "Hide Controls";
+"play.showControls" = "Show Controls";
 "play.slot" = "Slot %ld";
 "settings.systemFiles" = "System Files";
 "settings.about" = "About";

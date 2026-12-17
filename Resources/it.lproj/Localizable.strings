@@ -31,6 +31,8 @@
 "play.singleScreen" = "Schermo singolo";
 "play.dualScreen" = "Doppio schermo";
 "play.quit" = "Esci";
+"play.hideControls" = "Nascondi controlli";
+"play.showControls" = "Mostra controlli";
 "play.slot" = "Slot %ld";
 "settings.systemFiles" = "File di sistema";
 "settings.about" = "Informazioni";

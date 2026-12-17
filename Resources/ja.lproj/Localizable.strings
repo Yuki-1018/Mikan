@@ -31,6 +31,8 @@
 "play.singleScreen" = "1画面表示";
 "play.dualScreen" = "2画面表示";
 "play.quit" = "終了";
+"play.hideControls" = "コントローラーを隠す";
+"play.showControls" = "コントローラーを表示";
 "play.slot" = "スロット %ld";
 "settings.systemFiles" = "システムファイル";
 "settings.about" = "このアプリについて";

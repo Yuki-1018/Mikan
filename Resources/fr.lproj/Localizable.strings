@@ -31,6 +31,8 @@
 "play.singleScreen" = "Écran unique";
 "play.dualScreen" = "Double écran";
 "play.quit" = "Quitter";
+"play.hideControls" = "Masquer les contrôles";
+"play.showControls" = "Afficher les contrôles";
 "play.slot" = "Emplacement %ld";
 "settings.systemFiles" = "Fichiers système";
 "settings.about" = "À propos";

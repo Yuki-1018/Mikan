@@ -31,6 +31,8 @@
 "play.singleScreen" = "Pantalla única";
 "play.dualScreen" = "Pantalla doble";
 "play.quit" = "Salir";
+"play.hideControls" = "Ocultar controles";
+"play.showControls" = "Mostrar controles";
 "play.slot" = "Ranura %ld";
 "settings.systemFiles" = "Archivos del sistema";
 "settings.about" = "Acerca de";

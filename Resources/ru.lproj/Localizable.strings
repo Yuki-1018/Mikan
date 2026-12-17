@@ -31,6 +31,8 @@
 "play.singleScreen" = "Один экран";
 "play.dualScreen" = "Два экрана";
 "play.quit" = "Выход";
+"play.hideControls" = "Скрыть элементы управления";
+"play.showControls" = "Показать элементы управления";
 "play.slot" = "Слот %ld";
 "settings.systemFiles" = "Системные файлы";
 "settings.about" = "О программе";

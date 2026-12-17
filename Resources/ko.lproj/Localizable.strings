@@ -31,6 +31,8 @@
 "play.singleScreen" = "단일 화면";
 "play.dualScreen" = "듀얼 화면";
 "play.quit" = "종료";
+"play.hideControls" = "컨트롤러 숨기기";
+"play.showControls" = "컨트롤러 표시";
 "play.slot" = "슬롯 %ld";
 "settings.systemFiles" = "시스템 파일";
 "settings.about" = "정보";

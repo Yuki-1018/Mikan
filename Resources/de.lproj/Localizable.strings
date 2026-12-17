@@ -31,6 +31,8 @@
 "play.singleScreen" = "Einzelbildschirm";
 "play.dualScreen" = "Doppelbildschirm";
 "play.quit" = "Beenden";
+"play.hideControls" = "Steuerung ausblenden";
+"play.showControls" = "Steuerung einblenden";
 "play.slot" = "Slot %ld";
 "settings.systemFiles" = "Systemdateien";
 "settings.about" = "Über";

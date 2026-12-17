@@ -31,6 +31,8 @@
 "play.singleScreen" = "單螢幕";
 "play.dualScreen" = "雙螢幕";
 "play.quit" = "結束";
+"play.hideControls" = "隱藏控制器";
+"play.showControls" = "顯示控制器";
 "play.slot" = "槽位 %ld";
 "settings.systemFiles" = "系統檔案";
 "settings.about" = "關於";

@@ -586,6 +586,11 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 @property (nonatomic, strong) MKMetalView *metalView;
 @property (nonatomic, strong) MKControlsView *controlsView;
 @property (nonatomic, strong) UIButton *menuButton;
+@property (nonatomic, strong) UIButton *restoreControlsButton;
+@property (nonatomic, assign) BOOL controlsHiddenByUser;
+@property (nonatomic, assign) BOOL externalControllerConnected;
+@property (nonatomic, assign) BOOL restoreButtonDragged;
+@property (nonatomic, assign) BOOL restoreButtonMoved;
 @property (nonatomic, strong) CMMotionManager *motionManager;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL autoPaused;
@@ -649,6 +654,43 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
           forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:_menuButton];
 
+    // Temporary control hiding must never trap the user: this small
+    // semi-transparent button stays on screen while controls are
+    // hidden. Tap restores the controls, drag moves it out of the
+    // way, long-press opens the pause menu (which also restores).
+    // A three-finger tap anywhere toggles hiding as well, and
+    // rotation / pause menu / game start always restore.
+    _restoreControlsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_restoreControlsButton
+        setImage:[UIImage systemImageNamed:@"gamecontroller"]
+        forState:UIControlStateNormal];
+    _restoreControlsButton.tintColor = [UIColor colorWithWhite:1 alpha:0.75];
+    _restoreControlsButton.backgroundColor =
+        [UIColor colorWithWhite:0.08 alpha:0.35];
+    _restoreControlsButton.layer.borderWidth = 1;
+    _restoreControlsButton.layer.borderColor =
+        [UIColor colorWithWhite:1 alpha:0.25].CGColor;
+    _restoreControlsButton.accessibilityLabel =
+        NSLocalizedString(@"play.showControls", nil);
+    _restoreControlsButton.hidden = YES;
+    [_restoreControlsButton addTarget:self
+                               action:@selector(restoreControlsTapped)
+                     forControlEvents:UIControlEventTouchUpInside];
+    UIPanGestureRecognizer *drag = [[UIPanGestureRecognizer alloc]
+        initWithTarget:self action:@selector(restoreControlsDragged:)];
+    drag.cancelsTouchesInView = NO;
+    [_restoreControlsButton addGestureRecognizer:drag];
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(restoreControlsLongPressed:)];
+    [_restoreControlsButton addGestureRecognizer:longPress];
+    [self.view addSubview:_restoreControlsButton];
+
+    UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc]
+        initWithTarget:self action:@selector(threeFingerTapped:)];
+    threeFingerTap.numberOfTouchesRequired = 3;
+    threeFingerTap.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:threeFingerTap];
+
     __weak MKPlayViewController *weakSelf = self;
     MKCoreSession.sharedSession.onError = ^(NSString *message) {
         MKPlayViewController *self_ = weakSelf;
@@ -705,6 +747,10 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                            selector:@selector(controllerChanged)
                                                name:GCControllerDidConnectNotification
                                              object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(controllerDisconnected)
+                                               name:GCControllerDidDisconnectNotification
+                                             object:nil];
     // Long-session stability: pause emulation when backgrounded or
     // interrupted (call, app switch) so the emu/present threads and
     // audio do not spin against a suspended surface; resume on return
@@ -740,7 +786,17 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     }
 }
 
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:
+           (id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    // Never carry the hidden state across a rotation: the restore
+    // button position is only meaningful for the old geometry.
+    [self setControlsHiddenByUser:NO];
+}
+
 - (void)startCore {
+    [self setControlsHiddenByUser:NO];
     CAMetalLayer *layer = (CAMetalLayer *)self.metalView.layer;
     CGSize size = self.view.bounds.size;
     CGFloat scale = UIScreen.mainScreen.nativeScale;
@@ -784,6 +840,80 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     MKCoreSession.sharedSession.onStateError = nil;
     MKCoreSession.sharedSession.onKeyboard = nil;
     [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+// MARK: Temporary control hiding
+
+- (void)setControlsHiddenByUser:(BOOL)hidden {
+    if (hidden && !self.controlsHiddenByUser)
+        [self.controlsView releaseAll]; // no stuck buttons/sticks
+    self.controlsHiddenByUser = hidden;
+    [self applyControlsVisibility];
+}
+
+- (void)applyControlsVisibility {
+    BOOL hideControls =
+        self.controlsHiddenByUser || self.externalControllerConnected;
+    if (hideControls) [self.controlsView releaseAll];
+    self.controlsView.hidden = hideControls;
+    self.menuButton.hidden = self.controlsHiddenByUser;
+    self.restoreControlsButton.hidden = !self.controlsHiddenByUser;
+    if (self.controlsHiddenByUser)
+        [self.view bringSubviewToFront:self.restoreControlsButton];
+}
+
+- (void)restoreControlsTapped {
+    if (self.restoreButtonMoved) { // the tap ended a drag
+        self.restoreButtonMoved = NO;
+        return;
+    }
+    [self setControlsHiddenByUser:NO];
+}
+
+- (void)restoreControlsDragged:(UIPanGestureRecognizer *)gesture {
+    UIView *button = self.restoreControlsButton;
+    CGPoint translation = [gesture translationInView:self.view];
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        self.restoreButtonMoved = NO;
+    } else if (gesture.state == UIGestureRecognizerStateChanged) {
+        if (hypot(translation.x, translation.y) > 6)
+            self.restoreButtonMoved = YES;
+        UIEdgeInsets safe = self.view.safeAreaInsets;
+        CGSize size = self.view.bounds.size;
+        CGFloat halfW = button.bounds.size.width / 2;
+        CGFloat halfH = button.bounds.size.height / 2;
+        CGPoint center = CGPointMake(button.center.x + translation.x,
+                                     button.center.y + translation.y);
+        center.x = MIN(MAX(center.x, safe.left + halfW),
+                       size.width - safe.right - halfW);
+        center.y = MIN(MAX(center.y, safe.top + halfH),
+                       size.height - safe.bottom - halfH);
+        button.center = center;
+        [gesture setTranslation:CGPointZero inView:self.view];
+    } else if (gesture.state == UIGestureRecognizerStateEnded ||
+               gesture.state == UIGestureRecognizerStateCancelled) {
+        if (self.restoreButtonMoved) {
+            self.restoreButtonDragged = YES;
+            // If the finger lifted off the button no tap follows;
+            // clear the flag so the next real tap still works.
+            __weak MKPlayViewController *weakSelf = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                         (int64_t)(0.35 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                               weakSelf.restoreButtonMoved = NO;
+                           });
+        }
+    }
+}
+
+- (void)restoreControlsLongPressed:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan)
+        [self showMenu]; // showMenu restores the controls
+}
+
+- (void)threeFingerTapped:(UITapGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateEnded)
+        [self setControlsHiddenByUser:!self.controlsHiddenByUser];
 }
 
 // MARK: Controls layout
@@ -960,6 +1090,24 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                           bottomRect.size.width * scale,
                                           bottomRect.size.height * scale)
                       portrait:portrait];
+
+    // Restore button: bottom-right corner unless the user dragged
+    // it elsewhere; always clamped inside the safe area.
+    CGFloat restoreSize = 44;
+    self.restoreControlsButton.layer.cornerRadius = restoreSize / 2;
+    if (!self.restoreButtonDragged) {
+        self.restoreControlsButton.frame = CGRectMake(
+            W - safe.right - restoreSize - 10,
+            H - safe.bottom - restoreSize - 10, restoreSize, restoreSize);
+    } else {
+        CGRect frame = self.restoreControlsButton.frame;
+        frame.size = CGSizeMake(restoreSize, restoreSize);
+        frame.origin.x = MIN(MAX(frame.origin.x, safe.left),
+                             W - safe.right - restoreSize);
+        frame.origin.y = MIN(MAX(frame.origin.y, safe.top),
+                             H - safe.bottom - restoreSize);
+        self.restoreControlsButton.frame = frame;
+    }
 }
 
 // MARK: Touchscreen (touches on the metal view map to the bottom screen)
@@ -1010,8 +1158,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     GCController *controller = GCController.controllers.firstObject;
     GCExtendedGamepad *pad = controller.extendedGamepad;
     if (!pad) return;
-    [self.controlsView releaseAll];
-    self.controlsView.hidden = YES;
+    self.externalControllerConnected = YES;
+    [self applyControlsVisibility];
     void (^bind)(GCControllerButtonInput *, MKButton) =
         ^(GCControllerButtonInput *input, MKButton button) {
         input.pressedChangedHandler = ^(GCControllerButtonInput *b, float value, BOOL pressed) {
@@ -1036,6 +1184,13 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         ^(GCControllerDirectionPad *dpad, float x, float y) {
             [MKCoreSession.sharedSession setAnalog:1 x:x y:y];
         };
+}
+
+- (void)controllerDisconnected {
+    if (GCController.controllers.count == 0) {
+        self.externalControllerConnected = NO;
+        [self applyControlsVisibility];
+    }
 }
 
 - (BOOL)canBecomeFirstResponder { return YES; }
@@ -1099,6 +1254,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 
 - (void)showMenu {
+    [self setControlsHiddenByUser:NO]; // opening the menu restores
     [MKCoreSession.sharedSession setPaused:YES];
     UIAlertController *menu =
         [UIAlertController alertControllerWithTitle:nil
@@ -1161,6 +1317,13 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                  handler:^(UIAlertAction *a) {
                                      weakSelf.singleScreen = !weakSelf.singleScreen;
                                      [MKCoreSession.sharedSession setSingleScreen:weakSelf.singleScreen];
+                                     resume();
+                                 }]];
+    [menu addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"play.hideControls", nil)
+                                   style:UIAlertActionStyleDefault
+                                 handler:^(UIAlertAction *a) {
+                                     [weakSelf setControlsHiddenByUser:YES];
                                      resume();
                                  }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.quit", nil)

@@ -31,6 +31,8 @@
 "play.singleScreen" = "Tela única";
 "play.dualScreen" = "Tela dupla";
 "play.quit" = "Sair";
+"play.hideControls" = "Ocultar controles";
+"play.showControls" = "Mostrar controles";
 "play.slot" = "Slot %ld";
 "settings.systemFiles" = "Arquivos do sistema";
 "settings.about" = "Sobre";
