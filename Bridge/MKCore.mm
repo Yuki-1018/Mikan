@@ -52,6 +52,10 @@ extern "C" void* MikanGetVkInstanceProcAddr() {
     return reinterpret_cast<void*>(&vkGetInstanceProcAddr);
 }
 
+@interface MKCameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+@property (nonatomic, assign) void* camera; // MikanCamera*
+@end
+
 namespace {
 
 // ---------------------------------------------------------------- input state
@@ -124,9 +128,6 @@ public:
 };
 
 // ---------------------------------------------------------------- camera
-@interface MKCameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
-@property (nonatomic, assign) void* camera; // MikanCamera*
-@end
 // Real AVFoundation camera feeding the 3DS CAM service. Frames are
 // converted to the requested size/format (YUV422 or RGB565) on demand.
 class MikanCamera final : public Camera::CameraInterface {
