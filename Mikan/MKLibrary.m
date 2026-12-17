@@ -57,6 +57,32 @@
     for (NSURL *url in contents) {
         if ([MKLibrary isGameFileURL:url]) [games addObject:url];
     }
+    // Installed titles (CIA games) live on the core SD card:
+    // sdmc/Nintendo 3DS/<id0>/<id1>/title/00040000/<lo>/content/*.app
+    // Updates (0004000e) and DLC (0004008c) are not listed; the core
+    // applies them to the base game automatically.
+    NSURL *sdmc = [self.coreUserDirectory URLByAppendingPathComponent:@"sdmc" isDirectory:YES];
+    NSDirectoryEnumerator<NSURL *> *walker =
+        [NSFileManager.defaultManager enumeratorAtURL:sdmc
+                           includingPropertiesForKeys:@[NSURLFileSizeKey]
+                                              options:NSDirectoryEnumerationSkipsHiddenFiles
+                                         errorHandler:nil];
+    NSMutableDictionary<NSString *, NSURL *> *installed = [NSMutableDictionary dictionary];
+    for (NSURL *url in walker) {
+        NSArray<NSString *> *parts = url.pathComponents;
+        if (![url.pathExtension.lowercaseString isEqualToString:@"app"]) continue;
+        NSUInteger titleIdx = [parts indexOfObject:@"title"];
+        if (titleIdx == NSNotFound || titleIdx + 2 >= parts.count) continue;
+        if (![parts[titleIdx + 1] isEqualToString:@"00040000"]) continue;
+        NSString *key = parts[titleIdx + 2];
+        NSURL *existing = installed[key];
+        if (!existing) { installed[key] = url; continue; }
+        NSNumber *a = nil, *b = nil;
+        [url getResourceValue:&a forKey:NSURLFileSizeKey error:nil];
+        [existing getResourceValue:&b forKey:NSURLFileSizeKey error:nil];
+        if (a.longLongValue > b.longLongValue) installed[key] = url;
+    }
+    [games addObjectsFromArray:installed.allValues];
     [games sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
         return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
     }];

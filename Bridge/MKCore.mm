@@ -24,6 +24,7 @@
 #include "core/frontend/camera/interface.h"
 #include "core/frontend/emu_window.h"
 #include "core/frontend/input.h"
+#include "core/hle/service/am/am.h"
 #include "core/hle/service/cam/cam.h"
 #include "core/loader/loader.h"
 #include "video_core/gpu.h"
@@ -695,6 +696,42 @@ void PrepareUserDirectory() {
     if (loader->ReadTitle(title, false) != Loader::ResultStatus::Success || title.empty())
         return nil;
     return [NSString stringWithUTF8String:title.c_str()];
+}
+
+
++ (void)installCIAAtURL:(NSURL*)url
+               progress:(void (^)(double))progress
+             completion:(void (^)(BOOL, NSString*))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        RegisterFactoriesOnce();
+        PrepareUserDirectory();
+        ApplyMaxPerformanceSettings();
+        std::function<Service::AM::ProgressCallback> callback =
+            [progress](std::size_t written, std::size_t total) {
+                if (progress && total > 0) {
+                    double fraction = static_cast<double>(written) / total;
+                    dispatch_async(dispatch_get_main_queue(), ^{ progress(fraction); });
+                }
+            };
+        Service::AM::InstallStatus status =
+            Service::AM::InstallCIA(url.path.UTF8String, std::move(callback));
+        BOOL ok = status == Service::AM::InstallStatus::Success;
+        NSString* message = nil;
+        if (!ok) {
+            switch (status) {
+            case Service::AM::InstallStatus::ErrorEncrypted:
+                message = @"暗号化されたCIAです。aes_keysを取り込んでから再試行してください。";
+                break;
+            case Service::AM::InstallStatus::ErrorInvalid:
+                message = @"CIAとして読み取れませんでした。";
+                break;
+            default:
+                message = @"インストールに失敗しました。";
+                break;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(ok, message); });
+    });
 }
 
 @end

@@ -62,6 +62,14 @@ typedef NS_ENUM(NSInteger, MKButton) {
 - (void)setSwapScreen:(BOOL)swap;
 - (void)setSingleScreen:(BOOL)single;
 
+/// Install a CIA (game / update / DLC) into the core SD card. Runs the
+/// install on a background queue; progress (0..1) and completion are
+/// called on the main queue. Updates and DLC land next to the base game
+/// and are picked up automatically at boot.
++ (void)installCIAAtURL:(NSURL *)url
+               progress:(nullable void (^)(double fraction))progress
+             completion:(void (^)(BOOL success, NSString *_Nullable message))completion;
+
 /// Title id / title without booting (0 / nil when unknown).
 + (uint64_t)titleIDForGameURL:(NSURL *)url;
 + (nullable NSString *)titleForGameURL:(NSURL *)url;

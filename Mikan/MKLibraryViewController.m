@@ -65,6 +65,21 @@
                 [rejected addObject:url.lastPathComponent];
                 continue;
             }
+            NSString *ext = url.pathExtension.lowercaseString;
+            if ([ext isEqualToString:@"cia"] || [ext isEqualToString:@"bcia"]) {
+                // CIA = install (game/update/DLC), not a plain copy.
+                dispatch_semaphore_t done = dispatch_semaphore_create(0);
+                __block BOOL ok = NO;
+                [MKCoreSession installCIAAtURL:url
+                                      progress:nil
+                                    completion:^(BOOL success, NSString *message) {
+                                        ok = success;
+                                        dispatch_semaphore_signal(done);
+                                    }];
+                dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+                if (!ok) [rejected addObject:url.lastPathComponent];
+                continue;
+            }
             NSError *error = nil;
             if (![MKLibrary.sharedLibrary importGameFileAtURL:url error:&error]) {
                 [rejected addObject:url.lastPathComponent];
