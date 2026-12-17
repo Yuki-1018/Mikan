@@ -310,8 +310,11 @@
     BOOL portrait = size.height > size.width;
     CGFloat safeBottom = self.view.safeAreaInsets.bottom;
     CGFloat baseY = size.height - safeBottom;
-    CGFloat d = portrait ? 56 : 50;      // face button diameter
-    CGFloat stick = portrait ? 104 : 92;
+    // Scale with the short edge so small phones (iPhone SE landscape
+    // 667x375) never overlap clusters.
+    CGFloat shortEdge = MIN(size.width, size.height);
+    CGFloat d = portrait ? 56 : MIN(50, shortEdge * 0.125);
+    CGFloat stick = portrait ? 104 : MIN(92, shortEdge * 0.23);
 
     void (^place)(NSInteger, CGFloat, CGFloat, CGFloat, CGFloat) =
         ^(NSInteger tag, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
@@ -326,9 +329,16 @@
     place(100 + MKButtonB, rx + d * 0.8, ry + d * 1.6, d, d);
     // C-stick above face cluster
     place(201, size.width - stick * 0.72 - 20, ry - stick * 0.72 - 12, stick * 0.72, stick * 0.72);
-    // Left: circle pad + dpad below/beside
-    place(200, 20, baseY - stick - d * 1.9, stick, stick);
-    CGFloat dx = 24, dy = baseY - d * 1.75;
+    // Left: circle pad above, dpad below; in landscape keep them in
+    // separate vertical bands so they cannot overlap on short screens.
+    if (portrait) {
+        place(200, 20, baseY - stick - d * 1.9, stick, stick);
+    } else {
+        place(200, 20, baseY - stick - d * 2.05, stick, stick);
+    }
+    // Landscape: dpad sits right of the circle pad instead of under it.
+    CGFloat dx = portrait ? 24 : 20 + stick + 14;
+    CGFloat dy = portrait ? baseY - d * 1.75 : baseY - d * 1.55;
     CGFloat dd = d * 0.82;
     place(100 + MKButtonUp, dx + dd, dy - dd, dd, dd);
     place(100 + MKButtonDown, dx + dd, dy + dd * 0.15, dd, dd);
