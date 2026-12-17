@@ -344,8 +344,28 @@
                               [weakSelf refreshRoomSection];
                           }];
     } else if (row == 3) {
-        [MKCoreSession.sharedSession leaveRoom];
-        [self refreshRoomSection];
+        // Leaving as host closes the room for everyone; confirm either way.
+        BOOL hosting =
+            MKCoreSession.sharedSession.roomState == MKRoomStateHosting;
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"confirm.leaveRoom.title", nil)
+                             message:NSLocalizedString(
+                                         hosting ? @"confirm.leaveRoom.hostMessage"
+                                                 : @"confirm.leaveRoom.message",
+                                         nil)
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                       style:UIAlertActionStyleCancel
+                                     handler:nil]];
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"room.leave", nil)
+                                       style:UIAlertActionStyleDestructive
+                                     handler:^(__unused UIAlertAction *a) {
+                                         [MKCoreSession.sharedSession leaveRoom];
+                                         [weakSelf refreshRoomSection];
+                                     }]];
+        [self presentViewController:alert animated:YES completion:nil];
     }
 }
 
@@ -522,6 +542,31 @@
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
     if (!url) return;
+    if (MKLibrary.sharedLibrary.hasAESKeys) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"confirm.overwriteImport.title", nil)
+                             message:[NSString stringWithFormat:
+                                          NSLocalizedString(@"confirm.overwriteImport.message", nil),
+                                          @"aes_keys.txt"]
+                      preferredStyle:UIAlertControllerStyleAlert];
+        __weak MKSettingsViewController *weakSelf = self;
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                       style:UIAlertActionStyleCancel
+                                     handler:nil]];
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"confirm.overwrite", nil)
+                                       style:UIAlertActionStyleDestructive
+                                     handler:^(__unused UIAlertAction *a) {
+                                         [weakSelf importKeysAtURL:url];
+                                     }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    [self importKeysAtURL:url];
+}
+
+- (void)importKeysAtURL:(NSURL *)url {
     NSError *error = nil;
     if ([MKLibrary.sharedLibrary importAESKeysAtURL:url error:&error]) {
         [self.tableView

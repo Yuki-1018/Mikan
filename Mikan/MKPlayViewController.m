@@ -514,14 +514,47 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         ? MKCoreSession.manualStateSlotNumbers[(NSUInteger)indexPath.row]
               .integerValue
         : self.autoSlots[(NSUInteger)indexPath.row].integerValue;
-    if (!self.saving &&
-        [MKCoreSession.sharedSession stateSlotStatus:slot] !=
-            MKStateSlotReady)
+    MKStateSlotStatus status =
+        [MKCoreSession.sharedSession stateSlotStatus:slot];
+    if (!self.saving && status != MKStateSlotReady)
         return;
     void (^onSelect)(NSInteger) = self.onSelect;
-    [self dismissViewControllerAnimated:YES completion:^{
-        if (onSelect) onSelect(slot);
-    }];
+    void (^proceed)(void) = ^{
+        [self dismissViewControllerAnimated:YES completion:^{
+            if (onSelect) onSelect(slot);
+        }];
+    };
+    // Mistap protection: overwriting a filled slot destroys that state,
+    // and loading replaces current progress. Empty-slot saves are safe.
+    BOOL confirm = self.saving ? (status == MKStateSlotReady) : YES;
+    if (!confirm) {
+        proceed();
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(
+                                     self.saving ? @"confirm.overwriteState.title"
+                                                 : @"confirm.loadState.title",
+                                     nil)
+                         message:NSLocalizedString(
+                                     self.saving ? @"confirm.overwriteState.message"
+                                                 : @"confirm.loadState.message",
+                                     nil)
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                   style:UIAlertActionStyleCancel
+                                 handler:nil]];
+    [alert addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(
+                                             self.saving ? @"confirm.overwrite"
+                                                         : @"play.loadState",
+                                             nil)
+                                   style:UIAlertActionStyleDestructive
+                                 handler:^(__unused UIAlertAction *a) {
+                                     proceed();
+                                 }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 @end
@@ -963,6 +996,28 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 
 // MARK: Pause menu
 
+- (void)confirmQuit {
+    // Game is paused by showMenu; cancelling resumes play.
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(@"confirm.quit.title", nil)
+                         message:NSLocalizedString(@"confirm.quit.message", nil)
+                  preferredStyle:UIAlertControllerStyleAlert];
+    __weak MKPlayViewController *weakSelf = self;
+    [alert addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                   style:UIAlertActionStyleCancel
+                                 handler:^(__unused UIAlertAction *a) {
+                                     [MKCoreSession.sharedSession setPaused:NO];
+                                 }]];
+    [alert addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"play.quit", nil)
+                                   style:UIAlertActionStyleDestructive
+                                 handler:^(__unused UIAlertAction *a) {
+                                     [weakSelf quit];
+                                 }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)showMenu {
     [MKCoreSession.sharedSession setPaused:YES];
     UIAlertController *menu =
@@ -1030,7 +1085,9 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                  }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.quit", nil)
                                               style:UIAlertActionStyleDestructive
-                                            handler:^(UIAlertAction *a) { [weakSelf quit]; }]];
+                                            handler:^(UIAlertAction *a) {
+                                                [weakSelf confirmQuit];
+                                            }]];
     menu.popoverPresentationController.sourceView = self.view;
     menu.popoverPresentationController.sourceRect = self.menuButton.frame;
     [self presentViewController:menu animated:YES completion:nil];

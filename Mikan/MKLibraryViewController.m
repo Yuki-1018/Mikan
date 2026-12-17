@@ -67,6 +67,32 @@
         uint64_t tid = self.saveImportTitleID;
         self.saveImportTitleID = 0;
         NSURL *url = urls.firstObject;
+        // Importing replaces the current save data for this title
+        // (a timestamped backup is kept, but confirm against mistaps).
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"confirm.importSave.title", nil)
+                             message:NSLocalizedString(@"confirm.importSave.message", nil)
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                       style:UIAlertActionStyleCancel
+                                     handler:nil]];
+        __weak MKLibraryViewController *weakSelf = self;
+        [alert addAction:[UIAlertAction
+                             actionWithTitle:NSLocalizedString(@"save.import", nil)
+                                       style:UIAlertActionStyleDestructive
+                                     handler:^(__unused UIAlertAction *a) {
+                                         [weakSelf importSaveArchiveAtURL:url
+                                                                  titleID:tid];
+                                     }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    [self importGameURLs:urls];
+}
+
+- (void)importSaveArchiveAtURL:(NSURL *)url titleID:(uint64_t)tid {
+    {
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             NSError *error = nil;
             NSString *result = [MKSaveArchive
@@ -81,8 +107,58 @@
                                                 ?: NSLocalizedString(@"save.importFailed", nil))];
             });
         });
+    }
+}
+
+- (void)importGameURLs:(NSArray<NSURL *> *)urls {
+    // Confirm before overwriting same-named files already in the
+    // library; cancelling still imports the non-conflicting files.
+    NSMutableArray<NSURL *> *conflicts = [NSMutableArray array];
+    NSMutableArray<NSURL *> *rest = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        NSString *ext = url.pathExtension.lowercaseString;
+        BOOL isCIA = [ext isEqualToString:@"cia"] ||
+                     [ext isEqualToString:@"bcia"] ||
+                     [ext isEqualToString:@"zcia"];
+        NSURL *dest = [MKLibrary.sharedLibrary.gamesDirectory
+            URLByAppendingPathComponent:url.lastPathComponent];
+        if (!isCIA && [MKLibrary isGameFileURL:url] &&
+            [NSFileManager.defaultManager fileExistsAtPath:dest.path]) {
+            [conflicts addObject:url];
+        } else {
+            [rest addObject:url];
+        }
+    }
+    if (conflicts.count == 0) {
+        [self performImportGameURLs:urls];
         return;
     }
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSURL *url in conflicts) [names addObject:url.lastPathComponent];
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(@"confirm.overwriteImport.title", nil)
+                         message:[NSString stringWithFormat:
+                                      NSLocalizedString(@"confirm.overwriteImport.message", nil),
+                                      [names componentsJoinedByString:@"\n"]]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    __weak MKLibraryViewController *weakSelf = self;
+    [alert addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                   style:UIAlertActionStyleCancel
+                                 handler:^(__unused UIAlertAction *a) {
+                                     if (rest.count > 0)
+                                         [weakSelf performImportGameURLs:rest];
+                                 }]];
+    [alert addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"confirm.overwrite", nil)
+                                   style:UIAlertActionStyleDestructive
+                                 handler:^(__unused UIAlertAction *a) {
+                                     [weakSelf performImportGameURLs:urls];
+                                 }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)performImportGameURLs:(NSArray<NSURL *> *)urls {
     // Copy on a background queue: ROMs can be gigabytes and must not
     // freeze the UI.
     self.navigationItem.rightBarButtonItem.enabled = NO;
@@ -206,16 +282,39 @@
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
     trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSURL *url = self.games[(NSUInteger)indexPath.row];
+    __weak MKLibraryViewController *weakSelf = self;
     UIContextualAction *delete =
         [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
                                                 title:NSLocalizedString(@"common.delete", nil)
                                               handler:^(UIContextualAction *action,
                                                         UIView *sourceView,
                                                         void (^completion)(BOOL)) {
-            NSError *error = nil;
-            BOOL ok = [MKLibrary.sharedLibrary removeGameFileAtURL:url error:&error];
-            [self reload];
-            completion(ok);
+            NSString *name = [MKCoreSession titleForGameURL:url]
+                                 ?: url.lastPathComponent;
+            UIAlertController *alert = [UIAlertController
+                alertControllerWithTitle:NSLocalizedString(@"confirm.deleteGame.title", nil)
+                                 message:[NSString stringWithFormat:
+                                              NSLocalizedString(@"confirm.deleteGame.message", nil),
+                                              name]
+                          preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction
+                                 actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                                           style:UIAlertActionStyleCancel
+                                         handler:^(__unused UIAlertAction *a) {
+                                             completion(NO);
+                                         }]];
+            [alert addAction:[UIAlertAction
+                                 actionWithTitle:NSLocalizedString(@"common.delete", nil)
+                                           style:UIAlertActionStyleDestructive
+                                         handler:^(__unused UIAlertAction *a) {
+                                             NSError *error = nil;
+                                             BOOL ok = [MKLibrary.sharedLibrary
+                                                 removeGameFileAtURL:url
+                                                               error:&error];
+                                             [weakSelf reload];
+                                             completion(ok);
+                                         }]];
+            [weakSelf presentViewController:alert animated:YES completion:nil];
         }];
     return [UISwipeActionsConfiguration configurationWithActions:@[delete]];
 }
