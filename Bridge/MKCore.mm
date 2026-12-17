@@ -507,7 +507,7 @@ void ApplyMaxPerformanceSettings() {
     v.enable_audio_stretching.SetValue(true);
     v.enable_realtime_audio.SetValue(true);
     v.volume.SetValue(1.0f);
-    v.use_limit_frames_ahead_of_gpu.SetValue(true);
+    v.use_limit_frames_ahead_of_gpu.SetValue(false); // waits for prev frame GPU completion each frame; serializes battle effects
     v.use_skip_duplicate_frames.SetValue(true);
     // Online (Pretendo) needs LLE applets + required online LLE modules;
     // both are user toggles because they cost performance and break save
@@ -906,6 +906,13 @@ void PrepareUserDirectory() {
                     factor = next;
                     Settings::values.resolution_factor.SetValue(factor);
                     Core::System::GetInstance().ApplySettings();
+                    // ApplySettings recomputes layout with portrait=false
+                    // (core default arg); restore the real layout.
+                    if (self_->_window)
+                        self_->_window->UpdateCurrentFramebufferLayout(
+                            (unsigned)self_->_pixelSize.width,
+                            (unsigned)self_->_pixelSize.height,
+                            self_->_portrait);
                 }
             }
         }).detach();
@@ -1289,6 +1296,9 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     Settings::values.frame_limit.SetValue(100.0 * multiplier);
     std::lock_guard<std::mutex> lock(_coreAccessMutex);
     Core::System::GetInstance().ApplySettings();
+    // ApplySettings recomputes layout with portrait=false (core
+    // default arg), expanding screens into the black bars; restore.
+    [self resizeToPixelSize:_pixelSize portrait:_portrait];
 }
 - (NSArray<NSDictionary<NSString*, id>*>*)cheats {
     NSMutableArray* result = [NSMutableArray array];
