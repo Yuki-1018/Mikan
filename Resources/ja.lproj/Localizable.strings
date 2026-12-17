@@ -73,3 +73,4 @@
 "save.importFailed" = "セーブデータを取り込めませんでした";
 "save.exportFailed" = "セーブデータを書き出せませんでした";
 "play.screenshot" = "スクリーンショット";
+"settings.licenses" = "ライセンス";

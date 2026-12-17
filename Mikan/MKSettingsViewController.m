@@ -25,7 +25,7 @@
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : 1;
+    return section == 0 ? 2 : (section == 2 ? 2 : 1);
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -71,6 +71,10 @@
         [toggle addTarget:self action:@selector(autoSaveToggled:)
          forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = toggle;
+    } else if (indexPath.section == 2 && indexPath.row == 1) {
+        cell.textLabel.text = NSLocalizedString(@"settings.licenses", nil);
+        cell.detailTextLabel.text = nil;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else {
         cell.textLabel.text = NSLocalizedString(@"settings.version", nil);
         cell.detailTextLabel.text = @"GPLv3+";
@@ -98,6 +102,23 @@
             NSCharacterSet.URLPathAllowedCharacterSet];
         NSURL *url = [NSURL URLWithString:[@"shareddocuments://" stringByAppendingString:path]];
         [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    } else if (indexPath.section == 2 && indexPath.row == 1) {
+        UIViewController *vc = [UIViewController new];
+        vc.title = NSLocalizedString(@"settings.licenses", nil);
+        vc.view.backgroundColor = UIColor.systemBackgroundColor;
+        UITextView *text = [[UITextView alloc] initWithFrame:vc.view.bounds];
+        text.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        text.editable = NO;
+        text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        NSURL *notices = [NSBundle.mainBundle URLForResource:@"THIRD_PARTY_NOTICES"
+                                               withExtension:@"md"];
+        text.text = notices
+            ? [NSString stringWithContentsOfURL:notices
+                                       encoding:NSUTF8StringEncoding
+                                          error:nil]
+            : @"GPLv3+";
+        [vc.view addSubview:text];
+        [self.navigationController pushViewController:vc animated:YES];
     }
 }
 

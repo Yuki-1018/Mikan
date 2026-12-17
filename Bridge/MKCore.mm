@@ -492,6 +492,11 @@ void PrepareUserDirectory() {
         return AVAudioSession.sharedInstance.recordPermission == AVAudioSessionRecordPermissionGranted;
     });
     [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) { (void)granted; }];
+    if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] ==
+        AVAuthorizationStatusNotDetermined) {
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
+                                 completionHandler:^(BOOL granted) { (void)granted; }];
+    }
 
     _pixelSize = pixelSize;
     _portrait = pixelSize.height > pixelSize.width;
