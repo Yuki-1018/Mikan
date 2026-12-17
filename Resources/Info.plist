@@ -95,6 +95,8 @@
 	<string>ゲーム内のカメラ機能（ARやQRコード読み取りなど）で使用します。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ゲーム内のマイク機能（息を吹きかける操作など）で使用します。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>ローカル通信で他のプレイヤーと接続するために使用します。</string>
 	<key>GCSupportedGameControllers</key>
 	<array>
 		<dict>

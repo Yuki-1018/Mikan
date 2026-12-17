@@ -119,6 +119,7 @@
 
 @interface MKPlayViewController ()
 @property (nonatomic, strong) NSURL *gameURL;
+@property (nonatomic, strong) NSString *bootPath;
 @property (nonatomic, strong) MKMetalView *metalView;
 @property (nonatomic, strong) UIView *controlsView;
 @property (nonatomic, strong) CMMotionManager *motionManager;
@@ -133,6 +134,14 @@
 - (instancetype)initWithGameURL:(NSURL *)url {
     if (self = [super initWithNibName:nil bundle:nil]) {
         _gameURL = url;
+        self.modalPresentationStyle = UIModalPresentationFullScreen;
+    }
+    return self;
+}
+
+- (instancetype)initWithBootPath:(NSString *)path {
+    if (self = [super initWithNibName:nil bundle:nil]) {
+        _bootPath = path;
         self.modalPresentationStyle = UIModalPresentationFullScreen;
     }
     return self;
@@ -239,10 +248,17 @@
     CGFloat scale = UIScreen.mainScreen.nativeScale;
     layer.drawableSize = CGSizeMake(size.width * scale, size.height * scale);
     NSString *error = nil;
-    [MKCoreSession.sharedSession startWithGameURL:self.gameURL
+    if (self.bootPath) {
+        [MKCoreSession.sharedSession startWithBootPath:self.bootPath
+                                            metalLayer:layer
+                                             pixelSize:layer.drawableSize
+                                                 error:&error];
+    } else {
+        [MKCoreSession.sharedSession startWithGameURL:self.gameURL
                                        metalLayer:layer
                                         pixelSize:layer.drawableSize
                                             error:&error];
+    }
     // Offer to resume from the auto state save (separate from manual slots).
     __weak MKPlayViewController *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),

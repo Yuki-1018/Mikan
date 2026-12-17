@@ -13,6 +13,10 @@ typedef NS_ENUM(NSInteger, MKButton) {
     MKButtonHome, MKButtonPower, MKButtonCount
 };
 
+typedef NS_ENUM(NSInteger, MKRoomState) {
+    MKRoomStateIdle = 0, MKRoomStateHosting, MKRoomStateJoining, MKRoomStateJoined,
+};
+
 /// Owns the Azahar core session: emulation thread, presentation thread,
 /// input state, camera/mic/keyboard applets. No JIT anywhere: CPU is
 /// FastInterp, shaders are SPIR-V compiled by MoltenVK/Metal.
@@ -36,6 +40,36 @@ typedef NS_ENUM(NSInteger, MKButton) {
                pixelSize:(CGSize)pixelSize
                    error:(NSString *_Nullable *_Nullable)error;
 - (void)stop;
+
+/// Boot a core path instead of a file: installed Home Menu NCCH path or an
+/// articinio:// / articinin:// setup address (system files from own 3DS).
+- (BOOL)startWithBootPath:(NSString *)path
+               metalLayer:(CAMetalLayer *)layer
+                pixelSize:(CGSize)pixelSize
+                    error:(NSString *_Nullable *_Nullable)error;
+/// Installed Home Menu path for region 0-6 (JPN/USA/EUR/AUS/CHN/KOR/TWN),
+/// nil when system files for that region are not installed.
++ (nullable NSString *)homeMenuPathForRegion:(NSInteger)region;
+/// Artic setup address for the user's own 3DS. new3DS=NO first (old), then YES.
++ (NSString *)articSetupPathForAddress:(NSString *)address new3DS:(BOOL)new3DS;
+/// Whether old/new system title sets are installed: @[old, new] NSNumber BOOLs.
++ (NSArray<NSNumber *> *)systemTitlesInstalled;
+
+/// Local-wireless multiplayer (Azahar Room, ENet). Username persists in
+/// NSUserDefaults (MKRoomUsername), default "Mikan3D".
+@property (nonatomic, readonly) MKRoomState roomState;
+@property (nonatomic, readonly) NSInteger roomMemberCount;
++ (NSString *)roomUsername;
++ (void)setRoomUsername:(NSString *)name;
++ (nullable NSString *)localIPAddress;
+- (BOOL)hostRoomWithName:(NSString *)name
+                    port:(uint16_t)port
+              maxPlayers:(NSInteger)maxPlayers
+                   error:(NSString *_Nullable *_Nullable)error;
+- (BOOL)joinRoomAtAddress:(NSString *)address
+                     port:(uint16_t)port
+                    error:(NSString *_Nullable *_Nullable)error;
+- (void)leaveRoom;
 - (void)setPaused:(BOOL)paused;
 - (void)resizeToPixelSize:(CGSize)pixelSize portrait:(BOOL)portrait;
 

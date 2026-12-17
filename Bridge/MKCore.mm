@@ -29,6 +29,12 @@
 #include "core/hle/service/cam/cam.h"
 #include "core/loader/loader.h"
 #include "core/loader/smdh.h"
+#include "core/hle/service/cfg/cfg.h"
+#include "core/system_titles.h"
+#include "network/network.h"
+#include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <net/if.h>
 #include "video_core/gpu.h"
 #include "video_core/rasterizer_interface.h"
 #include "video_core/renderer_base.h"
@@ -350,7 +356,13 @@ void ApplyMaxPerformanceSettings() {
     v.volume.SetValue(1.0f);
     v.use_limit_frames_ahead_of_gpu.SetValue(true);
     v.use_skip_duplicate_frames.SetValue(true);
-    v.lle_applets.SetValue(false); // HLE applets are faster
+    // Online (Pretendo) needs LLE applets + required online LLE modules;
+    // both are user toggles because they cost performance and break save
+    // states. Default off = max performance.
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    v.lle_applets.SetValue([defaults boolForKey:@"MKLLEApplets"]);
+    v.enable_required_online_lle_modules.SetValue(
+        [defaults boolForKey:@"MKOnlineLLEModules"]);
     v.deterministic_async_operations.SetValue(false);
     v.async_fs_operations.SetValue(true);
     v.enable_dsp_lle_jit.SetValue(false);
@@ -486,12 +498,21 @@ void PrepareUserDirectory() {
               metalLayer:(CAMetalLayer*)layer
                pixelSize:(CGSize)pixelSize
                    error:(NSString**)error {
+    return [self startWithBootPath:url.path metalLayer:layer pixelSize:pixelSize error:error];
+}
+
+- (BOOL)startWithBootPath:(NSString*)bootPath
+               metalLayer:(CAMetalLayer*)layer
+                pixelSize:(CGSize)pixelSize
+                    error:(NSString**)error {
     if (self.running) [self stop];
     (void)g_moltenvk_anchor;
     RegisterFactoriesOnce();
     PrepareUserDirectory();
     TuneMoltenVK();
     ApplyMaxPerformanceSettings();
+    static std::once_flag networkOnce;
+    std::call_once(networkOnce, [] { Network::Init(); });
 
     auto& system = Core::System::GetInstance();
     Frontend::RegisterDefaultApplets(system);
@@ -515,9 +536,9 @@ void PrepareUserDirectory() {
     _paused = false;
     _loaded = false;
     self.running = YES;
-    self.titleID = [MKCoreSession titleIDForGameURL:url];
+    self.titleID = [MKCoreSession titleIDForGameURL:[NSURL fileURLWithPath:bootPath]];
 
-    std::string path = url.path.UTF8String;
+    std::string path = bootPath.UTF8String;
     __weak MKCoreSession* weakSelf = self;
     _emuThread = std::thread([weakSelf, path] {
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
@@ -958,6 +979,146 @@ static NSURL* AutoStateURL(uint64_t titleID) {
                                           encoding:NSUTF16LittleEndianStringEncoding];
     }
     return nil;
+}
+
+
+// --- Local-wireless multiplayer (Azahar Room) + online system files ---
+
++ (NSString*)roomUsername {
+    NSString* name = [NSUserDefaults.standardUserDefaults stringForKey:@"MKRoomUsername"];
+    return name.length ? name : @"Mikan3D";
+}
+
++ (void)setRoomUsername:(NSString*)name {
+    [NSUserDefaults.standardUserDefaults setObject:name ?: @"" forKey:@"MKRoomUsername"];
+}
+
++ (NSString*)localIPAddress {
+    struct ifaddrs* interfaces = nullptr;
+    if (getifaddrs(&interfaces) != 0) return nil;
+    NSString* result = nil;
+    for (struct ifaddrs* ifa = interfaces; ifa; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+        if (!(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
+        char buffer[INET_ADDRSTRLEN];
+        auto* addr = reinterpret_cast<struct sockaddr_in*>(ifa->ifa_addr);
+        if (inet_ntop(AF_INET, &addr->sin_addr, buffer, sizeof(buffer))) {
+            result = [NSString stringWithUTF8String:buffer];
+            if (strncmp(ifa->ifa_name, "en", 2) == 0) break; // prefer Wi-Fi
+        }
+    }
+    freeifaddrs(interfaces);
+    return result;
+}
+
+static void EnsureNetworkInit() {
+    static std::once_flag once;
+    std::call_once(once, [] { Network::Init(); });
+}
+
+- (MKRoomState)roomState {
+    auto room = Network::GetRoom().lock();
+    if (room && room->GetState() == Network::Room::State::Open)
+        return MKRoomStateHosting;
+    auto member = Network::GetRoomMember().lock();
+    if (!member) return MKRoomStateIdle;
+    switch (member->GetState()) {
+    case Network::RoomMember::State::Joining: return MKRoomStateJoining;
+    case Network::RoomMember::State::Joined:
+    case Network::RoomMember::State::Moderator: return MKRoomStateJoined;
+    default: return MKRoomStateIdle;
+    }
+}
+
+- (NSInteger)roomMemberCount {
+    auto member = Network::GetRoomMember().lock();
+    return member ? (NSInteger)member->GetMemberInformation().size() : 0;
+}
+
+- (BOOL)hostRoomWithName:(NSString*)name
+                    port:(uint16_t)port
+              maxPlayers:(NSInteger)maxPlayers
+                   error:(NSString**)error {
+    PrepareUserDirectory();
+    EnsureNetworkInit();
+    auto room = Network::GetRoom().lock();
+    auto member = Network::GetRoomMember().lock();
+    if (!room || !member) {
+        if (error) *error = NSLocalizedString(@"room.error.unavailable", nil);
+        return NO;
+    }
+    [self leaveRoom];
+    std::string username = [MKCoreSession roomUsername].UTF8String;
+    bool created = false;
+    try {
+        created = room->Create(name.length ? name.UTF8String : "Mikan3D", "", "",
+                               port ? port : Network::DefaultRoomPort, "",
+                               maxPlayers > 0 ? (u32)maxPlayers : 16, username);
+    } catch (const std::exception& e) {
+        if (error) *error = [NSString stringWithUTF8String:e.what()];
+        return NO;
+    }
+    if (!created) {
+        if (error) *error = NSLocalizedString(@"room.error.hostFailed", nil);
+        return NO;
+    }
+    auto& system = Core::System::GetInstance();
+    member->Join(username, Service::CFG::GetConsoleIdHash(system), "127.0.0.1",
+                 port ? port : Network::DefaultRoomPort, 0,
+                 Service::CFG::GetConsoleMacAddress(system));
+    return YES;
+}
+
+- (BOOL)joinRoomAtAddress:(NSString*)address
+                     port:(uint16_t)port
+                    error:(NSString**)error {
+    if (!address.length) {
+        if (error) *error = NSLocalizedString(@"room.error.noAddress", nil);
+        return NO;
+    }
+    PrepareUserDirectory();
+    EnsureNetworkInit();
+    auto member = Network::GetRoomMember().lock();
+    if (!member) {
+        if (error) *error = NSLocalizedString(@"room.error.unavailable", nil);
+        return NO;
+    }
+    [self leaveRoom];
+    auto& system = Core::System::GetInstance();
+    try {
+        member->Join([MKCoreSession roomUsername].UTF8String,
+                     Service::CFG::GetConsoleIdHash(system), address.UTF8String,
+                     port ? port : Network::DefaultRoomPort, 0,
+                     Service::CFG::GetConsoleMacAddress(system));
+    } catch (const std::exception& e) {
+        if (error) *error = [NSString stringWithUTF8String:e.what()];
+        return NO;
+    }
+    return YES;
+}
+
+- (void)leaveRoom {
+    if (auto member = Network::GetRoomMember().lock()) member->Leave();
+    if (auto room = Network::GetRoom().lock()) room->Destroy();
+}
+
++ (NSString*)homeMenuPathForRegion:(NSInteger)region {
+    PrepareUserDirectory();
+    if (region < 0 || region >= (NSInteger)Core::NUM_SYSTEM_TITLE_REGIONS) return nil;
+    std::string path = Core::GetHomeMenuNcchPath((u32)region);
+    if (path.empty() || !FileUtil::Exists(path)) return nil;
+    return [NSString stringWithUTF8String:path.c_str()];
+}
+
++ (NSString*)articSetupPathForAddress:(NSString*)address new3DS:(BOOL)new3DS {
+    return [(new3DS ? @"articinin://" : @"articinio://")
+        stringByAppendingString:address ?: @""];
+}
+
++ (NSArray<NSNumber*>*)systemTitlesInstalled {
+    PrepareUserDirectory();
+    auto state = Core::AreSystemTitlesInstalled();
+    return @[@(state.first), @(state.second)];
 }
 
 @end

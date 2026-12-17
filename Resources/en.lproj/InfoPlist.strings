@@ -1,2 +1,3 @@
 "NSCameraUsageDescription" = "Used for in-game camera features such as AR and QR code scanning.";
 "NSMicrophoneUsageDescription" = "Used for in-game microphone features such as blowing into the mic.";
+"NSLocalNetworkUsageDescription" = "Used to connect with other players over local multiplayer.";

@@ -1,2 +1,3 @@
 "NSCameraUsageDescription" = "用於遊戲內相機功能，如 AR 與 QR 碼掃描。";
 "NSMicrophoneUsageDescription" = "用於遊戲內麥克風功能，如對著麥克風吹氣。";
+"NSLocalNetworkUsageDescription" = "用於本地連線連接其他玩家。";
