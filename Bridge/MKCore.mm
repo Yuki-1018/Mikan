@@ -124,7 +124,9 @@ public:
 };
 
 // ---------------------------------------------------------------- camera
-@class MKCameraDelegate;
+@interface MKCameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+@property (nonatomic, assign) void* camera; // MikanCamera*
+@end
 // Real AVFoundation camera feeding the 3DS CAM service. Frames are
 // converted to the requested size/format (YUV422 or RGB565) on demand.
 class MikanCamera final : public Camera::CameraInterface {
@@ -256,9 +258,6 @@ private:
 
 } // namespace
 
-@interface MKCameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
-@property (nonatomic, assign) void* camera; // MikanCamera*
-@end
 @implementation MKCameraDelegate
 - (void)captureOutput:(AVCaptureOutput*)output
     didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
