@@ -29,3 +29,4 @@ cmake --build build --config Release
 GitHub Actions（macos-26）でも同じ手順で未署名IPAを生成する。
 デプロイメントターゲットはiOS 15.0、最新SDKでビルドしてLiquid Glassに対応。
 
+
