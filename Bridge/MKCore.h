@@ -17,6 +17,13 @@ typedef NS_ENUM(NSInteger, MKRoomState) {
     MKRoomStateIdle = 0, MKRoomStateHosting, MKRoomStateJoining, MKRoomStateJoined,
 };
 
+/// Save-state slot contents, validated from the .cst header before any
+/// load is attempted (loading an empty/invalid slot must never reach
+/// the core).
+typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
+    MKStateSlotEmpty = 0, MKStateSlotReady, MKStateSlotInvalid,
+};
+
 /// Owns the Azahar core session: emulation thread, presentation thread,
 /// input state, camera/mic/keyboard applets. No JIT anywhere: CPU is
 /// FastInterp, shaders are SPIR-V compiled by MoltenVK/Metal.
@@ -28,6 +35,9 @@ typedef NS_ENUM(NSInteger, MKRoomState) {
 @property (nonatomic, readonly) uint64_t titleID;
 /// Called on the main queue when the core stops with an error.
 @property (nonatomic, copy, nullable) void (^onError)(NSString *message);
+/// Non-fatal save-state failure (core ErrorSavestate): emulation keeps
+/// running. Called on the main queue.
+@property (nonatomic, copy, nullable) void (^onStateError)(NSString *message);
 /// Software keyboard: present UI with the hint, call submit with the text
 /// (nil = cancelled). Called on the main queue.
 @property (nonatomic, copy, nullable) void (^onKeyboard)(NSString *hint,
@@ -88,14 +98,23 @@ typedef NS_ENUM(NSInteger, MKRoomState) {
 /// Bottom-screen rect in framebuffer pixels (for touch hit-testing).
 @property (nonatomic, readonly) CGRect bottomScreenRect;
 
-- (void)saveStateSlot:(NSInteger)slot;
-/// Auto state save lives in its own slot (10), separate from manual 1-5.
-@property (nonatomic, readonly) BOOL hasAutoState;
-@property (nonatomic, readonly, nullable) NSDate *autoStateDate;
-- (void)loadAutoState;
+/// Manual slots are 1-5. Auto save rotates through slots 6-10 (oldest
+/// overwritten first), so it never touches a manual slot. Saving also
+/// stores a screenshot thumbnail next to the state file once the core
+/// confirms the write. Returns NO with a localized error when the
+/// request is rejected up front (not running, another state operation
+/// in flight, empty/invalid slot on load).
+- (BOOL)saveStateSlot:(NSInteger)slot
+                error:(NSString *_Nullable *_Nullable)error;
+- (BOOL)loadStateSlot:(NSInteger)slot
+                error:(NSString *_Nullable *_Nullable)error;
++ (NSArray<NSNumber *> *)manualStateSlotNumbers;
++ (NSArray<NSNumber *> *)autoStateSlotNumbers;
+- (MKStateSlotStatus)stateSlotStatus:(NSInteger)slot;
+- (nullable NSDate *)stateDateForSlot:(NSInteger)slot;
+- (nullable UIImage *)stateThumbnailForSlot:(NSInteger)slot;
 /// 1 = normal speed; frame limit scales, audio stretching keeps pitch sane.
 - (void)setSpeedMultiplier:(double)multiplier;
-- (void)loadStateSlot:(NSInteger)slot;
 /// Each: @{name, enabled}. Empty until the game has booted.
 - (NSArray<NSDictionary<NSString *, id> *> *)cheats;
 - (void)setCheatEnabled:(BOOL)enabled atIndex:(NSInteger)index;

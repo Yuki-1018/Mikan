@@ -525,6 +525,7 @@ void PrepareUserDirectory() {
 @interface MKCoreSession ()
 @property (nonatomic, assign) BOOL running;
 @property (nonatomic, assign) uint64_t titleID;
+- (void)saveNextAutoState;
 @end
 
 @implementation MKCoreSession {
@@ -534,6 +535,11 @@ void PrepareUserDirectory() {
     std::atomic<bool> _stop;
     std::atomic<bool> _paused;
     std::atomic<bool> _loaded;
+    std::atomic<bool> _stateOpPending;
+    std::atomic<bool> _screenshotPending;
+    // Serializes present-thread TryPresent against core Shutdown on the
+    // emu thread; presenting into a destroyed renderer is a null deref.
+    std::mutex _coreAccessMutex;
     CGSize _pixelSize;
     BOOL _portrait;
 }
@@ -543,6 +549,8 @@ void PrepareUserDirectory() {
         _stop = false;
         _paused = false;
         _loaded = false;
+        _stateOpPending = false;
+        _screenshotPending = false;
     }
     return self;
 }
@@ -594,6 +602,8 @@ void PrepareUserDirectory() {
     _stop = false;
     _paused = false;
     _loaded = false;
+    _stateOpPending = false;
+    _screenshotPending = false;
     self.running = YES;
     self.titleID = [MKCoreSession titleIDForGameURL:[NSURL fileURLWithPath:bootPath]];
 
@@ -624,7 +634,11 @@ void PrepareUserDirectory() {
                                   : [NSString stringWithUTF8String:details.c_str()]);
                 }
             });
-            try { system.Shutdown(); } catch (...) {}
+            self_->_loaded = false;
+            {
+                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+                try { system.Shutdown(); } catch (...) {}
+            }
             return;
         }
         self_->_loaded = true;
@@ -664,21 +678,29 @@ void PrepareUserDirectory() {
             // the visible slowdown. Cap phones at 2x, iPads keep more.
             if (shortEdge <= 900 && initial > 2) initial = 2;
             int goodTicks = 0;
+            int autoSaveTicks = 0;
             while (!self_->_stop.load()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 if (!self_->_loaded.load() || self_->_paused.load()) continue;
-                // Auto state save every ~60s into its own slot (10), so a
-                // crash loses at most a minute. Default on; Settings toggle.
-                static int autoSaveTicks = 0;
+                // Auto state save every ~60s, rotating through the auto
+                // slots (6-10, oldest overwritten) so a crash loses at
+                // most a minute and older points stay loadable. Manual
+                // slots 1-5 are never touched. Default on; Settings
+                // toggle. Goes through saveStateSlot: so the thumbnail
+                // is captured and a manual operation is never collided
+                // with (the core rejects overlapping save/load).
                 if (++autoSaveTicks >= 120) {
                     autoSaveTicks = 0;
                     NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
                     BOOL enabled = [defaults objectForKey:@"MKAutoStateSave"]
                                        ? [defaults boolForKey:@"MKAutoStateSave"]
                                        : YES;
-                    if (enabled && !self_->_stop.load()) {
-                        Core::System::GetInstance().SendSignal(
-                            Core::System::Signal::Save, 10);
+                    if (enabled && !self_->_stop.load() &&
+                        !self_->_stateOpPending.load()) {
+                        MKCoreSession* session = self_;
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            [session saveNextAutoState];
+                        });
                     }
                 }
                 auto stats = Core::System::GetInstance().GetAndResetPerfStats();
@@ -701,7 +723,8 @@ void PrepareUserDirectory() {
                 } else {
                     goodTicks = 0;
                 }
-                if (next != factor) {
+                if (next != factor && self_->_loaded.load() &&
+                    !self_->_stop.load()) {
                     factor = next;
                     Settings::values.resolution_factor.SetValue(factor);
                     Core::System::GetInstance().ApplySettings();
@@ -715,6 +738,22 @@ void PrepareUserDirectory() {
             }
             result = system.RunLoop();
             if (result == Core::System::ResultStatus::ShutdownRequested) break;
+            if (result == Core::System::ResultStatus::ErrorSavestate ||
+                result == Core::System::ResultStatus::ErrorSavestateBuildMismatch) {
+                // Official frontends treat this as a warning and keep
+                // playing; breaking here shut the game down (and raced
+                // the present thread into the destroyed renderer).
+                std::string details = system.GetStatusDetails();
+                self_->_stateOpPending = false;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    MKCoreSession* s = weakSelf;
+                    if (s && s.onStateError)
+                        s.onStateError(details.empty()
+                            ? NSLocalizedString(@"state.error.failed", nil)
+                            : [NSString stringWithUTF8String:details.c_str()]);
+                });
+                continue;
+            }
             if (result != Core::System::ResultStatus::Success) {
                 std::string details = system.GetStatusDetails();
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -725,10 +764,18 @@ void PrepareUserDirectory() {
                 break;
             }
         }
-        system.Shutdown();
+        self_->_loaded = false;
+        {
+            std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+            system.Shutdown();
+        }
         } catch (const std::exception& e) {
             // Never let a core exception abort the app: surface it.
-            try { Core::System::GetInstance().Shutdown(); } catch (...) {}
+            self_->_loaded = false;
+            {
+                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+                try { Core::System::GetInstance().Shutdown(); } catch (...) {}
+            }
             std::string message = e.what();
             dispatch_async(dispatch_get_main_queue(), ^{
                 MKCoreSession* s = weakSelf;
@@ -736,7 +783,11 @@ void PrepareUserDirectory() {
                     s.onError([NSString stringWithUTF8String:message.c_str()]);
             });
         } catch (...) {
-            try { Core::System::GetInstance().Shutdown(); } catch (...) {}
+            self_->_loaded = false;
+            {
+                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+                try { Core::System::GetInstance().Shutdown(); } catch (...) {}
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 MKCoreSession* s = weakSelf;
                 if (s && s.onError) s.onError(NSLocalizedString(@"error.loadFailed", nil));
@@ -751,7 +802,9 @@ void PrepareUserDirectory() {
         MKCoreSession* self_ = weakSelf;
         while (!self_->_stop.load()) {
             if (self_->_loaded.load()) {
-                Core::System::GetInstance().GPU().Renderer().TryPresent(100, false);
+                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
+                if (self_->_loaded.load() && !self_->_stop.load())
+                    Core::System::GetInstance().GPU().Renderer().TryPresent(100, false);
             } else {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
@@ -766,7 +819,9 @@ void PrepareUserDirectory() {
         return;
     }
     _stop = true;
+    _loaded = false;
     _paused = false;
+    _stateOpPending = false;
     Core::System::GetInstance().RequestShutdown();
     if (_emuThread.joinable()) _emuThread.join();
     if (_presentThread.joinable()) _presentThread.join();
@@ -819,30 +874,204 @@ void PrepareUserDirectory() {
     return CGRectMake(rect.left, rect.top, rect.GetWidth(), rect.GetHeight());
 }
 
-- (void)saveStateSlot:(NSInteger)slot {
-    Core::System::GetInstance().SendSignal(Core::System::Signal::Save, (u32)slot);
+// ---------------------------------------------------------------- states
+// Core state files: states/<titleID %016X>.<slot %02d>.cst (256-byte
+// CST header + zstd payload). Thumbnails live next to them as .png.
+// Manual slots 1-5, auto-save rotation slots 6-10; slot 0 unused.
+static NSURL* StateFileURL(uint64_t titleID, NSInteger slot, NSString* ext) {
+    if (!titleID || slot < 0 || slot > 10) return nil;
+    NSString* name = [NSString stringWithFormat:@"%016llX.%02ld.%@",
+                      (unsigned long long)titleID, (long)slot, ext];
+    return [MKLibrary.sharedLibrary.statesDirectory
+        URLByAppendingPathComponent:name];
 }
 
-static NSURL* AutoStateURL(uint64_t titleID) {
-    if (!titleID) return nil;
-    NSString* name = [NSString stringWithFormat:@"%016llX.10.cst",
-                      (unsigned long long)titleID];
-    return [MKLibrary.sharedLibrary.statesDirectory URLByAppendingPathComponent:name];
+// Validate the CST header the same way the core does (magic + program
+// id), so an empty/corrupt/foreign slot is rejected in the frontend
+// instead of reaching LoadState.
+static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
+                                         NSDate** dateOut) {
+    NSURL* url = StateFileURL(titleID, slot, @"cst");
+    if (!url) return MKStateSlotEmpty;
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSDictionary* attrs = [fm attributesOfItemAtPath:url.path error:nil];
+    if (!attrs) return MKStateSlotEmpty;
+    if (dateOut) *dateOut = attrs[NSFileModificationDate];
+    if ([attrs[NSFileSize] unsignedLongLongValue] <= 256)
+        return MKStateSlotInvalid;
+    NSFileHandle* handle = [NSFileHandle fileHandleForReadingAtPath:url.path];
+    NSData* header = [handle readDataOfLength:256];
+    [handle closeFile];
+    if (header.length < 256) return MKStateSlotInvalid;
+    const uint8_t* bytes = (const uint8_t*)header.bytes;
+    if (bytes[0] != 'C' || bytes[1] != 'S' || bytes[2] != 'T' ||
+        bytes[3] != 0x1B)
+        return MKStateSlotInvalid;
+    uint64_t programID = 0;
+    std::memcpy(&programID, bytes + 4, sizeof(programID));
+    if (programID != titleID) return MKStateSlotInvalid;
+    // Header creation time (u64 LE seconds at offset 32) beats mtime:
+    // it survives file copies.
+    uint64_t created = 0;
+    std::memcpy(&created, bytes + 32, sizeof(created));
+    if (dateOut && created > 0 && created < 4102444800ULL)
+        *dateOut = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)created];
+    return MKStateSlotReady;
 }
 
-- (BOOL)hasAutoState {
-    NSURL* url = AutoStateURL(self.titleID);
-    return url && [NSFileManager.defaultManager fileExistsAtPath:url.path];
++ (NSArray<NSNumber*>*)manualStateSlotNumbers {
+    return @[@1, @2, @3, @4, @5];
 }
-
-- (NSDate*)autoStateDate {
-    NSURL* url = AutoStateURL(self.titleID);
++ (NSArray<NSNumber*>*)autoStateSlotNumbers {
+    return @[@6, @7, @8, @9, @10];
+}
+- (MKStateSlotStatus)stateSlotStatus:(NSInteger)slot {
+    return StateSlotStatus(self.titleID, slot, nullptr);
+}
+- (NSDate*)stateDateForSlot:(NSInteger)slot {
+    NSDate* date = nil;
+    return StateSlotStatus(self.titleID, slot, &date) == MKStateSlotEmpty
+               ? nil
+               : date;
+}
+- (UIImage*)stateThumbnailForSlot:(NSInteger)slot {
+    NSURL* url = StateFileURL(self.titleID, slot, @"png");
     if (!url) return nil;
-    return [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil]
-        [NSFileModificationDate];
+    return [UIImage imageWithContentsOfFile:url.path];
 }
 
-- (void)loadAutoState { [self loadStateSlot:10]; }
+// Rotation target: first empty auto slot, otherwise the oldest.
+- (void)saveNextAutoState {
+    if (!_loaded.load() || _stop.load() || _paused.load()) return;
+    NSInteger target = 10;
+    NSDate* oldest = nil;
+    for (NSNumber* number in MKCoreSession.autoStateSlotNumbers) {
+        NSDate* date = nil;
+        MKStateSlotStatus status =
+            StateSlotStatus(self.titleID, number.integerValue, &date);
+        if (status == MKStateSlotEmpty) { target = number.integerValue; oldest = nil; break; }
+        if (!oldest || (date && [date compare:oldest] == NSOrderedAscending)) {
+            oldest = date;
+            target = number.integerValue;
+        }
+    }
+    [self saveStateSlot:target error:nil];
+}
+
+- (BOOL)saveStateSlot:(NSInteger)slot error:(NSString**)error {
+    auto fail = [&](NSString* key) {
+        if (error) *error = NSLocalizedString(key, nil);
+        return NO;
+    };
+    if (slot < 1 || slot > 10 || !_loaded.load() || !self.titleID)
+        return fail(@"state.error.notReady");
+    bool expected = false;
+    if (!_stateOpPending.compare_exchange_strong(expected, true))
+        return fail(@"state.error.busy");
+    NSURL* stateURL = StateFileURL(self.titleID, slot, @"cst");
+    NSDate* before = [NSFileManager.defaultManager
+        attributesOfItemAtPath:stateURL.path error:nil][NSFileModificationDate];
+    uint64_t titleID = self.titleID;
+    __weak MKCoreSession* weakSelf = self;
+    // Capture first (needs a rendered frame, so the game must be
+    // running, not paused in the menu), then ask the core to save.
+    // The thumbnail is only written once the state file actually
+    // changes, so a failed save never leaves a mismatched image.
+    [self captureScreenshotWithCompletion:^(UIImage* image) {
+        MKCoreSession* session = weakSelf;
+        if (!session || !session->_loaded.load() || session->_stop.load()) {
+            if (session) session->_stateOpPending = false;
+            return;
+        }
+        if (!Core::System::GetInstance().SendSignal(
+                Core::System::Signal::Save, (u32)slot)) {
+            session->_stateOpPending = false;
+            if (session.onStateError)
+                session.onStateError(NSLocalizedString(@"state.error.busy", nil));
+            return;
+        }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            NSURL* url = StateFileURL(titleID, slot, @"cst");
+            NSURL* thumbURL = StateFileURL(titleID, slot, @"png");
+            for (int i = 0; i < 100; ++i) {
+                [NSThread sleepForTimeInterval:0.1];
+                MKCoreSession* s = weakSelf;
+                if (!s || s->_stop.load()) break;
+                NSDate* after = [NSFileManager.defaultManager
+                    attributesOfItemAtPath:url.path
+                                     error:nil][NSFileModificationDate];
+                BOOL changed = after && (!before ||
+                    [after compare:before] == NSOrderedDescending);
+                if (changed &&
+                    StateSlotStatus(titleID, slot, nullptr) ==
+                        MKStateSlotReady) {
+                    if (image) {
+                        // Downscale: full-frame PNGs are megabytes.
+                        CGFloat scale = MIN(1.0, 360.0 / MAX(image.size.width,
+                                                             image.size.height));
+                        CGSize size = CGSizeMake(image.size.width * scale,
+                                                 image.size.height * scale);
+                        UIGraphicsImageRenderer* renderer =
+                            [[UIGraphicsImageRenderer alloc] initWithSize:size];
+                        UIImage* thumb = [renderer
+                            imageWithActions:^(UIGraphicsImageRendererContext* ctx) {
+                                [image drawInRect:CGRectMake(0, 0, size.width,
+                                                             size.height)];
+                            }];
+                        [UIImagePNGRepresentation(thumb) writeToURL:thumbURL
+                                                         atomically:YES];
+                    } else {
+                        // No fresh image: drop the stale one rather
+                        // than show a screenshot of another moment.
+                        [NSFileManager.defaultManager removeItemAtURL:thumbURL
+                                                                error:nil];
+                    }
+                    break;
+                }
+            }
+            MKCoreSession* s = weakSelf;
+            if (s) s->_stateOpPending = false;
+        });
+    }];
+    return YES;
+}
+
+- (BOOL)loadStateSlot:(NSInteger)slot error:(NSString**)error {
+    auto fail = [&](NSString* key) {
+        if (error) *error = NSLocalizedString(key, nil);
+        return NO;
+    };
+    if (slot < 1 || slot > 10 || !_loaded.load() || !self.titleID)
+        return fail(@"state.error.notReady");
+    MKStateSlotStatus status = [self stateSlotStatus:slot];
+    if (status == MKStateSlotEmpty) return fail(@"state.error.empty");
+    if (status == MKStateSlotInvalid) return fail(@"state.error.invalid");
+    bool expected = false;
+    if (!_stateOpPending.compare_exchange_strong(expected, true))
+        return fail(@"state.error.busy");
+    if (!Core::System::GetInstance().SendSignal(Core::System::Signal::Load,
+                                                (u32)slot)) {
+        _stateOpPending = false;
+        return fail(@"state.error.busy");
+    }
+    // LoadState runs synchronously inside RunLoop once async ops drain;
+    // clear the guard when the core reports no pending operation (the
+    // emu loop also clears it on ErrorSavestate).
+    __weak MKCoreSession* weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        for (int i = 0; i < 100; ++i) {
+            [NSThread sleepForTimeInterval:0.1];
+            MKCoreSession* s = weakSelf;
+            if (!s || s->_stop.load()) break;
+            if (i >= 9 && Core::System::GetInstance().GetSaveStateStatus() ==
+                              Core::System::SaveStateStatus::NONE)
+                break;
+        }
+        MKCoreSession* s = weakSelf;
+        if (s) s->_stateOpPending = false;
+    });
+    return YES;
+}
 
 - (void)setSpeedMultiplier:(double)multiplier {
     if (multiplier < 0.25) multiplier = 0.25;
@@ -850,10 +1079,6 @@ static NSURL* AutoStateURL(uint64_t titleID) {
     Settings::values.frame_limit.SetValue(100.0 * multiplier);
     Core::System::GetInstance().ApplySettings();
 }
-- (void)loadStateSlot:(NSInteger)slot {
-    Core::System::GetInstance().SendSignal(Core::System::Signal::Load, (u32)slot);
-}
-
 - (NSArray<NSDictionary<NSString*, id>*>*)cheats {
     NSMutableArray* result = [NSMutableArray array];
     if (!_loaded.load()) return result;
@@ -911,30 +1136,82 @@ static NSURL* AutoStateURL(uint64_t titleID) {
 }
 
 - (void)captureScreenshotWithCompletion:(void (^)(UIImage*))completion {
-    if (!_loaded.load() || !_window) { completion(nil); return; }
+    bool expected = false;
+    if (!_loaded.load() || !_window ||
+        !_screenshotPending.compare_exchange_strong(expected, true)) {
+        completion(nil);
+        return;
+    }
     auto layout = _window->GetFramebufferLayout();
     const std::size_t w = layout.width, h = layout.height;
-    if (!w || !h) { completion(nil); return; }
-    auto* pixels = new uint8_t[w * h * 4];
-    auto* renderer = &Core::System::GetInstance().GPU().Renderer();
-    if (!renderer) { delete[] pixels; completion(nil); return; }
-    renderer->RequestScreenshot(pixels, [completion, pixels, w, h](bool ok) {
-        UIImage* image = nil;
-        if (ok) {
+    if (!w || !h) {
+        _screenshotPending = false;
+        completion(nil);
+        return;
+    }
+    // The core writes into this buffer from the renderer when the next
+    // frame is presented, then calls back with invert_y (NOT success:
+    // Vulkan passes false, OpenGL true). If no frame comes (paused),
+    // abandon after a timeout but keep the buffer alive until the core
+    // eventually calls back, so it never writes into freed memory.
+    struct Capture {
+        std::atomic<bool> finished{false};
+        uint8_t* pixels = nullptr;
+    };
+    auto capture = std::make_shared<Capture>();
+    capture->pixels = new uint8_t[w * h * 4]();
+    __weak MKCoreSession* weakSelf = self;
+    // Timeout delivers nil but does not clear _screenshotPending: the
+    // core still holds the request, and a second RequestScreenshot
+    // would be silently ignored (callback never called). Only the
+    // core callback clears the guard.
+    auto finish = [completion, capture, weakSelf](UIImage* image, bool fromCore) {
+        if (fromCore) {
+            MKCoreSession* session = weakSelf;
+            if (session) session->_screenshotPending = false;
+        }
+        bool expected = false;
+        if (!capture->finished.compare_exchange_strong(expected, true))
+            return;
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(image); });
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{ finish(nil, false); });
+    Core::System::GetInstance().GPU().Renderer().RequestScreenshot(
+        capture->pixels,
+        [capture, finish, w, h](bool invertY) {
+            UIImage* image = nil;
+            // Core delivers BGRA bytes (QImage::Format_RGB32 layout).
             CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
             CGContextRef ctx = CGBitmapContextCreate(
-                pixels, w, h, 8, w * 4, space,
-                kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+                capture->pixels, w, h, 8, w * 4, space,
+                kCGImageAlphaPremultipliedFirst |
+                    kCGBitmapByteOrder32Little);
             if (ctx) {
                 CGImageRef cg = CGBitmapContextCreateImage(ctx);
-                if (cg) { image = [UIImage imageWithCGImage:cg]; CGImageRelease(cg); }
+                if (cg) {
+                    image = [UIImage imageWithCGImage:cg];
+                    CGImageRelease(cg);
+                }
                 CGContextRelease(ctx);
             }
             CGColorSpaceRelease(space);
-        }
-        delete[] pixels;
-        dispatch_async(dispatch_get_main_queue(), ^{ completion(image); });
-    }, layout);
+            if (image && invertY) {
+                UIGraphicsImageRenderer* renderer =
+                    [[UIGraphicsImageRenderer alloc] initWithSize:image.size];
+                image = [renderer
+                    imageWithActions:^(UIGraphicsImageRendererContext* c) {
+                        CGContextTranslateCTM(c.CGContext, 0, image.size.height);
+                        CGContextScaleCTM(c.CGContext, 1, -1);
+                        [image drawInRect:CGRectMake(0, 0, image.size.width,
+                                                     image.size.height)];
+                    }];
+            }
+            delete[] capture->pixels;
+            capture->pixels = nullptr;
+            finish(image, true);
+        },
+        layout);
 }
 
 - (void)setSingleScreen:(BOOL)single {

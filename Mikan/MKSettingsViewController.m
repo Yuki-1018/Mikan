@@ -7,6 +7,11 @@
 @interface MKSettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSTimer *roomStatusTimer;
 @property (nonatomic, strong) id roomErrorObserver;
+@property (nonatomic, strong) NSString *lastRoomStatusText;
+@property (nonatomic, assign) MKRoomState lastRoomState;
+- (NSString *)roomStatusText;
+- (void)refreshRoomSection;
+- (void)refreshRoomSectionIfChanged;
 @end
 
 @implementation MKSettingsViewController
@@ -32,16 +37,23 @@
                     object:nil
                      queue:NSOperationQueue.mainQueue
                 usingBlock:^(NSNotification *note) {
-                    [weakSelf.tableView reloadData];
+                    [weakSelf refreshRoomSection];
                     if (weakSelf.view.window)
                         [weakSelf showAlertWithTitle:NSLocalizedString(@"settings.room", nil)
                                              message:note.userInfo[@"message"]];
                 }];
+    self.lastRoomStatusText = [self roomStatusText];
+    self.lastRoomState = MKCoreSession.sharedSession.roomState;
+    // Refresh only the room section, and only when something actually
+    // changed. Reloading the whole table every 2s recreated every
+    // cell; combined with reused cells keeping a disabled (dark)
+    // textLabel from the room rows, unrelated labels flickered
+    // white/dark.
     self.roomStatusTimer =
         [NSTimer scheduledTimerWithTimeInterval:2.0
                                         repeats:YES
                                           block:^(__unused NSTimer *timer) {
-                                              [weakSelf.tableView reloadData];
+                                              [weakSelf refreshRoomSectionIfChanged];
                                           }];
 }
 
@@ -94,6 +106,11 @@
     cell.accessoryType = UITableViewCellAccessoryNone;
     cell.accessoryView = nil;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    // Reused cells may carry a disabled (dark) label from the room
+    // rows; always reset so unrelated rows never inherit it.
+    cell.textLabel.enabled = YES;
+    cell.detailTextLabel.enabled = YES;
+    cell.imageView.image = nil;
     if (indexPath.section == 0 && indexPath.row == 0) {
         cell.textLabel.text = @"aes_keys.txt";
         cell.detailTextLabel.text = MKLibrary.sharedLibrary.hasAESKeys ? NSLocalizedString(@"settings.keys.imported", nil) : NSLocalizedString(@"settings.keys.notImported", nil);
@@ -213,6 +230,31 @@
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+- (void)refreshRoomSection {
+    self.lastRoomStatusText = [self roomStatusText];
+    self.lastRoomState = MKCoreSession.sharedSession.roomState;
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:2]
+                  withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)refreshRoomSectionIfChanged {
+    if (MKCoreSession.sharedSession.roomState != self.lastRoomState) {
+        [self refreshRoomSection];
+        return;
+    }
+    NSString *status = [self roomStatusText];
+    if ([status isEqualToString:self.lastRoomStatusText]) return;
+    self.lastRoomStatusText = status;
+    // Only the status detail changed: update that cell in place.
+    UITableViewCell *cell = [self.tableView
+        cellForRowAtIndexPath:[NSIndexPath indexPathForRow:4 inSection:2]];
+    if (cell) {
+        cell.detailTextLabel.text = status;
+    } else {
+        [self refreshRoomSection];
+    }
+}
+
 - (NSString *)roomStatusText {
     switch (MKCoreSession.sharedSession.roomState) {
     case MKRoomStateHosting:
@@ -236,9 +278,11 @@
     cell.textLabel.text = NSLocalizedString(titles[(NSUInteger)row], nil);
     cell.detailTextLabel.text = nil;
     if (row == 0) {
+        cell.textLabel.enabled = YES;
         cell.detailTextLabel.text = MKCoreSession.roomUsername;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (row == 4) {
+        cell.textLabel.enabled = YES;
         cell.detailTextLabel.text = [self roomStatusText];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     } else {
@@ -265,7 +309,7 @@
                           initial:MKCoreSession.roomUsername
                           handler:^(NSString *text) {
                               [MKCoreSession setRoomUsername:text];
-                              [weakSelf.tableView reloadData];
+                              [weakSelf refreshRoomSection];
                           }];
     } else if (row == 1) {
         NSString *error = nil;
@@ -279,7 +323,7 @@
             [self showAlertWithTitle:NSLocalizedString(@"room.host", nil)
                              message:error];
         }
-        [self.tableView reloadData];
+        [self refreshRoomSection];
     } else if (row == 2) {
         [self promptTextWithTitle:NSLocalizedString(@"room.join", nil)
                           message:NSLocalizedString(@"room.join.message", nil)
@@ -297,11 +341,11 @@
                                                 NSLocalizedString(@"room.join", nil)
                                                        message:error];
                               }
-                              [weakSelf.tableView reloadData];
+                              [weakSelf refreshRoomSection];
                           }];
     } else if (row == 3) {
         [MKCoreSession.sharedSession leaveRoom];
-        [self.tableView reloadData];
+        [self refreshRoomSection];
     }
 }
 
@@ -480,7 +524,10 @@
     if (!url) return;
     NSError *error = nil;
     if ([MKLibrary.sharedLibrary importAESKeysAtURL:url error:&error]) {
-        [self.tableView reloadData];
+        [self.tableView
+            reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0
+                                                        inSection:0]]
+                  withRowAnimation:UITableViewRowAnimationNone];
     } else {
         UIAlertController *alert =
             [UIAlertController alertControllerWithTitle:NSLocalizedString(@"import.failed", nil)

@@ -115,6 +115,159 @@
 }
 @end
 
+// MARK: - Save-state slot picker
+// Manual slots 1-5 (save + load) and, when loading, the auto-save
+// rotation slots 6-10 newest first. Every row shows its screenshot
+// thumbnail and date, or Empty / Incompatible; empty and invalid
+// slots cannot be loaded.
+@interface MKStateSlotsViewController : UITableViewController
+@property (nonatomic, assign) BOOL saving;
+@property (nonatomic, copy) void (^onSelect)(NSInteger slot);
+@property (nonatomic, copy) void (^onCancel)(void);
+@property (nonatomic, strong) NSArray<NSNumber *> *autoSlots;
+- (instancetype)initWithSaving:(BOOL)saving;
+@end
+
+@implementation MKStateSlotsViewController
+
+- (instancetype)initWithSaving:(BOOL)saving {
+    if (self = [super initWithStyle:UITableViewStyleInsetGrouped]) {
+        _saving = saving;
+        self.title = NSLocalizedString(saving ? @"play.saveState"
+                                              : @"play.loadState", nil);
+        // Auto slots newest first; empty ones last.
+        _autoSlots = [MKCoreSession.autoStateSlotNumbers
+            sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a,
+                                                           NSNumber *b) {
+                NSDate *da = [MKCoreSession.sharedSession
+                    stateDateForSlot:a.integerValue];
+                NSDate *db = [MKCoreSession.sharedSession
+                    stateDateForSlot:b.integerValue];
+                if (!da && !db) return NSOrderedSame;
+                if (!da) return NSOrderedDescending;
+                if (!db) return NSOrderedAscending;
+                return [db compare:da];
+            }];
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+            initWithBarButtonSystemItem:UIBarButtonSystemItemCancel
+                                 target:self
+                                 action:@selector(cancelTapped)];
+    }
+    return self;
+}
+
+- (void)cancelTapped {
+    void (^onCancel)(void) = self.onCancel;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (onCancel) onCancel();
+    }];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return self.saving ? 1 : 2;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView
+    numberOfRowsInSection:(NSInteger)section {
+    return section == 0 ? (NSInteger)MKCoreSession.manualStateSlotNumbers.count
+                        : (NSInteger)self.autoSlots.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView
+    titleForHeaderInSection:(NSInteger)section {
+    return section == 1 ? NSLocalizedString(@"play.autoSave", nil) : nil;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView
+    heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return 64;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView
+         cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell =
+        [tableView dequeueReusableCellWithIdentifier:@"slot"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc]
+            initWithStyle:UITableViewCellStyleSubtitle
+          reuseIdentifier:@"slot"];
+    }
+    NSInteger slot = indexPath.section == 0
+        ? MKCoreSession.manualStateSlotNumbers[(NSUInteger)indexPath.row]
+              .integerValue
+        : self.autoSlots[(NSUInteger)indexPath.row].integerValue;
+    MKCoreSession *session = MKCoreSession.sharedSession;
+    MKStateSlotStatus status = [session stateSlotStatus:slot];
+    cell.textLabel.text = indexPath.section == 0
+        ? [NSString stringWithFormat:NSLocalizedString(@"play.slot", nil),
+                                     (long)slot]
+        : NSLocalizedString(@"play.autoSave", nil);
+    if (status == MKStateSlotEmpty) {
+        cell.detailTextLabel.text = NSLocalizedString(@"play.slot.empty", nil);
+    } else if (status == MKStateSlotInvalid) {
+        cell.detailTextLabel.text =
+            NSLocalizedString(@"play.slot.invalid", nil);
+    } else {
+        NSDateFormatter *formatter = [NSDateFormatter new];
+        formatter.dateStyle = NSDateFormatterMediumStyle;
+        formatter.timeStyle = NSDateFormatterShortStyle;
+        cell.detailTextLabel.text =
+            [formatter stringFromDate:[session stateDateForSlot:slot]];
+    }
+    UIImage *thumb = status == MKStateSlotReady
+        ? [session stateThumbnailForSlot:slot]
+        : nil;
+    if (thumb) {
+        // Fixed-size canvas so rows align whether or not a thumbnail
+        // exists (older states have none).
+        CGSize size = CGSizeMake(72, 48);
+        UIGraphicsImageRenderer *renderer =
+            [[UIGraphicsImageRenderer alloc] initWithSize:size];
+        cell.imageView.image = [renderer
+            imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+                CGFloat scale = MAX(size.width / thumb.size.width,
+                                    size.height / thumb.size.height);
+                CGSize draw = CGSizeMake(thumb.size.width * scale,
+                                         thumb.size.height * scale);
+                [thumb drawInRect:CGRectMake((size.width - draw.width) / 2,
+                                             (size.height - draw.height) / 2,
+                                             draw.width, draw.height)];
+            }];
+    } else {
+        cell.imageView.image = [UIImage systemImageNamed:@"photo"];
+        cell.imageView.tintColor = UIColor.tertiaryLabelColor;
+    }
+    cell.imageView.contentMode = UIViewContentModeScaleAspectFill;
+    cell.imageView.clipsToBounds = YES;
+    cell.imageView.layer.cornerRadius = 6;
+    BOOL loadable = self.saving || status == MKStateSlotReady;
+    cell.textLabel.enabled = loadable;
+    cell.detailTextLabel.enabled = loadable;
+    cell.selectionStyle = loadable ? UITableViewCellSelectionStyleDefault
+                                   : UITableViewCellSelectionStyleNone;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView
+    didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSInteger slot = indexPath.section == 0
+        ? MKCoreSession.manualStateSlotNumbers[(NSUInteger)indexPath.row]
+              .integerValue
+        : self.autoSlots[(NSUInteger)indexPath.row].integerValue;
+    if (!self.saving &&
+        [MKCoreSession.sharedSession stateSlotStatus:slot] !=
+            MKStateSlotReady)
+        return;
+    void (^onSelect)(NSInteger) = self.onSelect;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (onSelect) onSelect(slot);
+    }];
+}
+
+@end
+
 // MARK: - Play view controller
 
 @interface MKPlayViewController ()
@@ -195,6 +348,22 @@
                                                 }]];
         [self_ presentViewController:alert animated:YES completion:nil];
     };
+    // Save-state failures are non-fatal: warn and keep playing.
+    MKCoreSession.sharedSession.onStateError = ^(NSString *message) {
+        MKPlayViewController *self_ = weakSelf;
+        if (!self_ || self_.presentedViewController) return;
+        [MKCoreSession.sharedSession setPaused:YES];
+        UIAlertController *alert =
+            [UIAlertController alertControllerWithTitle:NSLocalizedString(@"state.error.title", nil)
+                                                message:message
+                                         preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.close", nil)
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    [MKCoreSession.sharedSession setPaused:NO];
+                                                }]];
+        [self_ presentViewController:alert animated:YES completion:nil];
+    };
     MKCoreSession.sharedSession.onKeyboard = ^(NSString *hint,
                                                void (^submit)(NSString *_Nullable)) {
         MKPlayViewController *self_ = weakSelf;
@@ -272,33 +441,8 @@
                                         pixelSize:layer.drawableSize
                                             error:&error];
     }
-    // Offer to resume from the auto state save (separate from manual slots).
-    __weak MKPlayViewController *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
-                   dispatch_get_main_queue(), ^{
-        MKPlayViewController *self_ = weakSelf;
-        if (!self_ || !MKCoreSession.sharedSession.hasAutoState) return;
-        NSDateFormatter *formatter = [NSDateFormatter new];
-        formatter.dateStyle = NSDateFormatterShortStyle;
-        formatter.timeStyle = NSDateFormatterShortStyle;
-        NSString *when = [formatter stringFromDate:MKCoreSession.sharedSession.autoStateDate];
-        UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:NSLocalizedString(@"play.autoSave.title", nil)
-                             message:[NSString stringWithFormat:
-                                          NSLocalizedString(@"play.autoSave.message", nil), when]
-                      preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction
-                             actionWithTitle:NSLocalizedString(@"play.autoSave.resume", nil)
-                                       style:UIAlertActionStyleDefault
-                                     handler:^(UIAlertAction *a) {
-                                         [MKCoreSession.sharedSession loadAutoState];
-                                     }]];
-        [alert addAction:[UIAlertAction
-                             actionWithTitle:NSLocalizedString(@"play.autoSave.fresh", nil)
-                                       style:UIAlertActionStyleCancel
-                                     handler:nil]];
-        [self_ presentViewController:alert animated:YES completion:nil];
-    });
+    // No resume prompt: auto saves rotate silently through their own
+    // slots and are loaded from the menu's Load State list.
 }
 
 - (void)appWillResignActive {
@@ -320,6 +464,7 @@
     [self.motionManager stopDeviceMotionUpdates];
     [MKCoreSession.sharedSession stop];
     MKCoreSession.sharedSession.onError = nil;
+    MKCoreSession.sharedSession.onStateError = nil;
     MKCoreSession.sharedSession.onKeyboard = nil;
     [self dismissViewControllerAnimated:YES completion:nil];
 }
@@ -615,30 +760,42 @@
 }
 
 - (void)stateMenuSaving:(BOOL)saving {
-    UIAlertController *menu =
-        [UIAlertController alertControllerWithTitle:saving ? NSLocalizedString(@"play.saveState", nil) : NSLocalizedString(@"play.loadState", nil)
-                                            message:nil
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSInteger slot = 1; slot <= 5; ++slot) {
-        [menu addAction:[UIAlertAction
-                             actionWithTitle:[NSString stringWithFormat:NSLocalizedString(@"play.slot", nil), (long)slot]
-                                       style:UIAlertActionStyleDefault
-                                     handler:^(UIAlertAction *a) {
-                                         if (saving)
-                                             [MKCoreSession.sharedSession saveStateSlot:slot];
-                                         else
-                                             [MKCoreSession.sharedSession loadStateSlot:slot];
-                                         [MKCoreSession.sharedSession setPaused:NO];
-                                     }]];
-    }
-    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(UIAlertAction *a) {
-                                                [MKCoreSession.sharedSession setPaused:NO];
-                                            }]];
-    menu.popoverPresentationController.sourceView = self.view;
-    menu.popoverPresentationController.sourceRect = CGRectMake(12, 12, 40, 40);
-    [self presentViewController:menu animated:YES completion:nil];
+    // Emulation stays paused while picking; unpause before save/load
+    // so the thumbnail screenshot gets a rendered frame and the core
+    // can process the signal in RunLoop.
+    MKStateSlotsViewController *slots =
+        [[MKStateSlotsViewController alloc] initWithSaving:saving];
+    __weak MKPlayViewController *weakSelf = self;
+    slots.onCancel = ^{
+        [MKCoreSession.sharedSession setPaused:NO];
+    };
+    slots.onSelect = ^(NSInteger slot) {
+        [MKCoreSession.sharedSession setPaused:NO];
+        NSString *error = nil;
+        BOOL ok = saving
+            ? [MKCoreSession.sharedSession saveStateSlot:slot error:&error]
+            : [MKCoreSession.sharedSession loadStateSlot:slot error:&error];
+        if (!ok && error) {
+            MKPlayViewController *self_ = weakSelf;
+            if (!self_) return;
+            [MKCoreSession.sharedSession setPaused:YES];
+            UIAlertController *alert = [UIAlertController
+                alertControllerWithTitle:NSLocalizedString(@"state.error.title", nil)
+                                 message:error
+                          preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction
+                actionWithTitle:NSLocalizedString(@"common.close", nil)
+                          style:UIAlertActionStyleDefault
+                        handler:^(UIAlertAction *a) {
+                            [MKCoreSession.sharedSession setPaused:NO];
+                        }]];
+            [self_ presentViewController:alert animated:YES completion:nil];
+        }
+    };
+    UINavigationController *nav =
+        [[UINavigationController alloc] initWithRootViewController:slots];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)cheatMenu {
