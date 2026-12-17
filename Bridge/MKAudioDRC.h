@@ -89,6 +89,50 @@ public:
         }
     }
 
+    // Planar variant: writes L/R directly, no temp buffer or deinterleave
+    // pass on the render thread.
+    void PullPlanar(float* left, float* right, std::size_t frames) {
+        const double occupancy = OccupancyRatio();
+        const double error = occupancy - 0.5;
+        double deviation = error * 0.01;
+        if (deviation > kMaxRatioDeviation) deviation = kMaxRatioDeviation;
+        if (deviation < -kMaxRatioDeviation) deviation = -kMaxRatioDeviation;
+        const double step = (inputRate_ / outputRate_) * (1.0 + deviation);
+        const std::size_t write = writePos_.load(std::memory_order_acquire);
+        std::size_t read = readPos_.load(std::memory_order_relaxed);
+        bool underrun = false;
+        float lastL = 0.0f, lastR = 0.0f;
+        for (std::size_t i = 0; i < frames; ++i) {
+            const double pos = static_cast<double>(read) + phase_;
+            const std::size_t base = static_cast<std::size_t>(pos);
+            if (base + 1 >= write) {
+                underrun = true;
+                const float fade = 1.0f - static_cast<float>(i) / static_cast<float>(frames);
+                left[i] = lastL * fade;
+                right[i] = lastR * fade;
+                continue;
+            }
+            const float frac = static_cast<float>(pos - static_cast<double>(base));
+            const std::size_t a = (base % capacity_) * 2;
+            const std::size_t b = ((base + 1) % capacity_) * 2;
+            lastL = ring_[a] + (ring_[b] - ring_[a]) * frac;
+            lastR = ring_[a + 1] + (ring_[b + 1] - ring_[a + 1]) * frac;
+            left[i] = lastL;
+            right[i] = lastR;
+            phase_ += step;
+            const std::size_t advance = static_cast<std::size_t>(phase_);
+            phase_ -= static_cast<double>(advance);
+            read += advance;
+        }
+        readPos_.store(read, std::memory_order_release);
+        if (underrun) {
+            underruns_.fetch_add(1, std::memory_order_relaxed);
+            GrowTarget();
+        } else {
+            RelaxTarget();
+        }
+    }
+
     double OccupancyRatio() const {
         const std::size_t used =
             writePos_.load(std::memory_order_acquire) -

@@ -73,13 +73,7 @@ public:
                            *isSilence = YES;
                            return noErr;
                        }
-                       thread_local std::vector<float> interleaved;
-                       interleaved.resize(static_cast<std::size_t>(frameCount) * 2);
-                       drcPtr->Pull(interleaved.data(), frameCount);
-                       for (AVAudioFrameCount i = 0; i < frameCount; ++i) {
-                           left[i] = interleaved[i * 2];
-                           right[i] = interleaved[i * 2 + 1];
-                       }
+                       drcPtr->PullPlanar(left, right, frameCount);
                        return noErr;
                    }];
             [engine attachNode:sourceNode];
