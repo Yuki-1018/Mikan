@@ -392,9 +392,18 @@ void PrepareUserDirectory() {
         NSURL* dest = [core URLByAppendingPathComponent:name];
         BOOL isDir = NO;
         if ([fm fileExistsAtPath:dest.path isDirectory:&isDir]) {
-            if ([[fm destinationOfSymbolicLinkAtPath:dest.path error:nil]
-                    isEqualToString:target.path])
-                return;
+            NSString* linkTarget = [fm destinationOfSymbolicLinkAtPath:dest.path error:nil];
+            if ([linkTarget isEqualToString:target.path]) return;
+            if (!linkTarget && isDir) {
+                // A real directory (e.g. from an older build): move its
+                // contents into the target instead of deleting user data.
+                for (NSString* item in [fm contentsOfDirectoryAtPath:dest.path error:nil]) {
+                    NSURL* from = [dest URLByAppendingPathComponent:item];
+                    NSURL* to = [target URLByAppendingPathComponent:item];
+                    if (![fm fileExistsAtPath:to.path])
+                        [fm moveItemAtURL:from toURL:to error:nil];
+                }
+            }
             [fm removeItemAtURL:dest error:nil];
         }
         [fm createSymbolicLinkAtURL:dest withDestinationURL:target error:nil];
@@ -414,8 +423,12 @@ void PrepareUserDirectory() {
                      FileUtil::UserPath::DumpDir, FileUtil::UserPath::LogDir}) {
         FileUtil::CreateFullPath(FileUtil::GetUserPath(dir));
     }
-    // The SD card can grow to gigabytes; keep it out of iCloud backup.
-    [core setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    // Keep regenerable cache out of iCloud backup, but leave the SD card
+    // (game saves) backed up so data survives a device loss.
+    NSURL* cacheDir = [NSURL fileURLWithPath:[NSString stringWithUTF8String:
+        FileUtil::GetUserPath(FileUtil::UserPath::CacheDir).c_str()]];
+    [cacheDir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    [core setResourceValue:@NO forKey:NSURLIsExcludedFromBackupKey error:nil];
 
     if (library.hasAESKeys) {
         NSURL* dest = [NSURL fileURLWithPath:
