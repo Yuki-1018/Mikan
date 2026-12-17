@@ -295,15 +295,16 @@ public:
     void ShowError(const std::string&) override {}
 };
 
-// MoltenVK tuning: fast math, async queue submits, parallel shader
-// compilation. Must be set before the Vulkan instance is created.
+// MoltenVK tuning, per MoltenVK docs: no command-buffer prefill is the
+// fastest mode; synchronous queue submits are faster on iOS 12+ (async
+// adds GCD latency); log level 0 removes per-frame log cost. Must be set
+// before the Vulkan instance is created.
 void TuneMoltenVK() {
     setenv("MVK_CONFIG_FAST_MATH_ENABLED", "1", 1);
-    setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", 1);
-    setenv("MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION", "1", 1);
+    setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "1", 1);
     setenv("MVK_CONFIG_RESUME_LOST_DEVICE", "1", 1);
-    setenv("MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS", "1", 1);
-    setenv("MVK_CONFIG_MAX_ACTIVE_METAL_COMMAND_BUFFERS_PER_QUEUE", "64", 1);
+    setenv("MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS", "0", 1);
+    setenv("MVK_CONFIG_LOG_LEVEL", "0", 1);
 }
 
 // ---------------------------------------------------------------- settings
@@ -346,6 +347,9 @@ void ApplyMaxPerformanceSettings() {
     v.enable_dsp_lle_jit.SetValue(false);
     v.simulate_3ds_gpu_timings.SetValue(false);
     v.delay_game_render_thread_us.SetValue(0);
+    v.log_filter.SetValue("*:Critical"); // core logging costs frame time
+    v.plugin_loader_enabled.SetValue(false);
+    v.allow_plugin_loader.SetValue(false);
     v.custom_textures.SetValue(false);
     v.dump_textures.SetValue(false);
     v.layout_option.SetValue(Settings::LayoutOption::Default);
