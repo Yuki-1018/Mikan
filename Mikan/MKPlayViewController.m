@@ -689,7 +689,9 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     [self.view addSubview:_restoreControlsButton];
 
     _perfLabel = [UILabel new];
-    _perfLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightMedium];
+    _perfLabel.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightMedium];
+    _perfLabel.numberOfLines = 0;
+    _perfLabel.lineBreakMode = NSLineBreakByCharWrapping;
     _perfLabel.textColor = UIColor.whiteColor;
     _perfLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
     _perfLabel.hidden = YES;
@@ -1283,18 +1285,22 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 - (void)updatePerfLabel {
     NSDictionary<NSString *, NSNumber *> *st = MKCoreSession.sharedSession.perfStats;
-    self.perfLabel.numberOfLines = 2;
-    self.perfLabel.text = [NSString stringWithFormat:@" %.0f%%  %.0ffps  %.1fms  gpu %.1f  swap %.1f  %dx \n cpu %.1f  svc %.1f  ipc %.1f ",
+    self.perfLabel.text = [NSString stringWithFormat:@" %.0f%% %.0ffps %.1fms gpu %.1f swap %.1f %dx \n cpu %.1f svc %.1f ipc %.1f ",
         st[@"speed"].doubleValue * 100, st[@"gameFps"].doubleValue,
         st[@"frametimeMs"].doubleValue, st[@"gpuMs"].doubleValue,
         st[@"swapMs"].doubleValue, st[@"factor"].intValue,
         st[@"cpuMs"].doubleValue, st[@"svcMs"].doubleValue,
         st[@"ipcMs"].doubleValue];
-    [self.perfLabel sizeToFit];
+    // sizeToFit on a multiline label constrains to its current (initially
+    // tiny) frame width and truncates with "..."; size explicitly against
+    // the safe-area width instead. SE portrait: 375-12=363pt max, the
+    // longest line (~34 chars at 10pt mono digits, ~6pt/char) is ~210pt.
     CGRect safe = self.view.safeAreaLayoutGuide.layoutFrame;
+    CGFloat maxWidth = MAX(0, safe.size.width - 12);
+    CGSize fit = [self.perfLabel sizeThatFits:CGSizeMake(maxWidth, CGFLOAT_MAX)];
     self.perfLabel.frame = CGRectMake(safe.origin.x + 6, safe.origin.y + 4,
-                                      self.perfLabel.frame.size.width,
-                                      self.perfLabel.frame.size.height);
+                                      MIN(ceil(fit.width), maxWidth),
+                                      ceil(fit.height));
     [self.view bringSubviewToFront:self.perfLabel];
 }
 
