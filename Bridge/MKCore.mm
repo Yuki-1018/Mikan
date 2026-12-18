@@ -663,8 +663,15 @@ void PrepareUserDirectory() {
     // limiter sleep, and reacquires it immediately, so a try-locking
     // governor thread (lower QoS) starves and stats stayed zero.
     std::mutex _perfStatsMutex;
-    Core::PerfStats::Results _latestStats;
-    u64 _statsSequence;
+    // Plain doubles, not Core::PerfStats::Results: the ObjC++ ivar
+    // block rejects that declaration (CI #89: expected ';' at end of
+    // declaration list, MKCore.mm:666-667). These are the only fields
+    // the governor reads; the overlay uses the atomics above.
+    double _latestEmulationSpeed;
+    double _latestVblankInterval;
+    double _latestGpuTime;
+    double _latestSwapTime;
+    uint64_t _statsSequence;
     std::atomic<int> _currentFactor;
     std::atomic<int> _pendingFactor; // governor -> emu thread, 0 = none
     CGSize _pixelSize;
@@ -678,9 +685,10 @@ void PrepareUserDirectory() {
         _loaded = false;
         _stateOpPending = false;
         _screenshotPending = false;
-        // ObjC ivar blocks reject brace/default initializers; Results
-        // members have no defaults, so value-initialize explicitly.
-        _latestStats = {};
+        _latestEmulationSpeed = 0;
+        _latestVblankInterval = 0;
+        _latestGpuTime = 0;
+        _latestSwapTime = 0;
         _statsSequence = 0;
         _perfSpeed = 0;
         _perfGameFps = 0;
@@ -845,10 +853,13 @@ void PrepareUserDirectory() {
                 // toggle. Goes through saveStateSlot: so the thumbnail
                 // is captured and a manual operation is never collided
                 // with (the core rejects overlapping save/load).
-                Core::PerfStats::Results stats;
+                Core::PerfStats::Results stats{};
                 {
                     std::lock_guard<std::mutex> lock(self_->_perfStatsMutex);
-                    stats = self_->_latestStats;
+                    stats.emulation_speed = self_->_latestEmulationSpeed;
+                    stats.time_vblank_interval = self_->_latestVblankInterval;
+                    stats.time_gpu = self_->_latestGpuTime;
+                    stats.time_swap = self_->_latestSwapTime;
                 }
                 if (++autoSaveTicks >= 120) {
                     // Saving serializes on the emu thread and hitches;
@@ -992,7 +1003,10 @@ void PrepareUserDirectory() {
                         if (self_->_perfFactor.load() == 0)
                             self_->_perfFactor = self_->_currentFactor.load();
                         std::lock_guard<std::mutex> statsLock(self_->_perfStatsMutex);
-                        self_->_latestStats = stats;
+                        self_->_latestEmulationSpeed = stats.emulation_speed;
+                        self_->_latestVblankInterval = stats.time_vblank_interval;
+                        self_->_latestGpuTime = stats.time_gpu;
+                        self_->_latestSwapTime = stats.time_swap;
                         ++self_->_statsSequence;
                     }
                 }
