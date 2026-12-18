@@ -106,6 +106,14 @@ appear at all. Now:
 - Honest speed: expect roughly half speed in demanding titles on
   current phones (DolphiniOS/iCube measurements), lighter GC titles
   playable. Not full speed, and not claimed as such.
+- Verified: CI #141 (4bdea71, 2026-12-18) built all cores including
+  `dolphin.framework`, passed the GC/Wii framework check and the JIT
+  symbol audit, and produced the unsigned IPA. Device boot, speed,
+  memory-card and multi-disc behavior are still unverified.
+- Controller layout: every system (3DS, all libretro systems incl.
+  GC/Wii, Wii U GamePad; PS2 via the libretro path once bundled)
+  supports drag-to-position with per-system, per-orientation saved
+  offsets and reset-to-default (play menu + Settings reset-all).
 
 ## PS2 in Mikan (this change)
 
