@@ -273,6 +273,10 @@ if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/me
     # fall through to cmake --build and bury the real error.
     melocafe_failed=0
     (
+        # CMAKE_MACOSX_BUNDLE=OFF: iOS executables default to MACOSX_BUNDLE;
+        # dependency tools (ZArchive zarchiveTool) install(TARGETS) without
+        # BUNDLE DESTINATION is a configure error (#153). Cemu is an
+        # explicit FRAMEWORK target, unaffected.
         # Xcode generator (upstream's iOS path). CODE_SIGNING_ALLOWED=NO
         # is required: a CMake-generated framework target otherwise
         # fails in CI with "Signing for 'Cemu' requires a development
@@ -288,6 +292,7 @@ if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/me
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="" \
+            -DCMAKE_MACOSX_BUNDLE=OFF \
             -DVCPKG_INSTALL_OPTIONS="--x-buildtrees-root=$ROOT/build-cores/melocafe-vcpkg/buildtrees;--x-packages-root=$ROOT/build-cores/melocafe-vcpkg/packages" \
             -DENABLE_APPSTORE=ON -DENABLE_SDL=ON \
             -DENABLE_DISCORD_RPC=OFF -DENABLE_HIDAPI=OFF -DENABLE_LIBUSB=OFF \
