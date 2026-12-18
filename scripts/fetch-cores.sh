@@ -36,9 +36,8 @@ fetch mupen64 https://github.com/libretro/mupen64plus-libretro-nx 8623e490a8773f
 # PS1: SwanStation (GPLv3), interpreter execution mode.
 fetch swanstation https://github.com/libretro/swanstation c79458aa0b1ec2b19705e4d1f2a9971db9b2590e
 # PSP: PPSSPP (GPL-2.0-or-later), IR interpreter (no JIT).
-fetch ppsspp https://github.com/libretro/ppsspp 7b4ddb426bbe9e287bb7f19b0cfaebb4ea0d41d8
-git -C ThirdParty/Cores/ppsspp submodule update --init --depth 1 \
-    ext/glslang ext/SPIRV-Cross ext/rapidjson assets/lang ffmpeg || true
+fetch ppsspp https://github.com/hrydgard/ppsspp cff8ff8fc30f6402ce731dc8cd92848865925974
+git -C ThirdParty/Cores/ppsspp submodule update --init --depth 1 --recursive
 # GC/Wii experimental: Dolphin libretro (GPLv2), Cached Interpreter.
 # Optional: no iOS build is published upstream; if the build fails the
 # app ships without GC/Wii rather than with a fake core.

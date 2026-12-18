@@ -81,7 +81,7 @@ fi
 
 # --- Mupen64Plus-Next (N64), libretro Makefile ios-arm64 (no dynarec) ---
 if [ ! -f Frameworks/mupen64.framework/mupen64 ]; then
-    make -C ThirdParty/Cores/mupen64 platform=ios-arm64 -j"$JOBS"
+    make -C ThirdParty/Cores/mupen64 platform=ios-arm64 HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 -j"$JOBS"
     package mupen64 "$(find ThirdParty/Cores/mupen64 -maxdepth 1 -name '*_libretro_ios.dylib' | head -1)"
 fi
 
@@ -101,11 +101,8 @@ fi
 if [ ! -f Frameworks/ppsspp.framework/ppsspp ]; then
     cmake -S ThirdParty/Cores/ppsspp -B build-cores/ppsspp -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_SYSTEM_NAME=iOS -DIOS=ON \
-        -DCMAKE_OSX_ARCHITECTURES=arm64 \
-        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
-        -DCMAKE_OSX_SYSROOT="$SDK" \
-        -DLIBRETRO=ON -DUSE_DISCORD=OFF -DUNITTEST=OFF -DSIMULATOR=OFF
+        -DCMAKE_TOOLCHAIN_FILE=cmake/Toolchains/ios.cmake \
+        -DLIBRETRO=ON -DUSE_DISCORD=OFF -DUNITTEST=OFF
     cmake --build build-cores/ppsspp --parallel "$JOBS"
     package ppsspp "$(find build-cores/ppsspp -name '*_libretro*.dylib' | head -1)"
 fi
