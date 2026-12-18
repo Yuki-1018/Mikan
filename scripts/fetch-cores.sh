@@ -26,3 +26,6 @@ fetch mgba https://github.com/mgba-emu/mgba d1ffd5840ab672d51bdbb772d28f761222cf
 fetch mesen https://github.com/libretro/Mesen db07fcfce64cb09e95b4c61bff39d94c457eeddb
 # SNES: bsnes (GPLv3). Snes9x is non-commercial and must not be used.
 fetch bsnes https://github.com/libretro/bsnes-libretro f9344df74b3a6de49996cd4841038443ef595502
+
+# DS: melonDS DS (GPLv3), JIT disabled at compile time for iOS.
+fetch melonds https://github.com/JesseTG/melonds-ds f394adbacb5722ee97c1b37c8064da9a25818310

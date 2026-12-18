@@ -46,6 +46,8 @@
             [[MKSystem alloc] initWithIdentifier:@"nes" displayName:@"Nintendo Entertainment System"
                 extensions:@[@"nes", @"fds", @"unf", @"unif"]
                 coreFrameworkName:@"mesen" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"nds" displayName:@"Nintendo DS"
+                extensions:@[@"nds", @"dsi", @"ids"] coreFrameworkName:@"melonds" experimental:NO],
             [[MKSystem alloc] initWithIdentifier:@"snes" displayName:@"Super Nintendo"
                 extensions:@[@"sfc", @"smc", @"swc", @"fig", @"bs", @"st"]
                 coreFrameworkName:@"bsnes" experimental:NO],

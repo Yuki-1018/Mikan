@@ -44,6 +44,8 @@ typedef NS_ENUM(NSInteger, MKRetroButton) {
 
 - (void)setButton:(MKRetroButton)button pressed:(BOOL)pressed;
 - (void)setAnalogX:(float)x y:(float)y rightStick:(BOOL)right;
+/// Touchscreen pointer (DS): normalized -1..1 coordinates.
+- (void)setPointerX:(float)x y:(float)y pressed:(BOOL)pressed;
 
 - (BOOL)saveStateToSlot:(NSInteger)slot error:(NSError **)error;
 - (BOOL)loadStateFromSlot:(NSInteger)slot error:(NSError **)error;

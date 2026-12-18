@@ -66,4 +66,17 @@ if [ ! -f Frameworks/bsnes.framework/bsnes ]; then
     package bsnes "$(find ThirdParty/Cores/bsnes -name '*_libretro_ios.dylib' | head -1)"
 fi
 
+# --- melonDS DS (DS), CMake, JIT and OpenGL off (software renderer) ---
+if [ ! -f Frameworks/melonds.framework/melonds ]; then
+    cmake -S ThirdParty/Cores/melonds -B build-cores/melonds -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+        -DCMAKE_OSX_SYSROOT="$SDK" \
+        -DENABLE_JIT=OFF -DENABLE_OPENGL=OFF -DENABLE_COMPUTE_RENDERER=OFF \
+        -DBUILD_TESTING=OFF
+    cmake --build build-cores/melonds --parallel "$JOBS"
+    package melonds "$(find build-cores/melonds -name '*_libretro*.dylib' | head -1)"
+fi
+
 ls -lh Frameworks/*/ | head -40

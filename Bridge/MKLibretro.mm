@@ -110,7 +110,7 @@ enum {
 };
 enum { RETRO_PIXEL_FORMAT_0RGB1555 = 0, RETRO_PIXEL_FORMAT_XRGB8888 = 1,
        RETRO_PIXEL_FORMAT_RGB565 = 2 };
-enum { RETRO_DEVICE_JOYPAD = 1, RETRO_DEVICE_ANALOG = 5 };
+enum { RETRO_DEVICE_JOYPAD = 1, RETRO_DEVICE_ANALOG = 5, RETRO_DEVICE_POINTER = 6 };
 enum { RETRO_MEMORY_SAVE_RAM = 0, RETRO_MEMORY_RTC = 1 };
 
 namespace {
@@ -157,6 +157,8 @@ static MKLibretroSession *g_activeSession = nil;
     std::atomic<double> _speed;
     std::atomic<uint32_t> _buttons;
     std::atomic<int16_t> _analog[4];
+    std::atomic<int16_t> _pointer[2];
+    std::atomic<bool> _pointerPressed;
     int _pixelFormat;
     std::string _systemDir, _saveDir, _corePath;
     NSData *_gameData;
@@ -209,6 +211,7 @@ static void logTrampoline(int, const char *, ...) {}
         _stop = false; _paused = false; _speed = 1.0; _buttons = 0;
         _netSocket = -1; _remoteButtons = 0;
         for (int i = 0; i < 4; i++) _analog[i] = 0;
+        _pointer[0] = 0; _pointer[1] = 0; _pointerPressed = false;
         _framesPerSecond = 60.0;
         _sampleRate = 48000.0;
         _aspectRatio = 4.0 / 3.0;
@@ -397,6 +400,11 @@ static void logTrampoline(int, const char *, ...) {}
     _analog[base + 1] = (int16_t)(MAX(-1.0f, MIN(1.0f, y)) * 32767);
 }
 
+- (void)setPointerX:(float)x y:(float)y pressed:(BOOL)pressed {
+    _pointer[0] = (int16_t)(MAX(-1.0f, MIN(1.0f, x)) * 32767);
+    _pointer[1] = (int16_t)(MAX(-1.0f, MIN(1.0f, y)) * 32767);
+    _pointerPressed = pressed;
+}
 - (void)persistSaveRAM {
     if (!_api.get_memory_data) return;
     [_coreLock lock];
@@ -559,6 +567,11 @@ static void logTrampoline(int, const char *, ...) {}
     if (port != 0) return 0;
     if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2)
         return _analog[index * 2 + id].load();
+    if (device == RETRO_DEVICE_POINTER) {
+        if (id == 0) return _pointer[0].load();
+        if (id == 1) return _pointer[1].load();
+        if (id == 2) return _pointerPressed.load() ? 1 : 0;
+    }
     return 0;
 }
 

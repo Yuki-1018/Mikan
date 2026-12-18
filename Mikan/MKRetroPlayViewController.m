@@ -262,7 +262,7 @@
     CGFloat H = UIScreen.mainScreen.bounds.size.height;
     CGFloat base = H - 210;
     NSString *sys = self.system.identifier;
-    BOOL diamond = [sys isEqualToString:@"snes"];
+    BOOL diamond = [sys isEqualToString:@"snes"] || [sys isEqualToString:@"nds"];
     BOOL shoulders = diamond || [sys isEqualToString:@"gba"];
     // D-pad (all stage-1 systems)
     [self buttonWithTitle:@"▲" retroButton:MKRetroButtonUp frame:CGRectMake(70, base, 52, 52)];
@@ -296,6 +296,30 @@
     menu.tintColor = UIColor.whiteColor;
     [menu addTarget:self action:@selector(showMenu) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:menu];
+}
+
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self updatePointer:touches pressed:YES];
+}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self updatePointer:touches pressed:YES];
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self.session setPointerX:0 y:0 pressed:NO];
+}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self.session setPointerX:0 y:0 pressed:NO];
+}
+- (void)updatePointer:(NSSet<UITouch *> *)touches pressed:(BOOL)pressed {
+    if (![self.system.identifier isEqualToString:@"nds"]) return;
+    UITouch *touch = touches.anyObject;
+    CGPoint point = [touch locationInView:self.view];
+    CGRect frame = self.metalLayer.frame;
+    if (!CGRectContainsPoint(frame, point)) return;
+    float x = (float)((point.x - frame.origin.x) / frame.size.width) * 2 - 1;
+    float y = (float)((point.y - frame.origin.y) / frame.size.height) * 2 - 1;
+    [self.session setPointerX:x y:y pressed:pressed];
 }
 
 - (void)controllerConnected:(NSNotification *)note {

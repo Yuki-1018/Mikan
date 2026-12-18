@@ -80,3 +80,51 @@ Settings stay aggregated and simple as systems are added (user directive
 options only where hardware requires them and nested under that system.
 No per-system settings sprawl on the top level; defaults are
 max-performance with automatic adaptation, as on the 3DS side.
+
+## Paid features elsewhere -> free here
+
+Manic Premium walls (fast-forward cap, save-state slots, cheat slots,
+extra controller players), Delta/Manic cloud sync, RetroAchievements,
+controller skins/layout editing, AirPlay/external display, quick
+save/load + hold buttons, filters/shaders, landscape library: all free
+in Mikan, no slot/count limits. Cheat databases and skins are only
+bundled if their license is clear; user input + file import is the
+baseline. RetroAchievements Hardcore disables cheats/state-loading by
+specification.
+
+## Online: three separate systems (never conflated)
+
+A. Native online via custom servers, only where they really exist:
+3DS/Wii U Pretendo (unofficial-build caveat, per-game progress), DS/Wii
+WFC replacements (Wiimmfi/WiiLink/AltWFC, custom DNS), PSP adhoc +
+PRO adhoc/infrastructure servers (user-editable server list), PS2 DEV9
++ fan servers (DNS presets + custom), GC mostly via B. PS1/N64/SNES/
+NES/GB have no native online.
+B. Input-sync netplay (RetroArch-style): deterministic core + identical
+core/content, input delay/rollback. Implemented as Mikan-to-Mikan
+lockstep first (host/join, Player 2 online); compatibility with
+RetroArch or other emulators is NOT claimed until measured against
+their protocol. GC/Wii would use Dolphin-style lockstep; 3DS/Wii U/
+PS2/PSP/DS use A instead.
+C. Local multiplayer: multiple external controllers + touch assigned
+per player, per-hardware player counts (N64/GC/Wii 4P, multitaps),
+plus LAN variants of A/B.
+
+Custom servers are third-party operated; Mikan provides the connection
+means only, server addresses stay user-editable, and GC/Wii/PS2/Wii U
+online is experimental because JIT-less speed may cause kicks.
+
+## Cheats per system
+
+3DS uses Azahar CheatEngine. Libretro systems use retro_cheat_set with
+.cht import, per-game persistence and realtime toggling — but some
+cores stub it out (PSP uses native ini/CWCheat), so cheat support is
+verified per system before being claimed. Formats: Game Genie, Pro
+Action Replay, GameShark, Action Replay, CWCheat, Gecko/AR, pnach.
+
+## Controller layouts and JP/US variants
+
+Touch/external/keyboard mappings are stored per system and per device,
+including quick-save and other special actions. JP/US preset swaps
+confirm/cancel (circle/cross) and ABXY arrangement per system, with
+custom overrides; touch layout linkage is optional.
