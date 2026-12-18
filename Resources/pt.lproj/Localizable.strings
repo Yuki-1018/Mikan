@@ -205,3 +205,14 @@
 "play.rewind" = "Retroceder";
 "play.rewindWithSeconds" = "Retroceder (%ld s)";
 "play.rewindRemaining" = "Retroceder: restam %ld s";
+"play.editLayout" = "Editar layout do controle";
+"layout.hint" = "Arraste os controles para movê-los. Retrato e paisagem são salvos separadamente. Uma borda vermelha significa que o controle cobre uma tela do jogo.";
+"layout.reset" = "Redefinir";
+"layout.resetAll" = "Redefinir layout do controle";
+"layout.done" = "Concluído";
+"mapping.touch.title" = "Mapeamento de botões de toque";
+"mapping.touch.footer" = "Escolha qual botão do 3DS cada controle na tela envia. As setas são as direções do direcional.";
+"mapping.reset" = "Restaurar padrão";
+"mapping.none" = "Nenhum";
+"settings.controls" = "Controles";
+"settings.controls.footer" = "O layout e o mapeamento são aplicados imediatamente e salvos neste dispositivo.";

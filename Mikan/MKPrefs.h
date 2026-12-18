@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "MKCore.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -45,6 +46,35 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSDictionary<NSString *, NSNumber *> *)perGameSettingsForTitleID:(uint64_t)titleID;
 + (void)savePerGameSettings:(NSDictionary<NSString *, NSNumber *> *)settings
                  forTitleID:(uint64_t)titleID;
+
+/// Drag-to-position touch-controller layout. Offsets are stored per
+/// orientation (portrait and landscape separately) as normalized
+/// center offsets (dx / view width, dy / view height) keyed by
+/// control ID, so a layout survives rotation and window resizing.
+/// Control IDs: the button slot IDs below plus @"dpad",
+/// @"circlePad", @"cStick" and @"menu".
++ (CGPoint)controlLayoutOffsetForID:(NSString *)controlID portrait:(BOOL)portrait;
++ (void)setControlLayoutOffset:(CGPoint)offset
+                       forID:(NSString *)controlID
+                    portrait:(BOOL)portrait;
++ (void)resetControlLayoutPortrait:(BOOL)portrait;
++ (void)resetAllControlLayouts;
++ (BOOL)hasCustomControlLayout;
+
+/// Touch-button remapping. Slots are the physical on-screen
+/// controls (@"A" ... @"SELECT", @"UP"/@"DOWN"/@"LEFT"/@"RIGHT"
+/// for the d-pad directions); each slot sends one 3DS button, or
+/// -1 for "no button" (disabled). Defaults are the identity map.
++ (NSArray<NSString *> *)touchButtonSlots;
++ (NSInteger)touchButtonForSlot:(NSString *)slot;
++ (void)setTouchButton:(NSInteger)button forSlot:(NSString *)slot;
++ (void)resetTouchButtonMap;
++ (BOOL)hasCustomTouchButtonMap;
+/// Display name for a 3DS button value (MKButton or -1 = none).
++ (NSString *)nameForButton:(NSInteger)button;
+/// Assignable 3DS buttons, in display order (excludes debug/gpio/
+/// home/power, which have no on-screen or gamepad equivalent here).
++ (NSArray<NSNumber *> *)assignableButtons;
 
 @end
 

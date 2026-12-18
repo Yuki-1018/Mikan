@@ -4,6 +4,9 @@ static NSString *const MKAccentIndexKey = @"MKAccentIndex";
 static NSString *const MKControllerOpacityKey = @"MKControllerOpacity";
 static NSString *const MKControllerScaleKey = @"MKControllerScale";
 static NSString *const MKPerGameSettingsKey = @"MKPerGameSettings";
+static NSString *const MKLayoutPortraitKey = @"MKControlLayoutPortrait";
+static NSString *const MKLayoutLandscapeKey = @"MKControlLayoutLandscape";
+static NSString *const MKTouchButtonMapKey = @"MKTouchButtonMap";
 static NSString *const MKRewindEnabledKey = @"MKRewindEnabled";
 static NSString *const MKRewindIntervalKey = @"MKRewindIntervalSeconds";
 static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
@@ -129,6 +132,151 @@ static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
             ?: [NSMutableDictionary dictionary];
     all[[self perGameKeyForTitleID:titleID]] = settings;
     [defaults setObject:all forKey:MKPerGameSettingsKey];
+}
+
+
+// MARK: Drag-to-position controller layout
+
++ (NSString *)layoutKeyPortrait:(BOOL)portrait {
+    return portrait ? MKLayoutPortraitKey : MKLayoutLandscapeKey;
+}
+
++ (CGPoint)controlLayoutOffsetForID:(NSString *)controlID portrait:(BOOL)portrait {
+    NSDictionary *all = [NSUserDefaults.standardUserDefaults
+        dictionaryForKey:[self layoutKeyPortrait:portrait]];
+    NSArray *pair = all[controlID];
+    if (![pair isKindOfClass:NSArray.class] || pair.count != 2)
+        return CGPointZero;
+    double dx = [pair[0] doubleValue], dy = [pair[1] doubleValue];
+    if (!isfinite(dx) || !isfinite(dy)) return CGPointZero;
+    return CGPointMake(MIN(1.0, MAX(-1.0, dx)), MIN(1.0, MAX(-1.0, dy)));
+}
+
++ (void)setControlLayoutOffset:(CGPoint)offset
+                       forID:(NSString *)controlID
+                    portrait:(BOOL)portrait {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *key = [self layoutKeyPortrait:portrait];
+    NSMutableDictionary *all =
+        [[defaults dictionaryForKey:key] mutableCopy]
+            ?: [NSMutableDictionary dictionary];
+    if (fabs(offset.x) < 0.0005 && fabs(offset.y) < 0.0005) {
+        [all removeObjectForKey:controlID];
+    } else {
+        all[controlID] = @[@(MIN(1.0, MAX(-1.0, offset.x))),
+                           @(MIN(1.0, MAX(-1.0, offset.y)))];
+    }
+    if (all.count)
+        [defaults setObject:all forKey:key];
+    else
+        [defaults removeObjectForKey:key];
+}
+
++ (void)resetControlLayoutPortrait:(BOOL)portrait {
+    [NSUserDefaults.standardUserDefaults
+        removeObjectForKey:[self layoutKeyPortrait:portrait]];
+}
+
++ (void)resetAllControlLayouts {
+    [self resetControlLayoutPortrait:YES];
+    [self resetControlLayoutPortrait:NO];
+}
+
++ (BOOL)hasCustomControlLayout {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    return [defaults dictionaryForKey:MKLayoutPortraitKey].count > 0 ||
+           [defaults dictionaryForKey:MKLayoutLandscapeKey].count > 0;
+}
+
+// MARK: Touch-button remapping
+
++ (NSArray<NSString *> *)touchButtonSlots {
+    return @[@"A", @"B", @"X", @"Y", @"L", @"R", @"ZL", @"ZR",
+             @"START", @"SELECT", @"UP", @"DOWN", @"LEFT", @"RIGHT"];
+}
+
++ (NSInteger)defaultTouchButtonForSlot:(NSString *)slot {
+    static NSDictionary<NSString *, NSNumber *> *defaults;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        defaults = @{@"A": @(MKButtonA), @"B": @(MKButtonB),
+                     @"X": @(MKButtonX), @"Y": @(MKButtonY),
+                     @"L": @(MKButtonL), @"R": @(MKButtonR),
+                     @"ZL": @(MKButtonZL), @"ZR": @(MKButtonZR),
+                     @"START": @(MKButtonStart),
+                     @"SELECT": @(MKButtonSelect),
+                     @"UP": @(MKButtonUp), @"DOWN": @(MKButtonDown),
+                     @"LEFT": @(MKButtonLeft), @"RIGHT": @(MKButtonRight)};
+    });
+    NSNumber *value = defaults[slot];
+    return value ? value.integerValue : -1;
+}
+
++ (NSInteger)touchButtonForSlot:(NSString *)slot {
+    NSDictionary *map = [NSUserDefaults.standardUserDefaults
+        dictionaryForKey:MKTouchButtonMapKey];
+    NSNumber *value = map[slot];
+    if (![value isKindOfClass:NSNumber.class])
+        return [self defaultTouchButtonForSlot:slot];
+    NSInteger button = value.integerValue;
+    if (button < -1 || button >= MKButtonCount)
+        return [self defaultTouchButtonForSlot:slot];
+    return button;
+}
+
++ (void)setTouchButton:(NSInteger)button forSlot:(NSString *)slot {
+    if (![self.touchButtonSlots containsObject:slot]) return;
+    if (button < -1 || button >= MKButtonCount) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *map =
+        [[defaults dictionaryForKey:MKTouchButtonMapKey] mutableCopy]
+            ?: [NSMutableDictionary dictionary];
+    if (button == [self defaultTouchButtonForSlot:slot])
+        [map removeObjectForKey:slot];
+    else
+        map[slot] = @(button);
+    if (map.count)
+        [defaults setObject:map forKey:MKTouchButtonMapKey];
+    else
+        [defaults removeObjectForKey:MKTouchButtonMapKey];
+}
+
++ (void)resetTouchButtonMap {
+    [NSUserDefaults.standardUserDefaults
+        removeObjectForKey:MKTouchButtonMapKey];
+}
+
++ (BOOL)hasCustomTouchButtonMap {
+    return [NSUserDefaults.standardUserDefaults
+               dictionaryForKey:MKTouchButtonMapKey].count > 0;
+}
+
++ (NSArray<NSNumber *> *)assignableButtons {
+    return @[@(MKButtonA), @(MKButtonB), @(MKButtonX), @(MKButtonY),
+             @(MKButtonUp), @(MKButtonDown), @(MKButtonLeft),
+             @(MKButtonRight), @(MKButtonL), @(MKButtonR),
+             @(MKButtonZL), @(MKButtonZR), @(MKButtonStart),
+             @(MKButtonSelect)];
+}
+
++ (NSString *)nameForButton:(NSInteger)button {
+    switch (button) {
+    case MKButtonA: return @"A";
+    case MKButtonB: return @"B";
+    case MKButtonX: return @"X";
+    case MKButtonY: return @"Y";
+    case MKButtonUp: return @"↑";
+    case MKButtonDown: return @"↓";
+    case MKButtonLeft: return @"←";
+    case MKButtonRight: return @"→";
+    case MKButtonL: return @"L";
+    case MKButtonR: return @"R";
+    case MKButtonZL: return @"ZL";
+    case MKButtonZR: return @"ZR";
+    case MKButtonStart: return @"START";
+    case MKButtonSelect: return @"SELECT";
+    default: return NSLocalizedString(@"mapping.none", nil);
+    }
 }
 
 @end

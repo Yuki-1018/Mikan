@@ -205,3 +205,14 @@
 "play.rewind" = "倒帶";
 "play.rewindWithSeconds" = "倒帶（%ld 秒）";
 "play.rewindRemaining" = "倒帶：剩餘 %ld 秒";
+"play.editLayout" = "編輯控制器佈局";
+"layout.hint" = "拖曳控制項即可移動。直向和橫向分別儲存。紅色邊框表示控制項遮擋了遊戲畫面。";
+"layout.reset" = "重置";
+"layout.resetAll" = "重置控制器佈局";
+"layout.done" = "完成";
+"mapping.touch.title" = "觸控按鈕對應";
+"mapping.touch.footer" = "選擇每個畫面控制項送出的3DS按鈕。箭頭為十字鍵方向。";
+"mapping.reset" = "恢復預設";
+"mapping.none" = "無";
+"settings.controls" = "控制";
+"settings.controls.footer" = "佈局和按鈕對應立即生效，並儲存在此裝置上。";

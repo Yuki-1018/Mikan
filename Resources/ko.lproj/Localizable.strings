@@ -205,3 +205,14 @@
 "play.rewind" = "되감기";
 "play.rewindWithSeconds" = "되감기(%ld초)";
 "play.rewindRemaining" = "되감기: %ld초 남음";
+"play.editLayout" = "컨트롤러 배치 편집";
+"layout.hint" = "드래그하여 이동하세요. 세로와 가로는 따로 저장됩니다. 빨간 테두리는 게임 화면을 가리고 있음을 뜻합니다.";
+"layout.reset" = "초기화";
+"layout.resetAll" = "컨트롤러 배치 초기화";
+"layout.done" = "완료";
+"mapping.touch.title" = "터치 버튼 매핑";
+"mapping.touch.footer" = "화면의 각 컨트롤이 보낼 3DS 버튼을 선택하세요. 화살표는 십자 패드 방향입니다.";
+"mapping.reset" = "기본값으로 초기화";
+"mapping.none" = "없음";
+"settings.controls" = "컨트롤";
+"settings.controls.footer" = "배치와 버튼 매핑은 즉시 적용되며 이 기기에 저장됩니다.";

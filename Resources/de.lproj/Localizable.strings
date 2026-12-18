@@ -205,3 +205,14 @@
 "play.rewind" = "Zurückspulen";
 "play.rewindWithSeconds" = "Zurückspulen (%ld s)";
 "play.rewindRemaining" = "Zurückspulen: noch %ld s";
+"play.editLayout" = "Controller-Layout bearbeiten";
+"layout.hint" = "Ziehen, um Steuerelemente zu bewegen. Hoch- und Querformat werden getrennt gespeichert. Ein roter Rahmen bedeutet, dass das Element einen Spielbildschirm verdeckt.";
+"layout.reset" = "Zurücksetzen";
+"layout.resetAll" = "Controller-Layout zurücksetzen";
+"layout.done" = "Fertig";
+"mapping.touch.title" = "Touch-Tastenbelegung";
+"mapping.touch.footer" = "Wähle, welche 3DS-Taste jedes Element auf dem Bildschirm sendet. Pfeile sind die Steuerkreuz-Richtungen.";
+"mapping.reset" = "Auf Standard zurücksetzen";
+"mapping.none" = "Keine";
+"settings.controls" = "Steuerung";
+"settings.controls.footer" = "Layout und Tastenbelegung gelten sofort und werden auf diesem Gerät gespeichert.";

@@ -1,6 +1,7 @@
 #import "MKPlayViewController.h"
 #import "MKCore.h"
 #import "MKPrefs.h"
+#import "MKButtonMappingViewController.h"
 #import <ReplayKit/ReplayKit.h>
 #import <CoreMotion/CoreMotion.h>
 #import <GameController/GameController.h>
@@ -37,6 +38,9 @@ static UIColor *MKPadPressedColor(void) {
 }
 
 @interface MKPadButton : UIView
+/// Physical on-screen slot (@"A", @"ZL", ...); the 3DS button it
+/// sends is user-remappable (MKPrefs touchButtonForSlot:).
+@property (nonatomic, copy) NSString *slotID;
 @property (nonatomic, assign) MKButton button;
 @property (nonatomic, strong) UILabel *label;
 @property (nonatomic, assign) BOOL pressed;
@@ -194,7 +198,9 @@ static UIColor *MKPadPressedColor(void) {
 @end
 
 // Touch assignment kinds stored per UITouch.
-enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 = 201 };
+// Button touches carry the MKPadButton tag (100 + default button);
+// these sentinels stay clear of that range.
+enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1 = 1002 };
 
 @interface MKControlsView : UIView
 @property (nonatomic, strong) NSMutableArray<MKPadButton *> *buttons;
@@ -202,6 +208,10 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 @property (nonatomic, strong) MKStickView *circlePad;
 @property (nonatomic, strong) MKStickView *cStick;
 @property (nonatomic, strong) NSMapTable<UITouch *, NSNumber *> *touchKinds;
+/// 3DS buttons currently held via touch (after remapping), so
+/// changes are applied exactly once even when two slots send the
+/// same button.
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *activeButtons;
 @property (nonatomic, strong) UIImpactFeedbackGenerator *haptics;
 - (void)releaseAll;
 @end
@@ -213,6 +223,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         _buttons = [NSMutableArray array];
         _touchKinds = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory
                                             valueOptions:NSPointerFunctionsStrongMemory];
+        _activeButtons = [NSMutableSet set];
         _haptics = [[UIImpactFeedbackGenerator alloc]
             initWithStyle:UIImpactFeedbackStyleLight];
     }
@@ -236,7 +247,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         if (score < bestScore) { bestScore = score; best = kind; }
     };
     for (MKPadButton *button in self.buttons)
-        consider(button.frame, button.button);
+        consider(button.frame, button.tag);
     consider(self.dpad.frame, MKTouchDpad);
     consider(self.circlePad.frame, MKTouchStick0);
     consider(self.cStick.frame, MKTouchStick1);
@@ -276,6 +287,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 // combinations both work.
 - (void)refreshPressedWithEvent:(UIEvent *)event {
     NSMutableSet<NSNumber *> *pressed = [NSMutableSet set];
+    NSMutableSet<NSNumber *> *touchedTags = [NSMutableSet set];
     NSUInteger dpadMask = 0;
     for (UITouch *touch in event.allTouches) {
         NSNumber *kindNumber = [self.touchKinds objectForKey:touch];
@@ -292,34 +304,42 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         } else if (kind == MKTouchStick1) {
             [self updateStick:self.cStick withPoint:point];
         } else if (kind != MKTouchNone) {
-            [pressed addObject:@(kind)];
+            [touchedTags addObject:@(kind)];
+            MKPadButton *button = (MKPadButton *)[self viewWithTag:kind];
+            NSInteger mapped = button
+                ? [MKPrefs touchButtonForSlot:button.slotID] : -1;
+            if (mapped >= 0) [pressed addObject:@(mapped)];
         }
     }
-    struct { NSUInteger bit; MKButton button; } dirs[] = {
-        {1, MKButtonUp}, {2, MKButtonDown}, {4, MKButtonLeft}, {8, MKButtonRight}};
-    for (int i = 0; i < 4; i++)
-        if (dpadMask & dirs[i].bit) [pressed addObject:@(dirs[i].button)];
+    struct { NSUInteger bit; NSString *slot; } dirs[] = {
+        {1, @"UP"}, {2, @"DOWN"}, {4, @"LEFT"}, {8, @"RIGHT"}};
+    for (int i = 0; i < 4; i++) {
+        if (!(dpadMask & dirs[i].bit)) continue;
+        NSInteger mapped = [MKPrefs touchButtonForSlot:dirs[i].slot];
+        if (mapped >= 0) [pressed addObject:@(mapped)];
+    }
     BOOL newPress = NO;
     for (MKPadButton *button in self.buttons) {
-        BOOL now = [pressed containsObject:@(button.button)];
+        BOOL now = [touchedTags containsObject:@(button.tag)];
         if (now && !button.pressed) newPress = YES;
-        if (now != button.pressed) {
-            button.pressed = now;
-            [MKCoreSession.sharedSession setButton:button.button pressed:now];
-        }
+        button.pressed = now;
     }
-    // D-pad directions are not MKPadButtons; drive them directly.
-    NSUInteger oldMask = self.dpad.pressedMask;
-    if (dpadMask != oldMask) {
-        if (dpadMask & ~oldMask) newPress = YES;
-        for (int i = 0; i < 4; i++) {
-            BOOL now = (dpadMask & dirs[i].bit) != 0;
-            BOOL was = (oldMask & dirs[i].bit) != 0;
-            if (now != was)
-                [MKCoreSession.sharedSession setButton:dirs[i].button pressed:now];
-        }
-        self.dpad.pressedMask = dpadMask;
+    if (dpadMask & ~self.dpad.pressedMask) newPress = YES;
+    self.dpad.pressedMask = dpadMask;
+    // Apply only the changes against the previously held set, so
+    // sliding between buttons, combinations, and two slots mapped
+    // to the same 3DS button all behave.
+    for (NSNumber *value in pressed) {
+        if (![self.activeButtons containsObject:value])
+            [MKCoreSession.sharedSession
+                setButton:(MKButton)value.integerValue pressed:YES];
     }
+    for (NSNumber *value in self.activeButtons) {
+        if (![pressed containsObject:value])
+            [MKCoreSession.sharedSession
+                setButton:(MKButton)value.integerValue pressed:NO];
+    }
+    self.activeButtons = pressed;
     if (newPress) {
         [self.haptics prepare];
         [self.haptics impactOccurredWithIntensity:0.6];
@@ -362,18 +382,12 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 - (void)releaseAll {
     [self.touchKinds removeAllObjects];
-    for (MKPadButton *button in self.buttons) {
-        if (button.pressed) {
-            button.pressed = NO;
-            [MKCoreSession.sharedSession setButton:button.button pressed:NO];
-        }
-    }
-    if (self.dpad.pressedMask) {
-        MKButton dirs[] = {MKButtonUp, MKButtonDown, MKButtonLeft, MKButtonRight};
-        for (int i = 0; i < 4; i++)
-            [MKCoreSession.sharedSession setButton:dirs[i] pressed:NO];
-        self.dpad.pressedMask = 0;
-    }
+    for (MKPadButton *button in self.buttons) button.pressed = NO;
+    self.dpad.pressedMask = 0;
+    for (NSNumber *value in self.activeButtons)
+        [MKCoreSession.sharedSession setButton:(MKButton)value.integerValue
+                                      pressed:NO];
+    [self.activeButtons removeAllObjects];
     [self.circlePad resetAnimated:NO];
     [self.cStick resetAnimated:NO];
 }
@@ -605,6 +619,21 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 @property (nonatomic, assign) BOOL perfOverlay;
 @property (nonatomic, assign) uint64_t titleID;
 @property (nonatomic, assign) BOOL recording;
+// Layout editing (drag-to-position), in game or standalone.
+@property (nonatomic, assign) BOOL editOnly;
+@property (nonatomic, assign) BOOL editingLayout;
+@property (nonatomic, strong) UIView *editBar;
+@property (nonatomic, strong) UILabel *editHintLabel;
+@property (nonatomic, strong) UIView *topPlaceholder;
+@property (nonatomic, strong) UIView *bottomPlaceholder;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSValue *> *defaultCenters;
+@property (nonatomic, assign) CGRect screenTopRect;
+@property (nonatomic, assign) CGRect screenBottomRect;
+@property (nonatomic, assign) BOOL layoutPortrait;
+@property (nonatomic, copy) NSString *dragControlID;
+@property (nonatomic, assign) CGPoint dragStartCenter;
+@property (nonatomic, assign) CGPoint dragStartPoint;
+@property (nonatomic, strong) UIPanGestureRecognizer *editPanGesture;
 @property (nonatomic, strong) NSTimer *rewindTimer;
 @property (nonatomic, strong) UILabel *rewindLabel;
 @end
@@ -627,6 +656,14 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     return self;
 }
 
+- (instancetype)initForLayoutEditing {
+    if (self = [super initWithNibName:nil bundle:nil]) {
+        _editOnly = YES;
+        self.modalPresentationStyle = UIModalPresentationFullScreen;
+    }
+    return self;
+}
+
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 
@@ -643,6 +680,15 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     layer.contentsScale = UIScreen.mainScreen.nativeScale;
     layer.maximumDrawableCount = 3;
     [self.view addSubview:_metalView];
+    _defaultCenters = [NSMutableDictionary dictionary];
+    if (_editOnly) {
+        // Screen placeholders so the editor shows exactly where the
+        // two game screens sit in the real layout.
+        _topPlaceholder = [self makeScreenPlaceholderWithTitle:@"400 × 240"];
+        _bottomPlaceholder = [self makeScreenPlaceholderWithTitle:@"320 × 240"];
+        [self.view addSubview:_topPlaceholder];
+        [self.view addSubview:_bottomPlaceholder];
+    }
 
     _controlsView = [MKControlsView new];
     _controlsView.frame = self.view.bounds;
@@ -708,7 +754,9 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     _perfLabel.userInteractionEnabled = NO;
     [self.view addSubview:_perfLabel];
     self.perfOverlay = [NSUserDefaults.standardUserDefaults boolForKey:@"MKPerfOverlay"];
-    if (self.perfOverlay) [self setPerfOverlayEnabled:YES];
+    if (self.perfOverlay && !_editOnly) [self setPerfOverlayEnabled:YES];
+
+    [self buildEditBar];
 
     UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc]
         initWithTarget:self action:@selector(threeFingerTapped:)];
@@ -739,6 +787,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     _rewindLabel.userInteractionEnabled = NO;
     [self.view addSubview:_rewindLabel];
 
+    if (_editOnly) return; // no core session in the layout editor
     __weak MKPlayViewController *weakSelf = self;
     MKCoreSession.sharedSession.onError = ^(NSString *message) {
         MKPlayViewController *self_ = weakSelf;
@@ -815,6 +864,10 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    if (self.editOnly) {
+        if (!self.editingLayout) [self enterLayoutEditing];
+        return;
+    }
     if (!self.started) {
         self.started = YES;
         [self startCore];
@@ -828,7 +881,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     CGFloat scale = UIScreen.mainScreen.nativeScale;
     layer.drawableSize = CGSizeMake(size.width * scale, size.height * scale);
     [self layoutControls];
-    if (self.started) {
+    if (self.editingLayout) [self layoutEditBar];
+    if (self.started && !self.editOnly) {
         [MKCoreSession.sharedSession resizeToPixelSize:layer.drawableSize
                                               portrait:size.height > size.width];
     }
@@ -925,6 +979,10 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 
 - (void)quit {
+    if (self.editOnly) {
+        [self dismissViewControllerAnimated:YES completion:nil];
+        return;
+    }
     [self stopRewindHold];
     [self savePerGameSettings];
     if (self.recording) {
@@ -951,11 +1009,12 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 
 - (void)applyControlsVisibility {
-    BOOL hideControls =
-        self.controlsHiddenByUser || self.externalControllerConnected;
+    BOOL hideControls = !self.editingLayout &&
+        (self.controlsHiddenByUser || self.externalControllerConnected);
     if (hideControls) [self.controlsView releaseAll];
     self.controlsView.hidden = hideControls;
-    self.menuButton.hidden = self.controlsHiddenByUser;
+    self.menuButton.hidden = self.controlsHiddenByUser ||
+        (self.editOnly && !self.editingLayout);
     self.restoreControlsButton.hidden = !self.controlsHiddenByUser;
     if (self.controlsHiddenByUser)
         [self.view bringSubviewToFront:self.restoreControlsButton];
@@ -1011,6 +1070,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 
 - (void)threeFingerTapped:(UITapGestureRecognizer *)gesture {
+    if (self.editingLayout || self.editOnly) return;
     if (gesture.state == UIGestureRecognizerStateEnded)
         [self setControlsHiddenByUser:!self.controlsHiddenByUser];
 }
@@ -1026,6 +1086,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     for (NSUInteger i = 0; i < sizeof(defs) / sizeof(defs[0]); ++i) {
         MKPadButton *button = [[MKPadButton alloc] initWithTitle:defs[i].title
                                                           button:defs[i].button];
+        button.slotID = defs[i].title;
         button.tag = 100 + (NSInteger)defs[i].button;
         [self.controlsView addSubview:button];
         [self.controlsView.buttons addObject:button];
@@ -1036,6 +1097,29 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     [self.controlsView addSubview:self.controlsView.circlePad];
     self.controlsView.cStick = [[MKStickView alloc] initWithIndex:1];
     [self.controlsView addSubview:self.controlsView.cStick];
+    [self applyTouchMapping];
+}
+
+// Labels show the slot, plus the sent button when remapped
+// (e.g. "A→B"), so the mapping is visible while playing.
+- (void)applyTouchMapping {
+    for (MKPadButton *button in self.controlsView.buttons) {
+        NSInteger mapped = [MKPrefs touchButtonForSlot:button.slotID];
+        button.button = (MKButton)MAX(mapped, 0);
+        button.label.text = mapped == [self defaultButtonForSlot:button.slotID]
+            ? button.slotID
+            : [NSString stringWithFormat:@"%@→%@",
+                  button.slotID, [MKPrefs nameForButton:mapped]];
+        button.accessibilityLabel = button.label.text;
+        [button setNeedsLayout];
+    }
+}
+
+- (NSInteger)defaultButtonForSlot:(NSString *)slot {
+    for (MKPadButton *button in self.controlsView.buttons)
+        if ([button.slotID isEqualToString:slot])
+            return button.tag - 100;
+    return -1;
 }
 
 - (UIView *)controlWithTag:(NSInteger)tag { return [self.controlsView viewWithTag:tag]; }
@@ -1205,9 +1289,38 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     }
     [self.controlsView.dpad setNeedsDisplay];
 
+    // User drag-to-position layout: record each control's default
+    // center (for this orientation/size), then apply the persisted
+    // normalized offset, clamped so the whole control stays inside
+    // the safe area. Overlapping a game screen is allowed (the
+    // user may want it) but flagged with a red border while
+    // editing, since it blocks that part of the touchscreen.
+    self.screenTopRect = topRect;
+    self.screenBottomRect = bottomRect;
+    self.layoutPortrait = portrait;
+    if (self.topPlaceholder) self.topPlaceholder.frame = topRect;
+    if (self.bottomPlaceholder) self.bottomPlaceholder.frame = bottomRect;
+    for (NSString *controlID in [self allControlIDs]) {
+        UIView *control = [self viewForControlID:controlID];
+        if (!control) continue;
+        if (![controlID isEqualToString:self.dragControlID]) {
+            self.defaultCenters[controlID] =
+                [NSValue valueWithCGPoint:control.center];
+            CGPoint offset = [MKPrefs controlLayoutOffsetForID:controlID
+                                                      portrait:portrait];
+            if (offset.x != 0 || offset.y != 0) {
+                control.center = CGPointMake(
+                    control.center.x + offset.x * W,
+                    control.center.y + offset.y * H);
+            }
+        }
+        [self clampControlToSafeArea:control];
+        [self updateEditBorderForControl:control];
+    }
+
     // Hand the exact screen rects to the core (framebuffer pixels).
     CGFloat scale = UIScreen.mainScreen.nativeScale;
-    [MKCoreSession.sharedSession
+    if (!self.editOnly) [MKCoreSession.sharedSession
         setScreenLayoutTopRect:CGRectMake(topRect.origin.x * scale,
                                           topRect.origin.y * scale,
                                           topRect.size.width * scale,
@@ -1248,16 +1361,255 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                        point.y / viewSize.height * fb.height);
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (self.editingLayout || self.editOnly) return;
     [MKCoreSession.sharedSession touchBeganAtPoint:[self framebufferPointForTouch:touches.anyObject]];
 }
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (self.editingLayout || self.editOnly) return;
     [MKCoreSession.sharedSession touchMovedAtPoint:[self framebufferPointForTouch:touches.anyObject]];
 }
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (self.editingLayout || self.editOnly) return;
     [MKCoreSession.sharedSession touchEnded];
 }
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (self.editingLayout || self.editOnly) return;
     [MKCoreSession.sharedSession touchEnded];
+}
+
+
+// MARK: Layout editing (drag to position)
+
+- (UIView *)makeScreenPlaceholderWithTitle:(NSString *)title {
+    UIView *view = [UIView new];
+    view.backgroundColor = [UIColor colorWithWhite:0.16 alpha:1];
+    view.layer.borderWidth = 1;
+    view.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
+    view.layer.cornerRadius = 8;
+    view.userInteractionEnabled = NO;
+    UILabel *label = [UILabel new];
+    label.text = title;
+    label.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+    label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    label.textAlignment = NSTextAlignmentCenter;
+    label.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    label.frame = view.bounds;
+    [view addSubview:label];
+    return view;
+}
+
+- (NSArray<NSString *> *)allControlIDs {
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    for (MKPadButton *button in self.controlsView.buttons)
+        [ids addObject:button.slotID];
+    [ids addObjectsFromArray:@[@"dpad", @"circlePad", @"cStick", @"menu"]];
+    return ids;
+}
+
+- (UIView *)viewForControlID:(NSString *)controlID {
+    if ([controlID isEqualToString:@"dpad"]) return self.controlsView.dpad;
+    if ([controlID isEqualToString:@"circlePad"])
+        return self.controlsView.circlePad;
+    if ([controlID isEqualToString:@"cStick"]) return self.controlsView.cStick;
+    if ([controlID isEqualToString:@"menu"]) return self.menuButton;
+    for (MKPadButton *button in self.controlsView.buttons)
+        if ([button.slotID isEqualToString:controlID]) return button;
+    return nil;
+}
+
+- (void)clampControlToSafeArea:(UIView *)control {
+    CGSize size = self.view.bounds.size;
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    CGRect frame = control.frame;
+    CGFloat maxX = size.width - safe.right - frame.size.width;
+    CGFloat maxY = size.height - safe.bottom - frame.size.height;
+    frame.origin.x = maxX < safe.left
+        ? (size.width - frame.size.width) / 2
+        : MIN(MAX(frame.origin.x, safe.left), maxX);
+    frame.origin.y = maxY < safe.top
+        ? (size.height - frame.size.height) / 2
+        : MIN(MAX(frame.origin.y, safe.top), maxY);
+    control.frame = frame;
+}
+
+- (void)updateEditBorderForControl:(UIView *)control {
+    if (!self.editingLayout) {
+        control.layer.borderWidth = 1;
+        control.layer.borderColor =
+            [UIColor colorWithWhite:1 alpha:0.25].CGColor;
+        return;
+    }
+    BOOL overlapsScreen =
+        CGRectIntersectsRect(control.frame, self.screenTopRect) ||
+        CGRectIntersectsRect(control.frame, self.screenBottomRect);
+    control.layer.borderWidth = 2;
+    control.layer.borderColor = (overlapsScreen ? UIColor.systemRedColor
+                                                : MKPrefs.accentColor)
+                                    .CGColor;
+}
+
+- (void)buildEditBar {
+    _editBar = [UIView new];
+    _editBar.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.92];
+    _editBar.hidden = YES;
+    _editHintLabel = [UILabel new];
+    _editHintLabel.text = NSLocalizedString(@"layout.hint", nil);
+    _editHintLabel.textColor = UIColor.whiteColor;
+    _editHintLabel.font = [UIFont systemFontOfSize:13];
+    _editHintLabel.numberOfLines = 2;
+    [_editBar addSubview:_editHintLabel];
+    UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
+    [reset setTitle:NSLocalizedString(@"layout.reset", nil)
+           forState:UIControlStateNormal];
+    reset.tintColor = UIColor.systemRedColor;
+    [reset addTarget:self
+                  action:@selector(resetLayoutTapped)
+        forControlEvents:UIControlEventTouchUpInside];
+    reset.tag = 21;
+    [_editBar addSubview:reset];
+    UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
+    [done setTitle:NSLocalizedString(@"layout.done", nil)
+          forState:UIControlStateNormal];
+    done.titleLabel.font =
+        [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    [done addTarget:self
+                 action:@selector(doneLayoutEditingTapped)
+       forControlEvents:UIControlEventTouchUpInside];
+    done.tag = 22;
+    [_editBar addSubview:done];
+    [self.view addSubview:_editBar];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
+        initWithTarget:self action:@selector(layoutDragged:)];
+    pan.maximumNumberOfTouches = 1;
+    [self.view addGestureRecognizer:pan];
+    self.editPanGesture = pan;
+    pan.enabled = NO;
+}
+
+- (void)layoutEditBar {
+    CGSize size = self.view.bounds.size;
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    CGFloat barH = 64;
+    self.editBar.frame = CGRectMake(0, size.height - safe.bottom - barH,
+                                    size.width, barH + safe.bottom);
+    CGFloat buttonW = 92;
+    self.editHintLabel.frame =
+        CGRectMake(safe.left + 14, 6,
+                   size.width - safe.left - safe.right - 2 * buttonW - 28,
+                   barH - 12);
+    UIButton *reset = [self.editBar viewWithTag:21];
+    UIButton *done = [self.editBar viewWithTag:22];
+    reset.frame = CGRectMake(size.width - safe.right - 2 * buttonW, 8,
+                             buttonW, barH - 16);
+    done.frame = CGRectMake(size.width - safe.right - buttonW, 8,
+                            buttonW, barH - 16);
+    [self.view bringSubviewToFront:self.editBar];
+}
+
+- (void)enterLayoutEditing {
+    [self.controlsView releaseAll];
+    self.editingLayout = YES;
+    self.editBar.hidden = NO;
+    self.editPanGesture.enabled = YES;
+    self.controlsView.userInteractionEnabled = NO;
+    self.controlsView.alpha = 1;
+    self.menuButton.userInteractionEnabled = NO;
+    self.menuButton.hidden = NO;
+    [self applyControlsVisibility];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    [self layoutEditBar];
+}
+
+- (void)exitLayoutEditing {
+    self.editingLayout = NO;
+    self.editBar.hidden = YES;
+    self.editPanGesture.enabled = NO;
+    self.controlsView.userInteractionEnabled = YES;
+    self.controlsView.alpha = (CGFloat)MKPrefs.controllerOpacity;
+    self.menuButton.userInteractionEnabled = YES;
+    [self applyControlsVisibility];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+}
+
+- (void)doneLayoutEditingTapped {
+    [self exitLayoutEditing];
+    if (self.editOnly) {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    } else {
+        [MKCoreSession.sharedSession setPaused:NO];
+    }
+}
+
+- (void)resetLayoutTapped {
+    // Resets the current orientation only; the other orientation
+    // keeps its own layout.
+    [MKPrefs resetControlLayoutPortrait:self.layoutPortrait];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    [self layoutEditBar];
+}
+
+- (void)layoutDragged:(UIPanGestureRecognizer *)gesture {
+    if (!self.editingLayout) return;
+    CGPoint point = [gesture locationInView:self.view];
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        // Nearest control whose expanded frame contains the touch;
+        // the edit bar itself is not draggable.
+        if (CGRectContainsPoint(self.editBar.frame, point)) {
+            self.dragControlID = nil;
+            return;
+        }
+        NSString *best = nil;
+        CGFloat bestScore = CGFLOAT_MAX;
+        for (NSString *controlID in [self allControlIDs]) {
+            UIView *control = [self viewForControlID:controlID];
+            if (!control || control.hidden) continue;
+            if (!CGRectContainsPoint(CGRectInset(control.frame, -10, -10),
+                                     point))
+                continue;
+            CGFloat score = hypot(point.x - control.center.x,
+                                  point.y - control.center.y) /
+                            MAX(control.frame.size.width,
+                                control.frame.size.height);
+            if (score < bestScore) { bestScore = score; best = controlID; }
+        }
+        self.dragControlID = best;
+        if (best) {
+            self.dragStartCenter = [self viewForControlID:best].center;
+            self.dragStartPoint = point;
+            [self.controlsView bringSubviewToFront:
+                [self viewForControlID:best]];
+        }
+    } else if (gesture.state == UIGestureRecognizerStateChanged) {
+        UIView *control = [self viewForControlID:self.dragControlID];
+        if (!control) return;
+        control.center = CGPointMake(
+            self.dragStartCenter.x + point.x - self.dragStartPoint.x,
+            self.dragStartCenter.y + point.y - self.dragStartPoint.y);
+        [self clampControlToSafeArea:control];
+        [self updateEditBorderForControl:control];
+    } else if (gesture.state == UIGestureRecognizerStateEnded ||
+               gesture.state == UIGestureRecognizerStateCancelled) {
+        UIView *control = [self viewForControlID:self.dragControlID];
+        if (control) {
+            CGPoint fallback = self.defaultCenters[self.dragControlID]
+                .CGPointValue;
+            CGSize size = self.view.bounds.size;
+            CGPoint offset = CGPointMake(
+                (control.center.x - fallback.x) / MAX(size.width, 1),
+                (control.center.y - fallback.y) / MAX(size.height, 1));
+            [MKPrefs setControlLayoutOffset:offset
+                                      forID:self.dragControlID
+                                   portrait:self.layoutPortrait];
+        }
+        self.dragControlID = nil;
+        [self.view setNeedsLayout];
+        [self.view layoutIfNeeded];
+        [self layoutEditBar];
+    }
 }
 
 // MARK: Motion
@@ -1442,6 +1794,22 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     [self.view bringSubviewToFront:self.perfLabel];
 }
 
+- (void)showButtonMapping:(MKButtonMappingMode)mode {
+    [self.controlsView releaseAll];
+    MKButtonMappingViewController *mapping =
+        [[MKButtonMappingViewController alloc] initWithMode:mode];
+    __weak MKPlayViewController *weakSelf = self;
+    mapping.onFinish = ^{
+        [weakSelf applyTouchMapping];
+        [MKCoreSession.sharedSession setPaused:NO];
+    };
+    UINavigationController *nav =
+        [[UINavigationController alloc] initWithRootViewController:mapping];
+    [self presentViewController:nav animated:YES completion:^{
+        nav.presentationController.delegate = mapping;
+    }];
+}
+
 - (void)showMenu {
     [self setControlsHiddenByUser:NO]; // opening the menu restores
     [MKCoreSession.sharedSession setPaused:YES];
@@ -1567,6 +1935,20 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                  handler:^(UIAlertAction *a) {
                                      [weakSelf setPerfOverlayEnabled:!weakSelf.perfOverlay];
                                      resume();
+                                 }]];
+    [menu addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"play.editLayout", nil)
+                                   style:UIAlertActionStyleDefault
+                                 handler:^(UIAlertAction *a) {
+                                     // Stays paused; Done resumes.
+                                     [weakSelf enterLayoutEditing];
+                                 }]];
+    [menu addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"mapping.touch.title", nil)
+                                   style:UIAlertActionStyleDefault
+                                 handler:^(UIAlertAction *a) {
+                                     [weakSelf showButtonMapping:
+                                         MKButtonMappingModeTouch];
                                  }]];
     [menu addAction:[UIAlertAction
                          actionWithTitle:NSLocalizedString(@"play.hideControls", nil)

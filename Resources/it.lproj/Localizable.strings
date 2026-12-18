@@ -205,3 +205,14 @@
 "play.rewind" = "Riavvolgi";
 "play.rewindWithSeconds" = "Riavvolgi (%ld s)";
 "play.rewindRemaining" = "Riavvolgi: restano %ld s";
+"play.editLayout" = "Modifica disposizione dei comandi";
+"layout.hint" = "Trascina i comandi per spostarli. Verticale e orizzontale vengono salvati separatamente. Un bordo rosso indica che il comando copre uno schermo di gioco.";
+"layout.reset" = "Ripristina";
+"layout.resetAll" = "Ripristina disposizione dei comandi";
+"layout.done" = "Fine";
+"mapping.touch.title" = "Assegnazione pulsanti touch";
+"mapping.touch.footer" = "Scegli quale pulsante 3DS invia ogni comando sullo schermo. Le frecce sono le direzioni della croce direzionale.";
+"mapping.reset" = "Ripristina predefiniti";
+"mapping.none" = "Nessuno";
+"settings.controls" = "Comandi";
+"settings.controls.footer" = "Disposizione e assegnazione si applicano subito e vengono salvate su questo dispositivo.";

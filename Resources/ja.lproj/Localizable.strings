@@ -205,3 +205,14 @@
 "play.rewind" = "巻き戻し";
 "play.rewindWithSeconds" = "巻き戻し（%ld秒）";
 "play.rewindRemaining" = "巻き戻し: 残り%ld秒";
+"play.editLayout" = "コントローラーの配置を編集";
+"layout.hint" = "ドラッグで移動できます。縦向きと横向きは別々に保存されます。赤い枠はゲーム画面に重なっていることを示します。";
+"layout.reset" = "リセット";
+"layout.resetAll" = "コントローラーの配置をリセット";
+"layout.done" = "完了";
+"mapping.touch.title" = "タッチボタンの割り当て";
+"mapping.touch.footer" = "画面上の各ボタンが送る3DSボタンを選べます。矢印は十字キーの方向です。";
+"mapping.reset" = "デフォルトに戻す";
+"mapping.none" = "なし";
+"settings.controls" = "コントロール";
+"settings.controls.footer" = "配置とボタン割り当てはすぐに反映され、この端末に保存されます。";

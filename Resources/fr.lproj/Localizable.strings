@@ -205,3 +205,14 @@
 "play.rewind" = "Retour en arrière";
 "play.rewindWithSeconds" = "Retour en arrière (%ld s)";
 "play.rewindRemaining" = "Retour : %ld s restantes";
+"play.editLayout" = "Modifier la disposition des commandes";
+"layout.hint" = "Faites glisser les commandes pour les déplacer. Portrait et paysage sont enregistrés séparément. Un contour rouge signifie que la commande couvre un écran du jeu.";
+"layout.reset" = "Réinitialiser";
+"layout.resetAll" = "Réinitialiser la disposition des commandes";
+"layout.done" = "Terminé";
+"mapping.touch.title" = "Attribution des boutons tactiles";
+"mapping.touch.footer" = "Choisissez le bouton 3DS envoyé par chaque commande à l'écran. Les flèches sont les directions de la croix directionnelle.";
+"mapping.reset" = "Rétablir les réglages par défaut";
+"mapping.none" = "Aucun";
+"settings.controls" = "Commandes";
+"settings.controls.footer" = "La disposition et l'attribution s'appliquent immédiatement et sont enregistrées sur cet appareil.";

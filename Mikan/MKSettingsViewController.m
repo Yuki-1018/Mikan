@@ -4,6 +4,7 @@
 #import "MKCore.h"
 #import "MKPlayViewController.h"
 #import "MKPrefs.h"
+#import "MKButtonMappingViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MKSettingsViewController () <UIDocumentPickerDelegate>
@@ -54,7 +55,7 @@
                 usingBlock:^(__unused NSNotification *note) {
                     if (weakSelf.view.window)
                         [weakSelf.tableView
-                            reloadSections:[NSIndexSet indexSetWithIndex:5]
+                            reloadSections:[NSIndexSet indexSetWithIndex:7]
                           withRowAnimation:UITableViewRowAnimationNone];
                 }];
     self.cloudSettingsObserver = [NSNotificationCenter.defaultCenter
@@ -95,18 +96,19 @@
     self.cloudSettingsObserver = nil;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 8; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 9; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     // 0 system files, 1 auto save, 2 room, 3 online, 4 appearance,
-    // 5 iCloud sync, 6 rewind, 7 about
+    // 5 controls, 6 iCloud sync, 7 rewind, 8 about
     return section == 0 ? 2
         : (section == 1 ? 1
         : (section == 3 ? 6
         : (section == 4 ? 3
         : (section == 5 ? 3
         : (section == 6 ? 3
-        : (section == 7 ? 2 : 5))))));
+        : (section == 7 ? 3
+        : (section == 8 ? 2 : 5)))))));
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -115,6 +117,7 @@
              NSLocalizedString(@"settings.room", nil),
              NSLocalizedString(@"settings.online", nil),
              NSLocalizedString(@"settings.appearance", nil),
+             NSLocalizedString(@"settings.controls", nil),
              NSLocalizedString(@"settings.cloud", nil),
              NSLocalizedString(@"settings.rewind", nil),
              NSLocalizedString(@"settings.about", nil)][(NSUInteger)section];
@@ -137,9 +140,12 @@
         return NSLocalizedString(@"settings.appearance.footer", nil);
     }
     if (section == 5) {
-        return NSLocalizedString(@"settings.cloud.footer", nil);
+        return NSLocalizedString(@"settings.controls.footer", nil);
     }
     if (section == 6) {
+        return NSLocalizedString(@"settings.cloud.footer", nil);
+    }
+    if (section == 7) {
         return NSLocalizedString(@"settings.rewind.footer", nil);
     }
     return nil;
@@ -193,10 +199,23 @@
         cell.imageView.tintColor = MKPrefs.accentColor;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (indexPath.section == 5) {
-        [self configureCloudCell:cell row:indexPath.row];
+        NSArray<NSString *> *titles = @[
+            NSLocalizedString(@"play.editLayout", nil),
+            NSLocalizedString(@"mapping.touch.title", nil),
+            NSLocalizedString(@"layout.resetAll", nil)];
+        cell.textLabel.text = titles[(NSUInteger)indexPath.row];
+        cell.detailTextLabel.text = nil;
+        if (indexPath.row == 2) {
+            cell.textLabel.textColor = MKPrefs.hasCustomControlLayout
+                ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
+        } else {
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        }
     } else if (indexPath.section == 6) {
+        [self configureCloudCell:cell row:indexPath.row];
+    } else if (indexPath.section == 7) {
         [self configureRewindCell:cell row:indexPath.row];
-    } else if (indexPath.section == 7 && indexPath.row == 1) {
+    } else if (indexPath.section == 8 && indexPath.row == 1) {
         cell.textLabel.text = NSLocalizedString(@"settings.licenses", nil);
         cell.detailTextLabel.text = nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -380,7 +399,7 @@
 
 - (void)cloudSyncToggled:(UISwitch *)toggle {
     [MKCloudSync.sharedSync setEnabled:toggle.on];
-    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:5]
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:6]
                   withRowAnimation:UITableViewRowAnimationNone];
 }
 
@@ -444,7 +463,7 @@
                         else
                             [MKPrefs setRewindLengthSeconds:choice.integerValue];
                         [weakSelf.tableView
-                            reloadSections:[NSIndexSet indexSetWithIndex:6]
+                            reloadSections:[NSIndexSet indexSetWithIndex:7]
                           withRowAnimation:UITableViewRowAnimationNone];
                     }]];
     }
@@ -479,11 +498,24 @@
         [self onlineRowSelected:indexPath.row];
     } else if (indexPath.section == 4 && indexPath.row == 0) {
         [self accentRowSelected];
+    } else if (indexPath.section == 5 && indexPath.row == 0) {
+        MKPlayViewController *editor =
+            [[MKPlayViewController alloc] initForLayoutEditing];
+        [self presentViewController:editor animated:YES completion:nil];
+    } else if (indexPath.section == 5 && indexPath.row == 1) {
+        MKButtonMappingViewController *mapping =
+            [[MKButtonMappingViewController alloc]
+                initWithMode:MKButtonMappingModeTouch];
+        [self.navigationController pushViewController:mapping animated:YES];
     } else if (indexPath.section == 5 && indexPath.row == 2) {
+        [MKPrefs resetAllControlLayouts];
+        [tableView reloadRowsAtIndexPaths:@[indexPath]
+                         withRowAnimation:UITableViewRowAnimationNone];
+    } else if (indexPath.section == 6 && indexPath.row == 2) {
         [MKCloudSync.sharedSync syncNow];
-    } else if (indexPath.section == 6 && indexPath.row > 0) {
+    } else if (indexPath.section == 7 && indexPath.row > 0) {
         [self rewindRowSelected:indexPath.row];
-    } else if (indexPath.section == 7 && indexPath.row == 1) {
+    } else if (indexPath.section == 8 && indexPath.row == 1) {
         UIViewController *vc = [UIViewController new];
         vc.title = NSLocalizedString(@"settings.licenses", nil);
         vc.view.backgroundColor = UIColor.systemBackgroundColor;

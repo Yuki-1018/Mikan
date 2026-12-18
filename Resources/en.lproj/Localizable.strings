@@ -205,3 +205,14 @@
 "play.rewind" = "Rewind";
 "play.rewindWithSeconds" = "Rewind (%ld s)";
 "play.rewindRemaining" = "Rewind: %ld s left";
+"play.editLayout" = "Edit Controller Layout";
+"layout.hint" = "Drag controls to move them. Portrait and landscape are saved separately. A red outline means the control covers a game screen.";
+"layout.reset" = "Reset";
+"layout.resetAll" = "Reset Controller Layout";
+"layout.done" = "Done";
+"mapping.touch.title" = "Touch Button Mapping";
+"mapping.touch.footer" = "Choose which 3DS button each on-screen control sends. Arrows are the D-pad directions.";
+"mapping.reset" = "Reset to Default";
+"mapping.none" = "None";
+"settings.controls" = "Controls";
+"settings.controls.footer" = "Layout and button mapping apply immediately and are saved on this device.";
