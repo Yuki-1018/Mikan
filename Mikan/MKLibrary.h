@@ -62,6 +62,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)systemFileIssues;
 /// YES when no system files appear to be placed at all.
 @property (nonatomic, readonly) BOOL systemFilesNotPlaced;
+/// Drop the cached system-file validation (after Artic setup, a
+/// keys import, or a reset). Validation is otherwise cached against
+/// a cheap fingerprint of the relevant directories/files, so Settings
+/// cell rendering never walks the NAND/SD trees.
+- (void)invalidateSystemFileCache;
+/// Move Core/nand, Core/sdmc and Core/sysdata into a dated backup
+/// folder in Documents and recreate them empty. Nothing is deleted;
+/// imported keys (Documents/System) are kept. Returns the backup
+/// folder name, or nil on failure. Caller must ensure no game runs.
+- (nullable NSString *)resetSystemFiles;
 
 @end
 

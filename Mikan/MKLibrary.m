@@ -69,6 +69,12 @@
 }
 
 - (void)prepareDirectories {
+    // Once per process: this is reached from Settings rendering via
+    // PrepareUserDirectory, and directory creation + migration checks
+    // must not run per cell. resetSystemFiles recreates what it moves.
+    static BOOL prepared;
+    if (prepared) return;
+    prepared = YES;
     [self migrateLegacyCoreDirectoryIfNeeded];
     NSMutableArray<NSURL *> *dirs = [NSMutableArray arrayWithArray:@[
         self.gamesDirectory, self.systemDirectory, self.savesDirectory,
@@ -247,6 +253,7 @@
     }
     BOOL ok = [NSFileManager.defaultManager copyItemAtURL:url toURL:self.aesKeysURL error:error];
     if (scoped) [url stopAccessingSecurityScopedResource];
+    if (ok) [self invalidateSystemFileCache];
     return ok;
 }
 
@@ -263,26 +270,126 @@ static BOOL MKIsNonEmptyFile(NSString *path) {
     return attrs.fileType == NSFileTypeRegular && attrs.fileSize > 0;
 }
 
-/// Any regular file under dir (bounded walk; system trees can be large,
-/// so stop at the first file found).
-static BOOL MKTreeHasFile(NSString *dir) {
-    NSDirectoryEnumerator<NSString *> *walker =
-        [NSFileManager.defaultManager enumeratorAtPath:dir];
-    for (NSString *rel in walker) {
-        if (MKIsNonEmptyFile([dir stringByAppendingPathComponent:rel])) return YES;
-    }
-    return NO;
+/// Any entry directly inside dir. Deliberately shallow: the NAND/SD
+/// trees can hold tens of thousands of files, and this runs from
+/// Settings rendering. Artic/manual placement always creates
+/// top-level entries (private/, rw/, the title tree, ...).
+static BOOL MKDirHasEntries(NSString *dir) {
+    return [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir
+                                                             error:nil].count > 0;
 }
 
 - (BOOL)systemFilesNotPlaced {
     NSString *core = self.coreUserDirectory.path;
     // prepareDirectories creates empty nand/sdmc/sysdata/config, so
-    // placement is judged by actual content files, not directories.
-    return !MKTreeHasFile([core stringByAppendingPathComponent:@"nand"]) &&
+    // placement is judged by actual content, not directories.
+    return !MKDirHasEntries([core stringByAppendingPathComponent:@"nand"]) &&
            !MKIsNonEmptyFile([core stringByAppendingPathComponent:@"sysdata/otp.bin"]);
 }
 
+// Cached validation. The fingerprint stats only the directories and
+// files the checks look at (no tree walks); explicit invalidation
+// covers Artic setup / import / reset, where contents change deep
+// inside the tree without touching these mtimes.
+static NSArray<NSDictionary<NSString *, NSString *> *> *g_issuesCache;
+static NSString *g_issuesFingerprint;
+
+- (NSString *)systemFileFingerprint {
+    NSString *core = self.coreUserDirectory.path;
+    NSArray<NSString *> *paths = @[
+        core,
+        [core stringByAppendingPathComponent:@"nand"],
+        [core stringByAppendingPathComponent:@"nand/private"],
+        [core stringByAppendingPathComponent:@"nand/private/movable.sed"],
+        [core stringByAppendingPathComponent:@"nand/rw/sys"],
+        [core stringByAppendingPathComponent:@"nand/rw/sys/SecureInfo_A"],
+        [core stringByAppendingPathComponent:@"nand/rw/sys/LocalFriendCodeSeed_B"],
+        [core stringByAppendingPathComponent:
+            @"nand/00000000000000000000000000000000/title/00040030"],
+        [core stringByAppendingPathComponent:@"sdmc"],
+        [core stringByAppendingPathComponent:@"sysdata"],
+        [core stringByAppendingPathComponent:@"sysdata/keys.txt"],
+        [core stringByAppendingPathComponent:@"sysdata/otp.bin"],
+        self.aesKeysURL.path,
+    ];
+    NSMutableString *fingerprint = [NSMutableString string];
+    for (NSString *path in paths) {
+        NSDictionary *attrs =
+            [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+        [fingerprint appendFormat:@"%@|%llu|%.0f;",
+            path.lastPathComponent, attrs.fileSize,
+            attrs.fileModificationDate.timeIntervalSince1970];
+    }
+    return fingerprint;
+}
+
+- (void)invalidateSystemFileCache {
+    @synchronized (self) {
+        g_issuesCache = nil;
+        g_issuesFingerprint = nil;
+    }
+}
+
+- (NSString *)resetSystemFiles {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.dateFormat = @"yyyyMMdd-HHmmss";
+    NSString *backupName = [NSString stringWithFormat:@"CoreBackup-%@",
+        [formatter stringFromDate:[NSDate date]]];
+    NSURL *backup = [self.documentsDirectory
+        URLByAppendingPathComponent:backupName isDirectory:YES];
+    if (![fm createDirectoryAtURL:backup withIntermediateDirectories:YES
+                       attributes:nil error:nil])
+        return nil;
+    BOOL movedAny = NO;
+    for (NSString *name in @[@"nand", @"sdmc", @"sysdata"]) {
+        NSURL *from = [self.coreUserDirectory URLByAppendingPathComponent:name
+                                                              isDirectory:YES];
+        NSURL *to = [backup URLByAppendingPathComponent:name isDirectory:YES];
+        if ([fm fileExistsAtPath:from.path]) {
+            if (![fm moveItemAtURL:from toURL:to error:nil]) {
+                // Roll back what already moved; never leave a
+                // half-reset tree behind.
+                for (NSString *done in @[@"nand", @"sdmc", @"sysdata"]) {
+                    NSURL *backFrom = [backup URLByAppendingPathComponent:done];
+                    NSURL *backTo = [self.coreUserDirectory
+                        URLByAppendingPathComponent:done];
+                    if ([fm fileExistsAtPath:backFrom.path] &&
+                        ![fm fileExistsAtPath:backTo.path])
+                        [fm moveItemAtURL:backFrom toURL:backTo error:nil];
+                }
+                [fm removeItemAtURL:backup error:nil];
+                return nil;
+            }
+            movedAny = YES;
+        }
+        [fm createDirectoryAtURL:from withIntermediateDirectories:YES
+                      attributes:nil error:nil];
+    }
+    [self invalidateSystemFileCache];
+    // The imported-keys fingerprint must not suppress restoring
+    // sysdata/keys.txt after the reset emptied sysdata.
+    [NSUserDefaults.standardUserDefaults
+        removeObjectForKey:@"MKKeysCopiedFingerprint"];
+    return movedAny ? backupName : nil;
+}
+
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)systemFileIssues {
+    NSString *fingerprint = [self systemFileFingerprint];
+    @synchronized (self) {
+        if (g_issuesCache && [g_issuesFingerprint isEqualToString:fingerprint])
+            return g_issuesCache;
+    }
+    NSArray<NSDictionary<NSString *, NSString *> *> *issues =
+        [self computeSystemFileIssues];
+    @synchronized (self) {
+        g_issuesCache = issues;
+        g_issuesFingerprint = fingerprint;
+    }
+    return issues;
+}
+
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)computeSystemFileIssues {
     NSMutableArray *issues = [NSMutableArray array];
     void (^add)(NSString *, NSString *) = ^(NSString *code, NSString *severity) {
         [issues addObject:@{@"code" : code, @"severity" : severity}];
@@ -366,7 +473,7 @@ static BOOL MKTreeHasFile(NSString *dir) {
 
     if (!MKIsNonEmptyFile([sysdata stringByAppendingPathComponent:@"otp.bin"]))
         add(@"otpMissing", @"warning");
-    if (MKTreeHasFile(sdmc) &&
+    if (MKDirHasEntries(sdmc) &&
         !MKIsDirectory([sdmc stringByAppendingPathComponent:@"Nintendo 3DS"]))
         add(@"sdmcStructureMissing", @"warning");
 

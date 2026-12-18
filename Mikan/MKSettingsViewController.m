@@ -15,6 +15,8 @@
 @property (nonatomic, assign) MKRoomState lastRoomState;
 @property (nonatomic, strong) id cloudStatusObserver;
 @property (nonatomic, strong) id cloudSettingsObserver;
+/// Cached at viewWillAppear so cell rendering never rescans NAND.
+@property (nonatomic, strong) NSArray<NSNumber *> *installedTitles;
 - (NSString *)roomStatusText;
 - (void)refreshRoomSection;
 - (void)refreshRoomSectionIfChanged;
@@ -34,6 +36,7 @@
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    self.installedTitles = MKCoreSession.systemTitlesInstalled;
     [self.tableView reloadData];
     // Room state changes asynchronously (join success/failure, members);
     // refresh the status row while visible and surface join errors.
@@ -102,14 +105,17 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     // 0 system files, 1 auto save, 2 room, 3 online, 4 appearance,
     // 5 controls, 6 iCloud sync, 7 rewind, 8 about
-    return section == 0 ? 2
-        : (section == 1 ? 1
-        : (section == 3 ? 6
-        : (section == 4 ? 3
-        : (section == 5 ? 5
-        : (section == 6 ? 3
-        : (section == 7 ? 3
-        : (section == 8 ? 2 : 5)))))));
+    switch (section) {
+    case 0: return 2;
+    case 1: return 1;
+    case 2: return 6; // username, host, join, leave, status, participants
+    case 3: return 9; // status, LLE x2, Artic x2, HOME Menu, guide, region, reset
+    case 4: return 3;
+    case 5: return 5;
+    case 6: return 3;
+    case 7: return 3;
+    default: return 2;
+    }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -168,6 +174,7 @@
     // rows; always reset so unrelated rows never inherit it.
     cell.textLabel.enabled = YES;
     cell.detailTextLabel.enabled = YES;
+    cell.textLabel.textColor = UIColor.labelColor;
     cell.imageView.image = nil;
     if (indexPath.section == 0 && indexPath.row == 0) {
         cell.textLabel.text = @"aes_keys.txt";
@@ -547,13 +554,26 @@
         text.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         text.editable = NO;
         text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        NSURL *notices = [NSBundle.mainBundle URLForResource:@"THIRD_PARTY_NOTICES"
-                                               withExtension:@"md"];
-        text.text = notices
-            ? [NSString stringWithContentsOfURL:notices
-                                       encoding:NSUTF8StringEncoding
-                                          error:nil]
-            : @"GPLv3+";
+        NSMutableString *combined = [NSMutableString string];
+        for (NSArray<NSString *> *resource in @[
+                 @[@"THIRD_PARTY_NOTICES", @"md"],
+                 @[@"LICENSE", @""],
+                 @[@"ThirdPartyLicenses", @"txt"]]) {
+            NSURL *url = [NSBundle.mainBundle
+                URLForResource:resource[0]
+                 withExtension:resource[1].length ? resource[1] : nil];
+            NSString *contents = url
+                ? [NSString stringWithContentsOfURL:url
+                                           encoding:NSUTF8StringEncoding
+                                              error:nil]
+                : nil;
+            if (contents.length) {
+                if (combined.length)
+                    [combined appendString:@"\n\n========================================\n\n"];
+                [combined appendString:contents];
+            }
+        }
+        text.text = combined.length ? combined : @"GPLv3+";
         [vc.view addSubview:text];
         [self.navigationController pushViewController:vc animated:YES];
     }
@@ -596,6 +616,44 @@
                   style:UIAlertActionStyleDefault
                 handler:^(__unused UIAlertAction *action) {
                     handler(weakAlert.textFields.firstObject.text ?: @"");
+                }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+/// Alert with several text fields; handler receives their texts in order.
+- (void)promptFieldsWithTitle:(NSString *)title
+                       message:(NSString *)message
+                        fields:(NSArray<NSDictionary<NSString *, NSString *> *> *)fields
+                       handler:(void (^)(NSArray<NSString *> *))handler {
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:title
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    for (NSDictionary<NSString *, NSString *> *field in fields) {
+        [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+            textField.placeholder = field[@"placeholder"];
+            textField.text = field[@"initial"];
+            textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            textField.autocorrectionType = UITextAutocorrectionTypeNo;
+            if ([field[@"secure"] isEqualToString:@"1"])
+                textField.secureTextEntry = YES;
+            if ([field[@"numeric"] isEqualToString:@"1"])
+                textField.keyboardType = UIKeyboardTypeNumberPad;
+        }];
+    }
+    [alert addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                  style:UIAlertActionStyleCancel
+                handler:nil]];
+    __weak UIAlertController *weakAlert = alert;
+    [alert addAction:[UIAlertAction
+        actionWithTitle:@"OK"
+                  style:UIAlertActionStyleDefault
+                handler:^(__unused UIAlertAction *action) {
+                    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+                    for (UITextField *field in weakAlert.textFields)
+                        [texts addObject:field.text ?: @""];
+                    handler(texts);
                 }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -644,13 +702,25 @@
 
 - (void)configureRoomCell:(UITableViewCell *)cell row:(NSInteger)row {
     NSArray<NSString *> *titles = @[@"room.username", @"room.host", @"room.join",
-                                    @"room.leave", @"room.status"];
+                                    @"room.leave", @"room.status",
+                                    @"room.participants"];
     cell.textLabel.text = NSLocalizedString(titles[(NSUInteger)row], nil);
     cell.detailTextLabel.text = nil;
     if (row == 0) {
         cell.textLabel.enabled = YES;
         cell.detailTextLabel.text = MKCoreSession.roomUsername;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if (row == 5) {
+        NSInteger count = MKCoreSession.sharedSession.roomMemberCount;
+        cell.textLabel.enabled = count > 0;
+        cell.detailTextLabel.text = count > 0
+            ? [NSString stringWithFormat:@"%ld", (long)count] : nil;
+        cell.accessoryType = count > 0
+            ? UITableViewCellAccessoryDisclosureIndicator
+            : UITableViewCellAccessoryNone;
+        cell.selectionStyle = count > 0
+            ? UITableViewCellSelectionStyleDefault
+            : UITableViewCellSelectionStyleNone;
     } else if (row == 4) {
         cell.textLabel.enabled = YES;
         cell.detailTextLabel.text = [self roomStatusText];
@@ -674,45 +744,78 @@
     if (row == 3 && idle) return;
     if (row == 0) {
         [self promptTextWithTitle:NSLocalizedString(@"room.username", nil)
-                          message:nil
+                          message:NSLocalizedString(@"room.username.invalid", nil)
                       placeholder:@"Mikan3D"
                           initial:MKCoreSession.roomUsername
                           handler:^(NSString *text) {
-                              [MKCoreSession setRoomUsername:text];
-                              [weakSelf refreshRoomSection];
-                          }];
-    } else if (row == 1) {
-        NSString *error = nil;
-        BOOL ok = [MKCoreSession.sharedSession
-            hostRoomWithName:[NSString stringWithFormat:@"%@ (Mikan3D)",
-                                                        MKCoreSession.roomUsername]
-                        port:24872
-                  maxPlayers:16
-                       error:&error];
-        if (!ok) {
-            [self showAlertWithTitle:NSLocalizedString(@"room.host", nil)
-                             message:error];
-        }
-        [self refreshRoomSection];
-    } else if (row == 2) {
-        [self promptTextWithTitle:NSLocalizedString(@"room.join", nil)
-                          message:NSLocalizedString(@"room.join.message", nil)
-                      placeholder:@"192.168.1.10"
-                          initial:[NSUserDefaults.standardUserDefaults
-                                      stringForKey:@"MKRoomLastAddress"]
-                          handler:^(NSString *text) {
-                              [NSUserDefaults.standardUserDefaults
-                                  setObject:text forKey:@"MKRoomLastAddress"];
-                              NSString *error = nil;
-                              BOOL ok = [MKCoreSession.sharedSession
-                                  joinRoomAtAddress:text port:24872 error:&error];
-                              if (!ok) {
+                              if (![MKCoreSession setRoomUsername:text]) {
                                   [weakSelf showAlertWithTitle:
-                                                NSLocalizedString(@"room.join", nil)
-                                                       message:error];
+                                      NSLocalizedString(@"room.username", nil)
+                                      message:NSLocalizedString(
+                                          @"room.username.invalid", nil)];
                               }
                               [weakSelf refreshRoomSection];
                           }];
+    } else if (row == 1) {
+        NSString *defaultName = [NSString stringWithFormat:@"%@ (Mikan3D)",
+                                                           MKCoreSession.roomUsername];
+        [self promptFieldsWithTitle:NSLocalizedString(@"room.host", nil)
+                            message:nil
+                             fields:@[
+            @{@"placeholder": NSLocalizedString(@"room.name", nil),
+              @"initial": defaultName},
+            @{@"placeholder": NSLocalizedString(@"room.password", nil),
+              @"secure": @"1"},
+            @{@"placeholder": NSLocalizedString(@"room.maxPlayers", nil),
+              @"initial": @"16", @"numeric": @"1"},
+        ] handler:^(NSArray<NSString *> *texts) {
+            NSInteger maxPlayers = texts[2].integerValue;
+            if (maxPlayers < 2) maxPlayers = 2;
+            if (maxPlayers > 16) maxPlayers = 16;
+            NSString *error = nil;
+            BOOL ok = [MKCoreSession.sharedSession
+                hostRoomWithName:texts[0]
+                        password:texts[1]
+                            port:24872
+                      maxPlayers:maxPlayers
+                           error:&error];
+            if (!ok) {
+                [weakSelf showAlertWithTitle:NSLocalizedString(@"room.host", nil)
+                                     message:error];
+            }
+            [weakSelf refreshRoomSection];
+        }];
+    } else if (row == 2) {
+        [self promptFieldsWithTitle:NSLocalizedString(@"room.join", nil)
+                            message:NSLocalizedString(@"room.join.message", nil)
+                             fields:@[
+            @{@"placeholder": @"192.168.1.10",
+              @"initial": [NSUserDefaults.standardUserDefaults
+                              stringForKey:@"MKRoomLastAddress"] ?: @""},
+            @{@"placeholder": NSLocalizedString(@"room.password", nil),
+              @"secure": @"1"},
+        ] handler:^(NSArray<NSString *> *texts) {
+            NSString *error = nil;
+            BOOL ok = [MKCoreSession.sharedSession
+                joinRoomAtAddress:texts[0] password:texts[1]
+                             port:24872 error:&error];
+            if (ok) {
+                [NSUserDefaults.standardUserDefaults
+                    setObject:texts[0] forKey:@"MKRoomLastAddress"];
+            } else {
+                [weakSelf showAlertWithTitle:
+                              NSLocalizedString(@"room.join", nil)
+                                     message:error];
+            }
+            [weakSelf refreshRoomSection];
+        }];
+    } else if (row == 5) {
+        NSArray<NSString *> *names =
+            MKCoreSession.sharedSession.roomParticipantNames;
+        [self showAlertWithTitle:NSLocalizedString(@"room.participants", nil)
+                         message:names.count
+                             ? [names componentsJoinedByString:@"\n"]
+                             : NSLocalizedString(@"room.participants.empty", nil)];
     } else if (row == 3) {
         // Leaving as host closes the room for everyone; confirm either way.
         BOOL hosting =
@@ -803,17 +906,47 @@
         cell.accessoryView = toggle;
         return;
     }
-    NSArray<NSNumber *> *installed = MKCoreSession.systemTitlesInstalled;
+    NSArray<NSNumber *> *installed =
+        self.installedTitles ?: MKCoreSession.systemTitlesInstalled;
     if (row == 3 || row == 4) {
         cell.textLabel.text = NSLocalizedString(
             row == 3 ? @"online.articOld" : @"online.articNew", nil);
-        cell.detailTextLabel.text =
-            installed[(NSUInteger)(row - 3)].boolValue
-                ? NSLocalizedString(@"online.installed", nil)
-                : NSLocalizedString(@"online.notInstalled", nil);
-    } else {
+        // New 3DS setup is disabled until the Old setup is installed:
+        // running it first leaves an incomplete system-file set.
+        BOOL newBlocked = row == 4 && !installed[0].boolValue;
+        cell.textLabel.enabled = !newBlocked;
+        cell.detailTextLabel.enabled = !newBlocked;
+        cell.detailTextLabel.text = newBlocked
+            ? NSLocalizedString(@"online.artic.newNeedsOld", nil)
+            : (installed[(NSUInteger)(row - 3)].boolValue
+                   ? NSLocalizedString(@"online.installed", nil)
+                   : NSLocalizedString(@"online.notInstalled", nil));
+        cell.selectionStyle = newBlocked
+            ? UITableViewCellSelectionStyleNone
+            : UITableViewCellSelectionStyleDefault;
+        cell.accessoryType = newBlocked
+            ? UITableViewCellAccessoryNone
+            : UITableViewCellAccessoryDisclosureIndicator;
+        return;
+    }
+    if (row == 5) {
         cell.textLabel.text = NSLocalizedString(@"online.homeMenu", nil);
         cell.detailTextLabel.text = nil;
+    } else if (row == 6) {
+        cell.textLabel.text = NSLocalizedString(@"online.pretendoGuide", nil);
+        cell.detailTextLabel.text = nil;
+    } else if (row == 7) {
+        cell.textLabel.text = NSLocalizedString(@"online.region", nil);
+        NSInteger region = MKCoreSession.systemRegion;
+        NSArray<NSString *> *regions = @[@"JPN", @"USA", @"EUR", @"AUS",
+                                         @"CHN", @"KOR", @"TWN"];
+        cell.detailTextLabel.text = region < 0
+            ? NSLocalizedString(@"online.region.auto", nil)
+            : regions[(NSUInteger)region];
+    } else {
+        cell.textLabel.text = NSLocalizedString(@"online.resetSystem", nil);
+        cell.detailTextLabel.text = nil;
+        cell.textLabel.textColor = UIColor.systemRedColor;
     }
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 }
@@ -853,36 +986,50 @@
         [self showSystemFileIssues];
     } else if (row == 3 || row == 4) {
         BOOL new3DS = row == 4;
-        [self promptTextWithTitle:NSLocalizedString(
-                                      new3DS ? @"online.articNew" : @"online.articOld", nil)
-                          message:NSLocalizedString(@"online.artic.message", nil)
-                      placeholder:@"192.168.1.10"
-                          initial:[NSUserDefaults.standardUserDefaults
-                                      stringForKey:@"MKArticLastAddress"]
-                          handler:^(NSString *text) {
-                              [NSUserDefaults.standardUserDefaults
-                                  setObject:text forKey:@"MKArticLastAddress"];
-                              NSString *path = [MKCoreSession
-                                  articSetupPathForAddress:text new3DS:new3DS];
-                              MKPlayViewController *play =
-                                  [[MKPlayViewController alloc] initWithBootPath:path];
-                              [weakSelf presentViewController:play
-                                                     animated:YES
-                                                   completion:nil];
-                          }];
+        NSArray<NSNumber *> *installed =
+            self.installedTitles ?: MKCoreSession.systemTitlesInstalled;
+        if (new3DS && !installed[0].boolValue) {
+            [self showAlertWithTitle:NSLocalizedString(@"online.articNew", nil)
+                             message:NSLocalizedString(
+                                         @"online.artic.newNeedsOld", nil)];
+            return;
+        }
+        // Pre-Artic warning: console-unique data, no simultaneous
+        // online use with the real console, Luma requirement, tool.
+        UIAlertController *warning = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(
+                                         new3DS ? @"online.articNew"
+                                                : @"online.articOld", nil)
+                             message:NSLocalizedString(
+                                         @"online.artic.warning", nil)
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [warning addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                      style:UIAlertActionStyleCancel handler:nil]];
+        [warning addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"online.artic.continue", nil)
+                      style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *a) {
+                        [weakSelf promptArticAddressNew3DS:new3DS];
+                    }]];
+        [self presentViewController:warning animated:YES completion:nil];
     } else if (row == 5) {
         NSArray<NSString *> *regions = @[@"JPN", @"USA", @"EUR", @"AUS",
                                          @"CHN", @"KOR", @"TWN"];
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
         BOOL anyRegion = NO;
-        for (NSInteger i = 0; i < (NSInteger)regions.count; i++)
-            if ([MKCoreSession homeMenuPathForRegion:i]) anyRegion = YES;
+        for (NSInteger i = 0; i < (NSInteger)regions.count; i++) {
+            NSString *path = [MKCoreSession homeMenuPathForRegion:i] ?: @"";
+            [paths addObject:path];
+            if (path.length) anyRegion = YES;
+        }
         UIAlertController *sheet = [UIAlertController
             alertControllerWithTitle:NSLocalizedString(@"online.homeMenu", nil)
                              message:anyRegion ? nil
                                                : [self systemFileIssuesDetailText]
                       preferredStyle:UIAlertControllerStyleActionSheet];
         for (NSInteger i = 0; i < (NSInteger)regions.count; i++) {
-            NSString *path = [MKCoreSession homeMenuPathForRegion:i];
+            NSString *path = paths[(NSUInteger)i];
             UIAlertAction *action = [UIAlertAction
                 actionWithTitle:regions[(NSUInteger)i]
                           style:UIAlertActionStyleDefault
@@ -893,7 +1040,7 @@
                                                    animated:YES
                                                  completion:nil];
                         }];
-            action.enabled = path != nil;
+            action.enabled = path.length > 0;
             [sheet addAction:action];
         }
         [sheet addAction:[UIAlertAction
@@ -905,7 +1052,125 @@
             CGRectMake(CGRectGetMidX(self.view.bounds),
                        CGRectGetMidY(self.view.bounds), 1, 1);
         [self presentViewController:sheet animated:YES completion:nil];
+    } else if (row == 6) {
+        UIViewController *vc = [UIViewController new];
+        vc.title = NSLocalizedString(@"online.pretendoGuide", nil);
+        vc.view.backgroundColor = UIColor.systemBackgroundColor;
+        UITextView *text = [[UITextView alloc] initWithFrame:vc.view.bounds];
+        text.autoresizingMask =
+            UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        text.editable = NO;
+        text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        text.text = NSLocalizedString(@"online.pretendoGuide.body", nil);
+        [vc.view addSubview:text];
+        [self.navigationController pushViewController:vc animated:YES];
+    } else if (row == 7) {
+        NSArray<NSString *> *regions = @[@"JPN", @"USA", @"EUR", @"AUS",
+                                         @"CHN", @"KOR", @"TWN"];
+        UIAlertController *sheet = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"online.region", nil)
+                             message:nil
+                      preferredStyle:UIAlertControllerStyleActionSheet];
+        for (NSInteger i = -1; i < (NSInteger)regions.count; i++) {
+            NSString *title = i < 0
+                ? NSLocalizedString(@"online.region.auto", nil)
+                : regions[(NSUInteger)i];
+            NSString *marked = [NSString stringWithFormat:@"%@%@",
+                i == MKCoreSession.systemRegion ? @"✓ " : @"　", title];
+            [sheet addAction:[UIAlertAction
+                actionWithTitle:marked
+                          style:UIAlertActionStyleDefault
+                        handler:^(__unused UIAlertAction *a) {
+                            [MKCoreSession setSystemRegion:i];
+                            [weakSelf.tableView
+                                reloadRowsAtIndexPaths:@[[NSIndexPath
+                                    indexPathForRow:7 inSection:3]]
+                                      withRowAnimation:
+                                          UITableViewRowAnimationNone];
+                        }]];
+        }
+        [sheet addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                      style:UIAlertActionStyleCancel
+                    handler:nil]];
+        sheet.popoverPresentationController.sourceView = self.view;
+        sheet.popoverPresentationController.sourceRect =
+            CGRectMake(CGRectGetMidX(self.view.bounds),
+                       CGRectGetMidY(self.view.bounds), 1, 1);
+        [self presentViewController:sheet animated:YES completion:nil];
+    } else if (row == 8) {
+        if (MKCoreSession.sharedSession.running) {
+            [self showAlertWithTitle:NSLocalizedString(@"online.resetSystem", nil)
+                             message:NSLocalizedString(
+                                         @"online.resetSystem.failed", nil)];
+            return;
+        }
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"online.resetSystem", nil)
+                             message:NSLocalizedString(
+                                         @"online.resetSystem.message", nil)
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                      style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"online.resetSystem", nil)
+                      style:UIAlertActionStyleDestructive
+                    handler:^(__unused UIAlertAction *a) {
+                        NSString *backup =
+                            [MKLibrary.sharedLibrary resetSystemFiles];
+                        [MKCoreSession invalidateSystemTitlesCache];
+                        weakSelf.installedTitles =
+                            MKCoreSession.systemTitlesInstalled;
+                        [weakSelf.tableView
+                            reloadSections:[NSIndexSet indexSetWithIndex:3]
+                          withRowAnimation:UITableViewRowAnimationNone];
+                        [weakSelf showAlertWithTitle:
+                            NSLocalizedString(@"online.resetSystem", nil)
+                            message:backup
+                                ? [NSString stringWithFormat:
+                                      NSLocalizedString(
+                                          @"online.resetSystem.done", nil),
+                                      backup]
+                                : NSLocalizedString(
+                                      @"online.resetSystem.failed", nil)];
+                    }]];
+        [self presentViewController:alert animated:YES completion:nil];
     }
+}
+
+- (void)promptArticAddressNew3DS:(BOOL)new3DS {
+    __weak MKSettingsViewController *weakSelf = self;
+    [self promptTextWithTitle:NSLocalizedString(
+                                  new3DS ? @"online.articNew" : @"online.articOld", nil)
+                      message:NSLocalizedString(@"online.artic.message", nil)
+                  placeholder:@"192.168.1.10"
+                      initial:[NSUserDefaults.standardUserDefaults
+                                  stringForKey:@"MKArticLastAddress"]
+                      handler:^(NSString *text) {
+                          NSString *host =
+                              [MKCoreSession normalizedHostAddress:text];
+                          NSString *path = host
+                              ? [MKCoreSession articSetupPathForAddress:host
+                                                                 new3DS:new3DS]
+                              : nil;
+                          if (!path) {
+                              [weakSelf showAlertWithTitle:
+                                  NSLocalizedString(
+                                      new3DS ? @"online.articNew"
+                                             : @"online.articOld", nil)
+                                  message:NSLocalizedString(
+                                      @"online.artic.invalidAddress", nil)];
+                              return;
+                          }
+                          [NSUserDefaults.standardUserDefaults
+                              setObject:host forKey:@"MKArticLastAddress"];
+                          MKPlayViewController *play =
+                              [[MKPlayViewController alloc] initWithBootPath:path];
+                          [weakSelf presentViewController:play
+                                                 animated:YES
+                                               completion:nil];
+                      }];
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
