@@ -663,8 +663,8 @@ void PrepareUserDirectory() {
     // limiter sleep, and reacquires it immediately, so a try-locking
     // governor thread (lower QoS) starves and stats stayed zero.
     std::mutex _perfStatsMutex;
-    Core::PerfStats::Results _latestStats{};
-    u64 _statsSequence = 0;
+    Core::PerfStats::Results _latestStats;
+    u64 _statsSequence;
     std::atomic<int> _currentFactor;
     std::atomic<int> _pendingFactor; // governor -> emu thread, 0 = none
     CGSize _pixelSize;
@@ -678,6 +678,18 @@ void PrepareUserDirectory() {
         _loaded = false;
         _stateOpPending = false;
         _screenshotPending = false;
+        // ObjC ivar blocks reject brace/default initializers; Results
+        // members have no defaults, so value-initialize explicitly.
+        _latestStats = {};
+        _statsSequence = 0;
+        _perfSpeed = 0;
+        _perfGameFps = 0;
+        _perfFrametimeMs = 0;
+        _perfGpuMs = 0;
+        _perfSwapMs = 0;
+        _perfFactor = 0;
+        _currentFactor = 0;
+        _pendingFactor = 0;
     }
     return self;
 }
