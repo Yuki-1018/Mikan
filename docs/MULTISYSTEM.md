@@ -34,9 +34,9 @@ cores; accuracy and completeness over speed of delivery.
 | NES | Mesen | GPLv3 | full speed | stage 1 |
 | SNES | bsnes | GPLv3 | full speed (balanced) | stage 1 |
 | DS | melonDS DS | GPLv3 | full speed native res | stage 2 |
-| N64 | Mupen64Plus-Next (cached interpreter) | GPL-2.0-or-later | mostly full speed, GLideN64 low res | stage 2 |
-| PS1 | SwanStation (interpreter) | GPLv3 | full speed | stage 2 |
-| PSP | PPSSPP (IR interpreter) | GPL-2.0-or-later | near full speed (App Store build proves it) | stage 2 |
+| N64 | Mupen64Plus-Next (cached interpreter) | GPL-2.0-or-later | mostly full speed, GLideN64 low res | stage 2, bundled |
+| PS1 | SwanStation (interpreter) | GPLv3 | full speed | stage 2, bundled |
+| PSP | PPSSPP (IR interpreter) | GPL-2.0-or-later | near full speed (App Store build proves it) | stage 2, bundled |
 | GC/Wii | Dolphin (Cached Interpreter) | GPL-2.0-or-later | ~50% in heavy titles even on flagship; experimental | stage 3 |
 | PS2 | ARMSX2/PCSX2 interpreter | GPL-3.0 | mostly too slow without JIT; experimental | stage 3 |
 | Wii U | Cemu/MeloCafe | MPL-2.0 | interpreter extremely slow; experimental | stage 3 |
@@ -69,9 +69,20 @@ FastInterp, PPSSPP IR interpreter are the proof points).
 ## Stages
 
 1. libretro host + mGBA + Mesen + bsnes (this change).
-2. melonDS DS, Mupen64Plus-Next, SwanStation, PPSSPP (HW-render cores
-   need Metal/MoltenVK host work).
-3. Dolphin, ARMSX2, Cemu as clearly-labelled experimental systems.
+2. melonDS DS, Mupen64Plus-Next, SwanStation, PPSSPP. HW-render host
+   implemented as OpenGL ES 3 FBO + readback into the Metal presenter
+   (SET_HW_RENDER, disk control, rewind ring buffer, per-system touch
+   layouts incl. analog sticks, video filters, skin import).
+3. Dolphin (GC/Wii) attempted as an optional experimental core: the
+   build is non-fatal and GC/Wii only appear in-app if the framework
+   was actually produced (MKSystemRegistry hides absent cores), with
+   an experimental label in the library. ARMSX2 (PS2) and Cemu
+   (Wii U) researched 2026-12-18: no iOS libretro core builds exist,
+   EE interpreter alone exceeds the frame budget, Cemu interpreter is
+   debug-grade and needs the increased-memory entitlement; neither is
+   bundled rather than shipped fake. Revisit if upstream iOS cores
+   appear. RetroAchievements and native online beyond 3DS
+   (WFC replacements, PSP adhoc, PS2 DEV9) remain unimplemented.
 
 ## Settings organization
 

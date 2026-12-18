@@ -385,11 +385,16 @@
     NSNumber *size = nil;
     [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     NSString *publisher = [MKCoreSession publisherForGameURL:url];
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@ · %@",
+    MKSystem *gameSystem = [MKSystemRegistry systemForFileURL:url];
+    NSString *experimental = gameSystem.experimental
+        ? [NSString stringWithFormat:@" · %@",
+              NSLocalizedString(@"retro.experimental", nil)] : @"";
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@ · %@%@",
         publisher ? [publisher stringByAppendingString:@" · "] : @"",
         url.pathExtension.uppercaseString,
         [NSByteCountFormatter stringFromByteCount:size.longLongValue
-                                       countStyle:NSByteCountFormatterCountStyleFile]];
+                                       countStyle:NSByteCountFormatterCountStyleFile],
+        experimental];
     // Custom cover art if the user set one, else the SMDH icon.
     // Cached; loaded off the main thread (encrypted titles need key
     // work) and applied only if the cell still shows this game.
