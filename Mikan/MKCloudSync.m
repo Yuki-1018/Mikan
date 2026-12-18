@@ -944,7 +944,7 @@ static BOOL MKIsValidSyncPath(NSString *rel) {
                               1000.0))])
         return entry[@"hash"];
     NSURL *url = info[@"url"];
-    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtURL:url
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingFromURL:url
                                                               error:nil];
     if (!handle) return nil;
     CC_SHA256_CTX ctx;
