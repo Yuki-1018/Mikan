@@ -866,6 +866,37 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                            selector:@selector(appDidBecomeActive)
                                                name:UIApplicationDidBecomeActiveNotification
                                              object:nil];
+    // Room errors/disconnects must surface during gameplay too, not
+    // only in Settings (which is not visible while playing).
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(roomError:)
+                                               name:@"MKRoomErrorNotification"
+                                             object:nil];
+}
+
+- (void)roomError:(NSNotification *)note {
+    if (self.editOnly || !self.view.window) return;
+    NSString *message = note.userInfo[@"message"];
+    if (!message.length) return;
+    [MKCoreSession.sharedSession setPaused:YES];
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:NSLocalizedString(@"settings.room", nil)
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.close", nil)
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                                [MKCoreSession.sharedSession setPaused:NO];
+                                            }]];
+    if (self.presentedViewController) {
+        // e.g. the pause menu is up; replace it with the error so the
+        // disconnect is never silently swallowed.
+        [self dismissViewControllerAnimated:NO completion:^{
+            [self presentViewController:alert animated:YES completion:nil];
+        }];
+    } else {
+        [self presentViewController:alert animated:YES completion:nil];
+    }
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -924,6 +955,12 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                                           error:&error];
     }
     if (started) {
+        // Artic setup transfers system files and HOME Menu sessions
+        // are long, hands-off operations: keep the screen awake so
+        // iOS does not sleep mid-transfer. Restored in quit.
+        if (MKCoreSession.sharedSession.articSession ||
+            MKCoreSession.sharedSession.homeMenuSession)
+            UIApplication.sharedApplication.idleTimerDisabled = YES;
         [self applyPerGameSettings];
         // External display already connected: attach + present.
         [MKExternalDisplay.sharedDisplay refresh];
@@ -1001,6 +1038,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
         [RPScreenRecorder.sharedRecorder stopRecordingWithHandler:nil];
     }
     [NSNotificationCenter.defaultCenter removeObserver:self];
+    UIApplication.sharedApplication.idleTimerDisabled = NO;
     [self.motionManager stopDeviceMotionUpdates];
     [MKCoreSession.sharedSession stop];
     MKCoreSession.sharedSession.onError = nil;
@@ -1783,9 +1821,14 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 
 - (void)confirmQuit {
     // Game is paused by showMenu; cancelling resumes play.
+    MKCoreSession *session = MKCoreSession.sharedSession;
+    NSString *messageKey = session.articSession
+        ? @"confirm.quit.articMessage"
+        : (session.homeMenuSession ? @"confirm.quit.homeMenuMessage"
+                                   : @"confirm.quit.message");
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:NSLocalizedString(@"confirm.quit.title", nil)
-                         message:NSLocalizedString(@"confirm.quit.message", nil)
+                         message:NSLocalizedString(messageKey, nil)
                   preferredStyle:UIAlertControllerStyleAlert];
     __weak MKPlayViewController *weakSelf = self;
     [alert addAction:[UIAlertAction
@@ -2154,6 +2197,29 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 }
 
 - (void)stateMenuSaving:(BOOL)saving {
+    // Refuse up front (with the reason) where save states cannot
+    // work: online LLE, Artic setup, HOME Menu, or a Room. The core
+    // enforces the same check in saveStateSlot:/loadStateSlot:.
+    MKCoreSession *session = MKCoreSession.sharedSession;
+    NSString *blockedKey = session.articSession ? @"state.error.artic"
+        : session.homeMenuSession ? @"state.error.homeMenu"
+        : MKCoreSession.onlineLLEEnabled ? @"state.error.onlineLLE"
+        : session.roomState != MKRoomStateIdle ? @"state.error.room"
+        : nil;
+    if (blockedKey) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:NSLocalizedString(@"state.error.title", nil)
+                             message:NSLocalizedString(blockedKey, nil)
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"common.close", nil)
+                      style:UIAlertActionStyleDefault
+                    handler:^(UIAlertAction *a) {
+                        [MKCoreSession.sharedSession setPaused:NO];
+                    }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     // Emulation stays paused while picking; unpause before save/load
     // so the thumbnail screenshot gets a rendered frame and the core
     // can process the signal in RunLoop.

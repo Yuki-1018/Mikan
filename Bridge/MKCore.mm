@@ -462,6 +462,8 @@ static void EnsureNetworkInit() {
                     key = @"room.error.kicked"; break;
                 case Network::RoomMember::Error::LostConnection:
                     key = @"room.error.lost"; break;
+                case Network::RoomMember::Error::RoomIsFull:
+                    key = @"room.error.roomFull"; break;
                 default:
                     key = @"room.error.unknown"; break;
                 }
@@ -527,6 +529,13 @@ void ApplyMaxPerformanceSettings() {
     v.lle_applets.SetValue([defaults boolForKey:@"MKLLEApplets"]);
     v.enable_required_online_lle_modules.SetValue(
         [defaults boolForKey:@"MKOnlineLLEModules"]);
+    // System region: -1 = auto (from game), 0-6 = JPN..TWN. The core
+    // setting is switchable; SetValue sets the global value, which is
+    // what applies unless a per-program override exists.
+    NSInteger region = [defaults objectForKey:@"MKSystemRegion"]
+                           ? [defaults integerForKey:@"MKSystemRegion"] : -1;
+    if (region < -1 || region > 6) region = -1;
+    v.region_value.SetValue((s32)region);
     v.deterministic_async_operations.SetValue(false);
     v.async_fs_operations.SetValue(true);
     v.enable_dsp_lle_jit.SetValue(false);
@@ -574,73 +583,103 @@ void RegisterFactoriesOnce() {
 }
 
 // Point the core user dir at Documents/Core (Files-visible, so system
-// files can be placed manually), with cheats/states
-// symlinked into user-visible Documents, and keys.txt copied to sysdata.
+// files can be placed manually), with cheats/states symlinked into
+// user-visible Documents, and keys.txt copied to sysdata when changed.
 void PrepareUserDirectory() {
     MKLibrary* library = MKLibrary.sharedLibrary;
     [library prepareDirectories];
     NSFileManager* fm = NSFileManager.defaultManager;
     NSURL* core = library.coreUserDirectory;
-    auto link = [&](NSString* name, NSURL* target) {
-        NSURL* dest = [core URLByAppendingPathComponent:name];
-        BOOL isDir = NO;
-        if ([fm fileExistsAtPath:dest.path isDirectory:&isDir]) {
-            NSString* linkTarget = [fm destinationOfSymbolicLinkAtPath:dest.path error:nil];
-            if ([linkTarget isEqualToString:target.path]) return;
-            if (!linkTarget && isDir) {
-                // A real directory (e.g. from an older build): move its
-                // contents into the target instead of deleting user data.
-                for (NSString* item in [fm contentsOfDirectoryAtPath:dest.path error:nil]) {
-                    NSURL* from = [dest URLByAppendingPathComponent:item];
-                    NSURL* to = [target URLByAppendingPathComponent:item];
-                    if (![fm fileExistsAtPath:to.path])
-                        [fm moveItemAtURL:from toURL:to error:nil];
+    // Heavy one-time setup (symlinks, directory creation, backup
+    // exclusion, log rotation) runs once per process. This function is
+    // called from Settings cell rendering (systemTitlesInstalled /
+    // homeMenuPathForRegion), so repeat calls must stay cheap: only
+    // the user-path assignment and the keys check below run every time.
+    static std::once_flag once;
+    std::call_once(once, [&] {
+        auto link = [&](NSString* name, NSURL* target) {
+            NSURL* dest = [core URLByAppendingPathComponent:name];
+            BOOL isDir = NO;
+            if ([fm fileExistsAtPath:dest.path isDirectory:&isDir]) {
+                NSString* linkTarget = [fm destinationOfSymbolicLinkAtPath:dest.path error:nil];
+                if ([linkTarget isEqualToString:target.path]) return;
+                if (!linkTarget && isDir) {
+                    // A real directory (e.g. from an older build): move its
+                    // contents into the target instead of deleting user data.
+                    for (NSString* item in [fm contentsOfDirectoryAtPath:dest.path error:nil]) {
+                        NSURL* from = [dest URLByAppendingPathComponent:item];
+                        NSURL* to = [target URLByAppendingPathComponent:item];
+                        if (![fm fileExistsAtPath:to.path])
+                            [fm moveItemAtURL:from toURL:to error:nil];
+                    }
                 }
+                [fm removeItemAtURL:dest error:nil];
             }
-            [fm removeItemAtURL:dest error:nil];
+            [fm createSymbolicLinkAtURL:dest withDestinationURL:target error:nil];
+        };
+        link(@"cheats", library.cheatsDirectory);
+        link(@"states", library.statesDirectory);
+        std::string root = core.path.UTF8String;
+        if (root.empty() || root.back() != '/') root += '/';
+        FileUtil::SetUserPath(root);
+        // Create every directory the core may write to (SD card, NAND,
+        // extdata parents, cache, sysdata) up front so SD-card-using games
+        // never hit a missing-directory failure mid-boot.
+        for (auto dir : {FileUtil::UserPath::SysDataDir, FileUtil::UserPath::CacheDir,
+                         FileUtil::UserPath::SDMCDir, FileUtil::UserPath::NANDDir,
+                         FileUtil::UserPath::ConfigDir, FileUtil::UserPath::LoadDir,
+                         FileUtil::UserPath::DumpDir, FileUtil::UserPath::LogDir}) {
+            FileUtil::CreateFullPath(FileUtil::GetUserPath(dir));
         }
-        [fm createSymbolicLinkAtURL:dest withDestinationURL:target error:nil];
-    };
-    link(@"cheats", library.cheatsDirectory);
-    link(@"states", library.statesDirectory);
-
+        // Keep regenerable cache out of iCloud backup, but leave the SD card
+        // (game saves) backed up so data survives a device loss.
+        NSURL* cacheDir = [NSURL fileURLWithPath:[NSString stringWithUTF8String:
+            FileUtil::GetUserPath(FileUtil::UserPath::CacheDir).c_str()]];
+        [cacheDir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+        [core setResourceValue:@NO forKey:NSURLIsExcludedFromBackupKey error:nil];
+        // Cap core log growth over long sessions: rotate away >5MB logs.
+        NSURL* logDir = [NSURL fileURLWithPath:[NSString stringWithUTF8String:
+            FileUtil::GetUserPath(FileUtil::UserPath::LogDir).c_str()]];
+        for (NSURL* file in [fm contentsOfDirectoryAtURL:logDir
+                              includingPropertiesForKeys:@[NSURLFileSizeKey]
+                                                 options:0
+                                                   error:nil]) {
+            NSNumber* size = nil;
+            [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+            if (size.longLongValue > 5 * 1024 * 1024)
+                [fm removeItemAtURL:file error:nil];
+        }
+    });
     std::string root = core.path.UTF8String;
     if (root.empty() || root.back() != '/') root += '/';
     FileUtil::SetUserPath(root);
-    // Create every directory the core may write to (SD card, NAND,
-    // extdata parents, cache, sysdata) up front so SD-card-using games
-    // never hit a missing-directory failure mid-boot.
-    for (auto dir : {FileUtil::UserPath::SysDataDir, FileUtil::UserPath::CacheDir,
-                     FileUtil::UserPath::SDMCDir, FileUtil::UserPath::NANDDir,
-                     FileUtil::UserPath::ConfigDir, FileUtil::UserPath::LoadDir,
-                     FileUtil::UserPath::DumpDir, FileUtil::UserPath::LogDir}) {
-        FileUtil::CreateFullPath(FileUtil::GetUserPath(dir));
-    }
-    // Keep regenerable cache out of iCloud backup, but leave the SD card
-    // (game saves) backed up so data survives a device loss.
-    NSURL* cacheDir = [NSURL fileURLWithPath:[NSString stringWithUTF8String:
-        FileUtil::GetUserPath(FileUtil::UserPath::CacheDir).c_str()]];
-    [cacheDir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
-    [core setResourceValue:@NO forKey:NSURLIsExcludedFromBackupKey error:nil];
-    // Cap core log growth over long sessions: rotate away >5MB logs.
-    NSURL* logDir = [NSURL fileURLWithPath:[NSString stringWithUTF8String:
-        FileUtil::GetUserPath(FileUtil::UserPath::LogDir).c_str()]];
-    for (NSURL* file in [fm contentsOfDirectoryAtURL:logDir
-                          includingPropertiesForKeys:@[NSURLFileSizeKey]
-                                             options:0
-                                               error:nil]) {
-        NSNumber* size = nil;
-        [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-        if (size.longLongValue > 5 * 1024 * 1024)
-            [fm removeItemAtURL:file error:nil];
-    }
-
+    // Copy the imported keys.txt into sysdata only when the imported
+    // file changed since the last copy (fingerprint: size + mtime).
+    // A manually placed/edited sysdata/keys.txt is therefore never
+    // overwritten by rendering Settings or starting a game; it is
+    // only replaced after the user re-imports keys. If sysdata has
+    // no keys.txt at all, the imported copy is restored.
     if (library.hasAESKeys) {
         NSURL* dest = [NSURL fileURLWithPath:
             [NSString stringWithUTF8String:
                 (FileUtil::GetUserPath(FileUtil::UserPath::SysDataDir) + "keys.txt").c_str()]];
-        [fm removeItemAtURL:dest error:nil];
-        [fm copyItemAtURL:library.aesKeysURL toURL:dest error:nil];
+        NSDictionary* srcAttrs =
+            [fm attributesOfItemAtPath:library.aesKeysURL.path error:nil];
+        NSString* fingerprint = [NSString stringWithFormat:@"%llu-%f",
+            srcAttrs.fileSize,
+            srcAttrs.fileModificationDate.timeIntervalSince1970];
+        NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+        BOOL destExists = [fm fileExistsAtPath:dest.path];
+        if (!destExists ||
+            ![fingerprint isEqualToString:
+                [defaults stringForKey:@"MKKeysCopiedFingerprint"]]) {
+            [fm createDirectoryAtURL:dest.URLByDeletingLastPathComponent
+         withIntermediateDirectories:YES attributes:nil error:nil];
+            [fm removeItemAtURL:dest error:nil];
+            if ([fm copyItemAtURL:library.aesKeysURL toURL:dest error:nil])
+                [defaults setObject:fingerprint
+                             forKey:@"MKKeysCopiedFingerprint"];
+        }
     }
 }
 
@@ -652,6 +691,9 @@ void PrepareUserDirectory() {
 - (void)saveNextAutoState;
 - (void)serviceRewindOnEmuThread;
 - (BOOL)rewindBlocked;
+/// Localized reason save states are unavailable in the current
+/// session (online LLE / Artic / HOME Menu / Room), nil when allowed.
+- (NSString *)stateBlockedReason;
 - (void)applyExternalDisplaySettings;
 @end
 
@@ -712,6 +754,8 @@ void PrepareUserDirectory() {
     std::atomic<bool> _rewindLoadPending;
     std::atomic<bool> _rewindCaptureFailed;
     std::atomic<bool> _rewindArtic;
+    std::atomic<bool> _bootArtic;
+    std::atomic<bool> _bootHomeMenu;
     double _nextRewindCapture; // emu thread only; 0 = unset
 }
 
@@ -746,6 +790,8 @@ void PrepareUserDirectory() {
         _rewindLoadPending = false;
         _rewindCaptureFailed = false;
         _rewindArtic = false;
+        _bootArtic = false;
+        _bootHomeMenu = false;
         _nextRewindCapture = 0;
         // The buffer is the largest discretionary allocation in the
         // app; under memory pressure drop the oldest half instead of
@@ -829,6 +875,10 @@ void PrepareUserDirectory() {
     _rewindCaptureFailed = false;
     // Artic loader: SupportsSaveStates() is false, so no snapshots.
     _rewindArtic = [bootPath hasPrefix:@"articin"];
+    _bootArtic = _rewindArtic.load();
+    // HOME Menu boots from the installed system title
+    // (nand/.../title/00040030/<region>/content/*.app).
+    _bootHomeMenu = [bootPath containsString:@"/title/00040030/"];
     _nextRewindCapture = 0;
     self.running = YES;
     self.titleID = [MKCoreSession titleIDForGameURL:[NSURL fileURLWithPath:bootPath]];
@@ -957,8 +1007,13 @@ void PrepareUserDirectory() {
                         BOOL enabled = [defaults objectForKey:@"MKAutoStateSave"]
                                            ? [defaults boolForKey:@"MKAutoStateSave"]
                                            : YES;
+                        // No auto-save while online LLE is on, in a
+                        // Room, or during Artic / HOME Menu sessions:
+                        // save states do not work there and the core
+                        // would only fail (or worse, half-write).
                         if (enabled && !self_->_stop.load() &&
-                            !self_->_stateOpPending.load()) {
+                            !self_->_stateOpPending.load() &&
+                            ![self_ stateBlockedReason]) {
                             MKCoreSession* session = self_;
                             dispatch_async(dispatch_get_main_queue(), ^{
                                 [session saveNextAutoState];
@@ -1212,6 +1267,14 @@ void PrepareUserDirectory() {
     self.running = NO;
     [self clearRewindBuffer];
     _rewindLoadPending = false;
+    if (_bootArtic.load() || _bootHomeMenu.load()) {
+        // System files may have been installed/changed by this
+        // session; cached validation must not go stale.
+        [MKCoreSession invalidateSystemTitlesCache];
+        [MKLibrary.sharedLibrary invalidateSystemFileCache];
+    }
+    _bootArtic = false;
+    _bootHomeMenu = false;
     for (auto& button : State().buttons) button = false;
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter
@@ -1406,6 +1469,7 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
 // Rotation target: first empty auto slot, otherwise the oldest.
 - (void)saveNextAutoState {
     if (!_loaded.load() || _stop.load() || _paused.load()) return;
+    if ([self stateBlockedReason]) return;
     NSInteger target = 10;
     NSDate* oldest = nil;
     for (NSNumber* number in MKCoreSession.autoStateSlotNumbers) {
@@ -1421,11 +1485,49 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     [self saveStateSlot:target error:nil];
 }
 
+- (NSString*)stateBlockedReason {
+    if (_bootArtic.load())
+        return NSLocalizedString(@"state.error.artic", nil);
+    if (_bootHomeMenu.load())
+        return NSLocalizedString(@"state.error.homeMenu", nil);
+    if ([MKCoreSession onlineLLEEnabled])
+        return NSLocalizedString(@"state.error.onlineLLE", nil);
+    if (self.roomState != MKRoomStateIdle)
+        return NSLocalizedString(@"state.error.room", nil);
+    return nil;
+}
+
+- (BOOL)articSession { return _bootArtic.load(); }
+- (BOOL)homeMenuSession { return _bootHomeMenu.load(); }
+
++ (BOOL)onlineLLEEnabled {
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    return [defaults boolForKey:@"MKLLEApplets"] ||
+           [defaults boolForKey:@"MKOnlineLLEModules"];
+}
+
++ (NSInteger)systemRegion {
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    NSInteger region = [defaults objectForKey:@"MKSystemRegion"]
+                           ? [defaults integerForKey:@"MKSystemRegion"] : -1;
+    return (region < -1 || region > 6) ? -1 : region;
+}
+
++ (void)setSystemRegion:(NSInteger)region {
+    if (region < -1 || region > 6) region = -1;
+    [NSUserDefaults.standardUserDefaults setInteger:region
+                                             forKey:@"MKSystemRegion"];
+}
+
 - (BOOL)saveStateSlot:(NSInteger)slot error:(NSString**)error {
     auto fail = [&](NSString* key) {
         if (error) *error = NSLocalizedString(key, nil);
         return NO;
     };
+    if (NSString* reason = [self stateBlockedReason]) {
+        if (error) *error = reason;
+        return NO;
+    }
     if (slot < 1 || slot > 10 || !_loaded.load() || !self.titleID)
         return fail(@"state.error.notReady");
     bool expected = false;
@@ -1504,6 +1606,10 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
         if (error) *error = NSLocalizedString(key, nil);
         return NO;
     };
+    if (NSString* reason = [self stateBlockedReason]) {
+        if (error) *error = reason;
+        return NO;
+    }
     if (slot < 1 || slot > 10 || !_loaded.load() || !self.titleID)
         return fail(@"state.error.notReady");
     MKStateSlotStatus status = [self stateSlotStatus:slot];
@@ -1565,11 +1671,8 @@ static const size_t kRewindMaxBytes = 256 * 1024 * 1024;
     // footer says so), in a Room (core LoadState throws while
     // connected), or under the Artic loader. Take no snapshots then,
     // rather than recording states that cannot be loaded.
-    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
-    if ([defaults boolForKey:@"MKLLEApplets"] ||
-        [defaults boolForKey:@"MKOnlineLLEModules"])
-        return YES;
-    if (_rewindArtic.load()) return YES;
+    if ([MKCoreSession onlineLLEEnabled]) return YES;
+    if (_rewindArtic.load() || _bootHomeMenu.load()) return YES;
     if (self.roomState != MKRoomStateIdle) return YES;
     return NO;
 }
@@ -2168,13 +2271,41 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
              @"ipcShare": @(_perfIpcShare.load()), @"topIpcMs": @(_perfTopIpcMs.load()),
              @"topIpcCount": @(_perfTopIpcCount.load()), @"topIpcService": topService};
 }
-+ (NSString*)roomUsername {
-    NSString* name = [NSUserDefaults.standardUserDefaults stringForKey:@"MKRoomUsername"];
-    return name.length ? name : @"Mikan3D";
+static NSString* RoomConsoleId();
+
++ (BOOL)isValidRoomUsername:(NSString*)name {
+    NSString* trimmed = [name stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (trimmed.length < 4 || trimmed.length > 20) return NO;
+    static NSCharacterSet* allowed;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        allowed = [NSCharacterSet characterSetWithCharactersInString:
+            @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._- "];
+    });
+    return [trimmed rangeOfCharacterFromSet:allowed.invertedSet].location ==
+           NSNotFound;
 }
 
-+ (void)setRoomUsername:(NSString*)name {
-    [NSUserDefaults.standardUserDefaults setObject:name ?: @"" forKey:@"MKRoomUsername"];
++ (NSString*)roomUsername {
+    NSString* name = [NSUserDefaults.standardUserDefaults stringForKey:@"MKRoomUsername"];
+    if ([MKCoreSession isValidRoomUsername:name])
+        return [name stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // Unique-per-install default: two Mikan3D users in one Room must
+    // not collide on the plain "Mikan3D" name. The suffix comes from
+    // the stable Room console ID, so it is the same every launch.
+    NSString* suffix = [RoomConsoleId() substringToIndex:6].uppercaseString;
+    return [@"Mikan3D" stringByAppendingString:suffix];
+}
+
++ (BOOL)setRoomUsername:(NSString*)name {
+    NSString* trimmed = [name stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (![MKCoreSession isValidRoomUsername:trimmed]) return NO;
+    [NSUserDefaults.standardUserDefaults setObject:trimmed
+                                            forKey:@"MKRoomUsername"];
+    return YES;
 }
 
 + (NSString*)localIPAddress {
@@ -2216,6 +2347,17 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
     return member ? (NSInteger)member->GetMemberInformation().size() : 0;
 }
 
+- (NSArray<NSString*>*)roomParticipantNames {
+    auto member = Network::GetRoomMember().lock();
+    if (!member) return @[];
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    for (const auto& info : member->GetMemberInformation()) {
+        NSString* name = [NSString stringWithUTF8String:info.nickname.c_str()];
+        if (name.length) [names addObject:name];
+    }
+    return names;
+}
+
 
 // Stable per-install identity for Room. Do NOT use Service::CFG here:
 // its module only exists while a game is loaded, and room creation from
@@ -2245,6 +2387,7 @@ static std::array<u8, 6> RoomMacAddress() {
 }
 
 - (BOOL)hostRoomWithName:(NSString*)name
+                password:(NSString*)password
                     port:(uint16_t)port
               maxPlayers:(NSInteger)maxPlayers
                    error:(NSString**)error {
@@ -2262,9 +2405,12 @@ static std::array<u8, 6> RoomMacAddress() {
     try {
         // NullBackend is required: core dereferences verify_backend on
         // every join (host joining its own room included).
+        if (maxPlayers < 2) maxPlayers = 2;
+        if (maxPlayers > 16) maxPlayers = 16;
         created = room->Create(name.length ? name.UTF8String : "Mikan3D", "", "",
-                               port ? port : Network::DefaultRoomPort, "",
-                               maxPlayers > 0 ? (u32)maxPlayers : 16, username, "", 0,
+                               port ? port : Network::DefaultRoomPort,
+                               password.length ? password.UTF8String : "",
+                               (u32)maxPlayers, username, "", 0,
                                std::make_unique<Network::VerifyUser::NullBackend>());
     } catch (const std::exception& e) {
         if (error) *error = [NSString stringWithUTF8String:e.what()];
@@ -2275,25 +2421,36 @@ static std::array<u8, 6> RoomMacAddress() {
         return NO;
     }
     member->Join(username, RoomConsoleId().UTF8String, "127.0.0.1",
-                 port ? port : Network::DefaultRoomPort, 0, RoomMacAddress());
+                 port ? port : Network::DefaultRoomPort, 0, RoomMacAddress(),
+                 password.length ? password.UTF8String : "");
     return YES;
 }
 
 - (BOOL)joinRoomAtAddress:(NSString*)address
+                 password:(NSString*)password
                      port:(uint16_t)port
                     error:(NSString**)error {
     address = [address stringByTrimmingCharactersInSet:
                    NSCharacterSet.whitespaceAndNewlineCharacterSet];
     // Accept "host:port" as typed; ENet wants host and port separately.
+    // A scheme pasted along with the address is stripped first so the
+    // colon in "http://" is not mistaken for a port separator.
+    NSRange scheme = [address rangeOfString:@"://"];
+    if (scheme.location != NSNotFound)
+        address = [address substringFromIndex:scheme.location + 3];
     NSRange colon = [address rangeOfString:@":" options:NSBackwardsSearch];
     if (colon.location != NSNotFound &&
         [address rangeOfString:@":"].location == colon.location) {
-        NSInteger parsed = [address substringFromIndex:colon.location + 1].integerValue;
-        if (parsed > 0 && parsed <= 65535) {
+        NSString* portText = [address substringFromIndex:colon.location + 1];
+        NSInteger parsed = portText.integerValue;
+        if (parsed > 0 && parsed <= 65535 &&
+            [portText stringByTrimmingCharactersInSet:
+                NSCharacterSet.decimalDigitCharacterSet].length == 0) {
             port = (uint16_t)parsed;
             address = [address substringToIndex:colon.location];
         }
     }
+    address = [MKCoreSession normalizedHostAddress:address];
     if (!address.length) {
         if (error) *error = NSLocalizedString(@"room.error.noAddress", nil);
         return NO;
@@ -2309,7 +2466,8 @@ static std::array<u8, 6> RoomMacAddress() {
     try {
         member->Join([MKCoreSession roomUsername].UTF8String,
                      RoomConsoleId().UTF8String, address.UTF8String,
-                     port ? port : Network::DefaultRoomPort, 0, RoomMacAddress());
+                     port ? port : Network::DefaultRoomPort, 0, RoomMacAddress(),
+                     password.length ? password.UTF8String : "");
     } catch (const std::exception& e) {
         if (error) *error = [NSString stringWithUTF8String:e.what()];
         return NO;
@@ -2331,25 +2489,135 @@ static std::array<u8, 6> RoomMacAddress() {
     }
 }
 
++ (NSString*)normalizedHostAddress:(NSString*)raw {
+    NSString* address = [raw stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!address.length) return nil;
+    // Strip a pasted scheme ("http://", "articinio://", ...).
+    NSRange scheme = [address rangeOfString:@"://"];
+    if (scheme.location != NSNotFound)
+        address = [address substringFromIndex:scheme.location + 3];
+    // Strip path / query / fragment.
+    NSRange cut = [address rangeOfCharacterFromSet:
+        [NSCharacterSet characterSetWithCharactersInString:@"/?#"]];
+    if (cut.location != NSNotFound)
+        address = [address substringToIndex:cut.location];
+    // Strip a trailing :port (digits only). Any other colon means the
+    // input is not a plain IPv4/hostname (e.g. an IPv6 literal, which
+    // the Artic loader and Room do not accept here).
+    NSRange colon = [address rangeOfString:@":" options:NSBackwardsSearch];
+    if (colon.location != NSNotFound) {
+        NSString* portText = [address substringFromIndex:colon.location + 1];
+        if (!portText.length ||
+            [portText stringByTrimmingCharactersInSet:
+                NSCharacterSet.decimalDigitCharacterSet].length != 0 ||
+            [address rangeOfString:@":"].location != colon.location)
+            return nil;
+        NSInteger parsed = portText.integerValue;
+        if (parsed <= 0 || parsed > 65535) return nil;
+        address = [address substringToIndex:colon.location];
+    }
+    address = [address stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!address.length || address.length > 253) return nil;
+    if ([address hasSuffix:@"."])
+        address = [address substringToIndex:address.length - 1];
+    // IPv4: four decimal octets. A digits-and-dots string that is not
+    // a valid IPv4 address is rejected rather than treated as a name.
+    static NSCharacterSet* digitsDots;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        digitsDots = [NSCharacterSet
+            characterSetWithCharactersInString:@"0123456789."];
+    });
+    if ([address rangeOfCharacterFromSet:digitsDots.invertedSet].location ==
+        NSNotFound) {
+        NSArray<NSString*>* octets = [address componentsSeparatedByString:@"."];
+        if (octets.count != 4) return nil;
+        for (NSString* octet in octets) {
+            if (!octet.length || octet.length > 3) return nil;
+            if (octet.integerValue > 255) return nil;
+            // Reject leading zeros ("010") — ambiguous, never shown by
+            // the Artic Setup Tool.
+            if (octet.length > 1 && [octet hasPrefix:@"0"]) return nil;
+        }
+        return address;
+    }
+    // Hostname: dot-separated labels of letters/digits/hyphens, each
+    // 1-63 chars, not starting or ending with a hyphen. A single
+    // label (e.g. a Bonjour name) is allowed.
+    static NSCharacterSet* labelChars;
+    static dispatch_once_t labelOnce;
+    dispatch_once(&labelOnce, ^{
+        labelChars = [NSCharacterSet characterSetWithCharactersInString:
+            @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-"];
+    });
+    for (NSString* label in [address componentsSeparatedByString:@"."]) {
+        if (!label.length || label.length > 63) return nil;
+        if ([label hasPrefix:@"-"] || [label hasSuffix:@"-"]) return nil;
+        if ([label rangeOfCharacterFromSet:labelChars.invertedSet].location !=
+            NSNotFound)
+            return nil;
+    }
+    return address;
+}
+
+// Cached system-title / HOME Menu lookups: AreSystemTitlesInstalled
+// and GetHomeMenuNcchPath scan the NAND tree, and Settings asks from
+// cell rendering. The cache is dropped after Artic/HOME Menu sessions
+// and system-file resets (invalidateSystemTitlesCache).
+static NSArray<NSNumber*>* g_systemTitlesCache;
+static NSMutableDictionary<NSNumber*, NSString*>* g_homeMenuPathCache;
+static NSLock* SystemTitlesCacheLock() {
+    static NSLock* lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSLock new]; });
+    return lock;
+}
+
++ (void)invalidateSystemTitlesCache {
+    [SystemTitlesCacheLock() lock];
+    g_systemTitlesCache = nil;
+    g_homeMenuPathCache = nil;
+    [SystemTitlesCacheLock() unlock];
+}
+
 + (NSString*)homeMenuPathForRegion:(NSInteger)region {
-    PrepareUserDirectory();
     if (region < 0 || region >= (NSInteger)Core::NUM_SYSTEM_TITLE_REGIONS) return nil;
+    [SystemTitlesCacheLock() lock];
+    NSString* cached = g_homeMenuPathCache[@(region)];
+    [SystemTitlesCacheLock() unlock];
+    if (cached) return cached.length ? cached : nil;
+    PrepareUserDirectory();
     std::string path = Core::GetHomeMenuNcchPath((u32)region);
-    if (path.empty() || !FileUtil::Exists(path)) return nil;
-    return [NSString stringWithUTF8String:path.c_str()];
+    NSString* result = (!path.empty() && FileUtil::Exists(path))
+        ? [NSString stringWithUTF8String:path.c_str()] : nil;
+    [SystemTitlesCacheLock() lock];
+    if (!g_homeMenuPathCache) g_homeMenuPathCache = [NSMutableDictionary dictionary];
+    g_homeMenuPathCache[@(region)] = result ?: @"";
+    [SystemTitlesCacheLock() unlock];
+    return result;
 }
 
 + (NSString*)articSetupPathForAddress:(NSString*)address new3DS:(BOOL)new3DS {
-    address = [address stringByTrimmingCharactersInSet:
-                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString* host = [MKCoreSession normalizedHostAddress:address];
+    if (!host) return nil;
     return [(new3DS ? @"articinin://" : @"articinio://")
-        stringByAppendingString:address ?: @""];
+        stringByAppendingString:host];
 }
 
 + (NSArray<NSNumber*>*)systemTitlesInstalled {
+    [SystemTitlesCacheLock() lock];
+    NSArray<NSNumber*>* cached = g_systemTitlesCache;
+    [SystemTitlesCacheLock() unlock];
+    if (cached) return cached;
     PrepareUserDirectory();
     auto state = Core::AreSystemTitlesInstalled();
-    return @[@(state.first), @(state.second)];
+    NSArray<NSNumber*>* result = @[@(state.first), @(state.second)];
+    [SystemTitlesCacheLock() lock];
+    g_systemTitlesCache = result;
+    [SystemTitlesCacheLock() unlock];
+    return result;
 }
 
 @end

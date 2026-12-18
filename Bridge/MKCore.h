@@ -45,6 +45,11 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 
 @property (nonatomic, readonly, getter=isRunning) BOOL running;
 @property (nonatomic, readonly) uint64_t titleID;
+/// YES while the running session is the Artic system-file setup loader
+/// or the installed HOME Menu. Auto-save / save states are off in both;
+/// the frontend keeps the screen awake and warns before quitting.
+@property (nonatomic, readonly) BOOL articSession;
+@property (nonatomic, readonly) BOOL homeMenuSession;
 /// Called on the main queue when the core stops with an error.
 @property (nonatomic, copy, nullable) void (^onError)(NSString *message);
 /// Non-fatal save-state failure (core ErrorSavestate): emulation keeps
@@ -73,22 +78,45 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 /// nil when system files for that region are not installed.
 + (nullable NSString *)homeMenuPathForRegion:(NSInteger)region;
 /// Artic setup address for the user's own 3DS. new3DS=NO first (old), then YES.
-+ (NSString *)articSetupPathForAddress:(NSString *)address new3DS:(BOOL)new3DS;
+/// The address must already be normalized (see below).
++ (nullable NSString *)articSetupPathForAddress:(NSString *)address new3DS:(BOOL)new3DS;
+/// Normalize a user-typed host address: trims whitespace and strips any
+/// scheme (http://, articinio://, ...), path/query and :port. Returns
+/// nil unless what remains is a valid IPv4 address or hostname.
++ (nullable NSString *)normalizedHostAddress:(NSString *)raw;
 /// Whether old/new system title sets are installed: @[old, new] NSNumber BOOLs.
+/// Cached; call invalidateSystemTitlesCache after Artic setup / reset.
 + (NSArray<NSNumber *> *)systemTitlesInstalled;
++ (void)invalidateSystemTitlesCache;
+/// YES when either online LLE toggle is on (Settings > Online). Save
+/// states, auto-save and rewind are all unavailable in that mode.
++ (BOOL)onlineLLEEnabled;
+/// System region for the core: -1 = auto (from game), 0-6 =
+/// JPN/USA/EUR/AUS/CHN/KOR/TWN. Persisted; applies on next game start.
++ (NSInteger)systemRegion;
++ (void)setSystemRegion:(NSInteger)region;
 
 /// Local-wireless multiplayer (Azahar Room, ENet). Username persists in
-/// NSUserDefaults (MKRoomUsername), default "Mikan3D".
+/// NSUserDefaults (MKRoomUsername); the default is unique per install
+/// ("Mikan3D" + suffix from the Room console ID) so two Mikan3D users
+/// do not collide by name. Valid names: 4-20 characters of letters,
+/// digits, period, underscore, hyphen, space.
 @property (nonatomic, readonly) MKRoomState roomState;
 @property (nonatomic, readonly) NSInteger roomMemberCount;
+/// Nicknames of the current Room participants (empty when idle).
+@property (nonatomic, readonly) NSArray<NSString *> *roomParticipantNames;
 + (NSString *)roomUsername;
-+ (void)setRoomUsername:(NSString *)name;
++ (BOOL)isValidRoomUsername:(NSString *)name;
+/// NO (and nothing stored) when the name is invalid.
++ (BOOL)setRoomUsername:(NSString *)name;
 + (nullable NSString *)localIPAddress;
 - (BOOL)hostRoomWithName:(NSString *)name
+                password:(nullable NSString *)password
                     port:(uint16_t)port
               maxPlayers:(NSInteger)maxPlayers
                    error:(NSString *_Nullable *_Nullable)error;
 - (BOOL)joinRoomAtAddress:(NSString *)address
+                 password:(nullable NSString *)password
                      port:(uint16_t)port
                     error:(NSString *_Nullable *_Nullable)error;
 - (void)leaveRoom;
