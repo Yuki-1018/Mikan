@@ -76,6 +76,7 @@ jobs:
 
       - name: Fetch and build libretro cores (no JIT)
         run: |
+          set -o pipefail
           sh ./scripts/fetch-cores.sh
           sh ./scripts/build-cores.sh 2>&1 | tee cores.log
 
