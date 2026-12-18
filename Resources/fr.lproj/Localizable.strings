@@ -154,3 +154,4 @@
 "confirm.importSave.title" = "Importer les données de sauvegarde ?";
 "confirm.importSave.message" = "Vos données de sauvegarde actuelles seront remplacées (une copie de secours est conservée).";
 "play.perfOverlay" = "Performances";
+"play.sixtyFPS" = "60 FPS (vitesse x2)";

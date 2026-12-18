@@ -154,3 +154,4 @@
 "confirm.importSave.title" = "Import save data?";
 "confirm.importSave.message" = "Your current save data will be replaced (a backup is kept).";
 "play.perfOverlay" = "Performance overlay";
+"play.sixtyFPS" = "60 FPS (game speed x2)";

@@ -19,6 +19,7 @@
 #include "common/settings.h"
 #include "core/cheats/cheat_base.h"
 #include "core/cheats/cheats.h"
+#include "core/cheats/gateway_cheat.h"
 #include "core/core.h"
 #include "core/frontend/applets/default_applets.h"
 #include "core/frontend/applets/swkbd.h"
@@ -639,6 +640,7 @@ void PrepareUserDirectory() {
 @property (nonatomic, assign) BOOL running;
 @property (nonatomic, assign) uint64_t titleID;
 - (void)saveNextAutoState;
+- (void)applySixtyFPSCheatForTitleID:(uint64_t)titleID;
 @end
 
 @implementation MKCoreSession {
@@ -812,6 +814,9 @@ void PrepareUserDirectory() {
         if (system.GetAppLoader().ReadProgramId(pid) == Loader::ResultStatus::Success) {
             dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.titleID = pid; });
             system.GPU().ApplyPerProgramSettings(pid);
+            // Re-apply the persisted built-in 60 FPS cheat, if any.
+            // titleID is set on the main queue, so pass pid directly.
+            [self_ applySixtyFPSCheatForTitleID:pid];
         }
         // Pre-compile cached shaders/pipelines before the first frame,
         // on the emu thread like official Azahar. A detached thread
@@ -1425,6 +1430,7 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     if (!_loaded.load()) return result;
     std::lock_guard<std::mutex> lock(_coreAccessMutex);
     for (const auto& cheat : Core::System::GetInstance().CheatEngine().GetCheats()) {
+        if (cheat->GetName() == "Mikan3D 60 FPS") continue;
         [result addObject:@{
             @"name": [NSString stringWithUTF8String:cheat->GetName().c_str()],
             @"enabled": @(cheat->IsEnabled()),
@@ -1436,10 +1442,81 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     if (!_loaded.load()) return;
     std::lock_guard<std::mutex> lock(_coreAccessMutex);
     auto& engine = Core::System::GetInstance().CheatEngine();
+    // Index refers to the user-visible list (built-in 60 FPS excluded).
+    NSInteger seen = -1;
+    for (const auto& cheat : engine.GetCheats()) {
+        if (cheat->GetName() == "Mikan3D 60 FPS") continue;
+        if (++seen == index) {
+            cheat->SetEnabled(enabled);
+            break;
+        }
+    }
+    if (seen < index) return;
+    if (self.titleID) {
+        // Keep the built-in cheat out of the user's cheat file.
+        std::shared_ptr<Cheats::CheatBase> builtin;
+        auto cheats = engine.GetCheats();
+        for (std::size_t i = 0; i < cheats.size(); ++i) {
+            if (cheats[i]->GetName() == "Mikan3D 60 FPS") {
+                builtin = cheats[i];
+                engine.RemoveCheat(i);
+                break;
+            }
+        }
+        engine.SaveCheatFile(self.titleID);
+        if (builtin) engine.AddCheat(std::move(builtin));
+    }
+}
+
+// --- Built-in 60 FPS unlock (verified codes only) ---
+// Pokémon Ultra Sun (00040000001B5000) / Ultra Moon (00040000001B5100),
+// v1.0 and v1.2 share the address. Code by Reshiban, published in the
+// GBAtemp "60 FPS Patches/Cheat Codes" thread; byte at 0x33F67FE9:
+// 0 = 60 FPS, 1 = 30 FPS. Caveat from the same source: on Pokémon
+// titles this also runs game logic at x2 speed.
+static BOOL MKTitleSupports60FPS(uint64_t titleID) {
+    return titleID == 0x00040000001B5000ULL ||
+           titleID == 0x00040000001B5100ULL;
+}
+- (BOOL)supportsSixtyFPSCheat {
+    return MKTitleSupports60FPS(self.titleID);
+}
+- (BOOL)sixtyFPSCheatEnabled {
+    if (!self.supportsSixtyFPSCheat) return NO;
+    NSString* key = [NSString stringWithFormat:@"MK60FPS.%016llX",
+                                               (unsigned long long)self.titleID];
+    return [NSUserDefaults.standardUserDefaults boolForKey:key];
+}
+- (void)applySixtyFPSCheatForTitleID:(uint64_t)titleID {
+    if (!MKTitleSupports60FPS(titleID)) return;
+    NSString* key = [NSString stringWithFormat:@"MK60FPS.%016llX",
+                                               (unsigned long long)titleID];
+    BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:key];
+    std::lock_guard<std::mutex> lock(_coreAccessMutex);
+    auto& engine = Core::System::GetInstance().CheatEngine();
     auto cheats = engine.GetCheats();
-    if (index < 0 || index >= (NSInteger)cheats.size()) return;
-    cheats[(std::size_t)index]->SetEnabled(enabled);
-    if (self.titleID) engine.SaveCheatFile(self.titleID);
+    for (std::size_t i = 0; i < cheats.size(); ++i) {
+        if (cheats[i]->GetName() == "Mikan3D 60 FPS") {
+            engine.RemoveCheat(i);
+            break;
+        }
+    }
+    // Always install one variant: disabling must actively write the
+    // 30 FPS value back, otherwise the byte stays at 60 FPS.
+    const char* code = enabled
+        ? "D3000000 30000000\n23F67FE9 00000000\nD2000000 00000000"
+        : "D3000000 30000000\n23F67FE9 00000001\nD2000000 00000000";
+    auto cheat = std::make_shared<Cheats::GatewayCheat>(
+        "Mikan3D 60 FPS", std::string(code), "");
+    cheat->SetEnabled(true);
+    engine.AddCheat(std::move(cheat));
+}
+- (void)setSixtyFPSCheatEnabled:(BOOL)enabled {
+    if (!self.supportsSixtyFPSCheat) return;
+    NSString* key = [NSString stringWithFormat:@"MK60FPS.%016llX",
+                                               (unsigned long long)self.titleID];
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:key];
+    if (_loaded.load()) [self applySixtyFPSCheatForTitleID:self.titleID];
 }
 
 - (void)setSwapScreen:(BOOL)swap {

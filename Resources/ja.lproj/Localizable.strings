@@ -154,3 +154,4 @@
 "confirm.importSave.title" = "セーブデータを取り込みますか？";
 "confirm.importSave.message" = "現在のセーブデータが置き換わります（バックアップは保存されます）。";
 "play.perfOverlay" = "性能表示";
+"play.sixtyFPS" = "60 FPS（ゲーム速度も2倍）";

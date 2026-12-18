@@ -154,3 +154,4 @@
 "confirm.importSave.title" = "세이브 데이터를 가져올까요?";
 "confirm.importSave.message" = "현재 세이브 데이터가 교체됩니다(백업은 보관됩니다).";
 "play.perfOverlay" = "성능 표시";
+"play.sixtyFPS" = "60 FPS (게임 속도 x2)";

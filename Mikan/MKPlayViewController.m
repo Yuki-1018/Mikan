@@ -1361,6 +1361,19 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                                                              completion:nil];
                                                     }];
                                             }]];
+    if (MKCoreSession.sharedSession.supportsSixtyFPSCheat) {
+        BOOL fps60 = MKCoreSession.sharedSession.sixtyFPSCheatEnabled;
+        [menu addAction:[UIAlertAction
+            actionWithTitle:[NSString stringWithFormat:@"%@ %@",
+                fps60 ? @"✓" : @"　",
+                NSLocalizedString(@"play.sixtyFPS", nil)]
+                      style:UIAlertActionStyleDefault
+                    handler:^(UIAlertAction *a) {
+                        [MKCoreSession.sharedSession
+                            setSixtyFPSCheatEnabled:!fps60];
+                        resume();
+                    }]];
+    }
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.cheats", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) { [weakSelf cheatMenu]; }]];

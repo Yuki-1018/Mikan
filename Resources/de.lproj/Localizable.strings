@@ -154,3 +154,4 @@
 "confirm.importSave.title" = "Speicherdaten importieren?";
 "confirm.importSave.message" = "Deine aktuellen Speicherdaten werden ersetzt (eine Sicherung wird aufbewahrt).";
 "play.perfOverlay" = "Leistungsanzeige";
+"play.sixtyFPS" = "60 FPS (Spielgeschwindigkeit x2)";

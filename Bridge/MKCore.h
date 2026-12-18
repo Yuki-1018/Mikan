@@ -127,6 +127,14 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 /// Each: @{name, enabled}. Empty until the game has booted.
 - (NSArray<NSDictionary<NSString *, id> *> *)cheats;
 - (void)setCheatEnabled:(BOOL)enabled atIndex:(NSInteger)index;
+/// Built-in 60 FPS unlock cheat for titles with a verified code
+/// (Pokémon Ultra Sun/Moon). Only shown in the pause menu when
+/// supportsSixtyFPSCheat is YES. Persisted per title, default off.
+/// Note: the classic code also doubles game-logic speed on these
+/// titles; it is not frame interpolation.
+@property (nonatomic, readonly) BOOL supportsSixtyFPSCheat;
+@property (nonatomic, readonly) BOOL sixtyFPSCheatEnabled;
+- (void)setSixtyFPSCheatEnabled:(BOOL)enabled;
 
 - (void)setSwapScreen:(BOOL)swap;
 - (void)setSingleScreen:(BOOL)single;
