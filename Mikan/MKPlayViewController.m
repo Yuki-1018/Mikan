@@ -956,20 +956,23 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 
 - (UIView *)controlWithTag:(NSInteger)tag { return [self.controlsView viewWithTag:tag]; }
 
-// Real-hardware arrangement: screens are placed exactly through
+// Layout structure follows the ergonomics of a real handheld
+// (reference screenshots only; Mikan3D's own visual design):
+// Portrait: top screen full-width at the top, bottom screen
+// centered below it with ZL above L stacked at its left edge and
+// ZR above R at its right edge, large circle pad lower-left,
+// d-pad bottom center-left, small C-stick center, ABXY diamond
+// on the right (X top, Y left, A right, B bottom), SELECT/START
+// in the bottom corners and the menu pill in the center gap.
+// Landscape: screens centered, shoulders stacked at the top
+// corners (ZL above L, ZR above R), stick/d-pad left, C-stick
+// above the ABXY diamond on the right, SELECT/menu/START row
+// below the bottom screen. Screens are placed exactly through
 // the core's custom layout (top 400x240 = 5:3, bottom 320x240 =
-// 4:3, equal heights like the real panels) and every control sits
-// in the margin around them, so nothing covers the gameplay or the
-// bottom touchscreen. Landscape mirrors the hardware: bottom
-// screen lower-center flanked by circle pad + d-pad (left) and
-// ABXY + C-stick (right), shoulders at the top corners, and a
-// SELECT / menu / START row below the bottom screen (the menu is
-// the small HOME-like pill in the middle). Portrait stacks the
-// screens, then the SELECT/menu/START row, then shoulders and
-// clusters below. Geometry verified numerically (controls vs
-// screen rects and each other, no overlaps, on-screen) for iPhone
-// SE 667x375 / 375x667, notched iPhones, iPad both orientations,
-// and iPad split-view half width.
+// 4:3) and no control overlaps either screen (incl. the bottom
+// touchscreen) or another control. Verified numerically for
+// iPhone SE 375x667 / 667x375, notched iPhones, iPad both
+// orientations, and iPad split-view half width.
 - (void)layoutControls {
     CGSize size = self.view.bounds.size;
     if (size.width == 0 || size.height == 0) return;
@@ -981,14 +984,6 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     void (^place)(NSInteger, CGFloat, CGFloat, CGFloat, CGFloat) =
         ^(NSInteger tag, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
         [self controlWithTag:tag].frame = CGRectMake(x, y, w, h);
-    };
-    // SELECT / menu / START row, centered under the bottom screen.
-    void (^placeRow)(CGFloat) = ^(CGFloat rowY) {
-        CGFloat pw = 74, ph = 26, mw = 48;
-        place(100 + MKButtonSelect, cx - mw / 2 - 8 - pw, rowY, pw, ph);
-        self.menuButton.frame = CGRectMake(cx - mw / 2, rowY, mw, ph);
-        self.menuButton.layer.cornerRadius = ph / 2;
-        place(100 + MKButtonStart, cx + mw / 2 + 8, rowY, pw, ph);
     };
 
     CGRect topRect, bottomRect;
@@ -1014,23 +1009,30 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         CGFloat botY = topY + ht + 6;
         topRect = CGRectMake(cx - topW / 2, topY, topW, ht);
         bottomRect = CGRectMake(cx - botW / 2, botY, botW, hb);
-        placeRow(botY + hb + 3);
+        // SELECT / menu / START row under the bottom screen.
+        CGFloat pw = 74, ph = 26, mw = 48, rowY = botY + hb + 3;
+        place(100 + MKButtonSelect, cx - mw / 2 - 8 - pw, rowY, pw, ph);
+        self.menuButton.frame = CGRectMake(cx - mw / 2, rowY, mw, ph);
+        self.menuButton.layer.cornerRadius = ph / 2;
+        place(100 + MKButtonStart, cx + mw / 2 + 8, rowY, pw, ph);
 
         CGFloat colW = (W - safe.left - safe.right - botW) / 2;
         CGFloat s = MIN(1.15, MAX(0.78, colW / 190));
         CGFloat lx = safe.left + colW / 2;
         CGFloat rx = W - safe.right - colW / 2;
 
+        // Shoulders stacked at the edges: ZL above L, ZR above R.
         CGFloat sw = 88 * s, sh = 34 * s, zw = 62 * s, zh = 28 * s;
-        place(100 + MKButtonL, safe.left + 8, safe.top + 6, sw, sh);
-        place(100 + MKButtonR, W - safe.right - 8 - sw, safe.top + 6, sw, sh);
-        place(100 + MKButtonZL, safe.left + 8, safe.top + 6 + sh + 5, zw, zh);
-        place(100 + MKButtonZR, W - safe.right - 8 - zw, safe.top + 6 + sh + 5, zw, zh);
+        place(100 + MKButtonZL, safe.left + 8, safe.top + 6, zw, zh);
+        place(100 + MKButtonL, safe.left + 8, safe.top + 6 + zh + 5, sw, sh);
+        place(100 + MKButtonZR, W - safe.right - 8 - zw, safe.top + 6, zw, zh);
+        place(100 + MKButtonR, W - safe.right - 8 - sw,
+              safe.top + 6 + zh + 5, sw, sh);
 
         CGFloat base = H - safe.bottom - 6;
-        CGFloat stick = 88 * s, dpad = 88 * s;
+        CGFloat stick = 92 * s, dpad = 88 * s;
         self.controlsView.dpad.frame =
-            CGRectMake(lx - dpad / 2, base - dpad, dpad, dpad);
+            CGRectMake(lx - dpad / 2 + 16 * s, base - dpad, dpad, dpad);
         self.controlsView.circlePad.frame =
             CGRectMake(lx - stick / 2, base - dpad - 10 * s - stick, stick, stick);
 
@@ -1040,56 +1042,64 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         place(100 + MKButtonB, rx - btn / 2, cy + sp - btn / 2, btn, btn);
         place(100 + MKButtonY, rx - sp - btn / 2, cy - btn / 2, btn, btn);
         place(100 + MKButtonA, rx + sp - btn / 2, cy - btn / 2, btn, btn);
-        CGFloat cs = 58 * s;
+        CGFloat cs = 54 * s;
         self.controlsView.cStick.frame =
             CGRectMake(rx - cs / 2, cy - sp - btn / 2 - 8 * s - cs, cs, cs);
     } else {
-        CGFloat controlsH = MIN(288, MAX(196, H * 0.32));
-        CGFloat rowH = 28;
-        CGFloat availH = H - safe.top - safe.bottom - controlsH - rowH - 6;
-        CGFloat ht = availH / 2, hb = availH / 2;
-        CGFloat maxTopW = W - safe.left - safe.right - 16;
-        if (ht * 5 / 3 > maxTopW) {
-            ht = maxTopW * 3 / 5;
-            hb = availH - ht;
-        }
-        CGFloat maxBotW = W - safe.left - safe.right - 32;
-        if (hb * 4 / 3 > maxBotW) hb = maxBotW * 3 / 4;
-        CGFloat topW = ht * 5 / 3, botW = hb * 4 / 3;
-        CGFloat topY = safe.top + 4;
+        CGFloat availW = W - safe.left - safe.right;
+        CGFloat controlsH = MIN(320, MAX(210, MIN(H * 0.34, W * 0.42)));
+        CGFloat screensH = H - safe.top - safe.bottom - controlsH - 12;
+        // Top screen spans the full width unless height-starved.
+        CGFloat topW = MIN(availW, screensH * 5 / 3);
+        CGFloat ht = topW * 3 / 5;
+        CGFloat hb = screensH - ht - 6;
+        // Bottom screen leaves room for the stacked shoulders.
+        CGFloat shoulderW = 44;
+        CGFloat botW = MIN(availW - 2 * (shoulderW + 12), hb * 4 / 3);
+        hb = botW * 3 / 4;
+        CGFloat topY = safe.top + 2;
         CGFloat botY = topY + ht + 6;
         topRect = CGRectMake(cx - topW / 2, topY, topW, ht);
         bottomRect = CGRectMake(cx - botW / 2, botY, botW, hb);
-        CGFloat rowY = botY + hb + 3;
-        placeRow(rowY);
 
-        CGFloat zoneY = rowY + rowH + 4;
+        // ZL above L at the bottom screen's left edge, ZR above R
+        // at its right edge.
+        CGFloat zoneY = botY + hb + 8;
         CGFloat zoneH = H - safe.bottom - 6 - zoneY;
-        CGFloat s = MIN(1.2, MAX(0.8, (zoneH - 6) / 220));
+        CGFloat s = MIN(1.3, MAX(0.78, MIN(zoneH / 235, availW / 360)));
+        CGFloat shH = MIN(64 * s, (hb - 24) / 2);
+        CGFloat shLX = bottomRect.origin.x - shoulderW - 6;
+        CGFloat shRX = bottomRect.origin.x + botW + 6;
+        place(100 + MKButtonZL, shLX, botY + 12, shoulderW, shH);
+        place(100 + MKButtonL, shLX, botY + 12 + shH + 8, shoulderW, shH);
+        place(100 + MKButtonZR, shRX, botY + 12, shoulderW, shH);
+        place(100 + MKButtonR, shRX, botY + 12 + shH + 8, shoulderW, shH);
 
-        CGFloat sw = 82 * s, sh = 32 * s, zw = 54 * s;
-        place(100 + MKButtonL, safe.left + 10, zoneY, sw, sh);
-        place(100 + MKButtonZL, safe.left + 10 + sw + 6, zoneY, zw, sh);
-        place(100 + MKButtonR, W - safe.right - 10 - sw, zoneY, sw, sh);
-        place(100 + MKButtonZR, W - safe.right - 10 - sw - 6 - zw, zoneY, zw, sh);
-
-        CGFloat clusterY = zoneY + sh + 6;
-        CGFloat stick = 82 * s, dpad = 82 * s;
-        CGFloat lx = safe.left + 10 + MAX(stick, dpad) / 2 + 6;
+        CGFloat stick = 108 * s, dpad = 96 * s;
+        CGFloat btn = 50 * s, sp = 48 * s, cs = 54 * s;
+        CGFloat lx = safe.left + 12 + stick / 2;
         self.controlsView.circlePad.frame =
-            CGRectMake(lx - stick / 2, clusterY, stick, stick);
+            CGRectMake(lx - stick / 2, zoneY + 2, stick, stick);
         self.controlsView.dpad.frame =
-            CGRectMake(lx - dpad / 2, clusterY + stick + 8 * s, dpad, dpad);
-
-        CGFloat btn = 44 * s, sp = 44 * s, cs = 50 * s;
-        CGFloat rx = W - safe.right - 10 - (sp + btn / 2) - 6;
+            CGRectMake(lx + 54 * s, H - safe.bottom - 8 - dpad, dpad, dpad);
         self.controlsView.cStick.frame =
-            CGRectMake(rx - cs / 2, clusterY, cs, cs);
-        CGFloat cy = clusterY + cs + 6 * s + sp + btn / 2;
+            CGRectMake(cx - cs / 2, zoneY + 6, cs, cs);
+
+        CGFloat rx = W - safe.right - 12 - (sp + btn / 2);
+        CGFloat cy = zoneY + 80 * s;
         place(100 + MKButtonX, rx - btn / 2, cy - sp - btn / 2, btn, btn);
         place(100 + MKButtonB, rx - btn / 2, cy + sp - btn / 2, btn, btn);
         place(100 + MKButtonY, rx - sp - btn / 2, cy - btn / 2, btn, btn);
         place(100 + MKButtonA, rx + sp - btn / 2, cy - btn / 2, btn, btn);
+
+        // SELECT / START in the bottom corners, menu in the
+        // center gap above the d-pad.
+        place(100 + MKButtonSelect, safe.left + 12,
+              H - safe.bottom - 36, 74 * s, 28);
+        place(100 + MKButtonStart, W - safe.right - 12 - 74 * s,
+              H - safe.bottom - 36, 74 * s, 28);
+        self.menuButton.frame = CGRectMake(cx - 24, cy + 16 * s, 48, 28);
+        self.menuButton.layer.cornerRadius = 14;
     }
     [self.controlsView.dpad setNeedsDisplay];
 
