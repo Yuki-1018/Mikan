@@ -655,9 +655,9 @@ void PrepareUserDirectory() {
     // kernel, services; any concurrent frontend touch of those is a
     // null/UAF deref (state-load crash at 0x8).
     std::mutex _coreAccessMutex;
-    std::atomic<double> _perfSpeed{0}, _perfGameFps{0}, _perfFrametimeMs{0};
-    std::atomic<double> _perfGpuMs{0}, _perfSwapMs{0};
-    std::atomic<int> _perfFactor{1};
+    std::atomic<double> _perfSpeed, _perfGameFps, _perfFrametimeMs;
+    std::atomic<double> _perfGpuMs, _perfSwapMs;
+    std::atomic<int> _perfFactor;
     CGSize _pixelSize;
     BOOL _portrait;
 }
