@@ -120,7 +120,15 @@ jobs:
       - name: Show core build errors on failure
         if: failure()
         run: |
-          { grep -E "error:|Error|melocafe:|vcpkg|CMake Error" cores.log | tail -n 30; grep -A 40 "Undefined symbols" cores.log | head -n 80; } | while IFS= read -r line; do
+          # GitHub records at most 10 error annotations per step.
+          # The old grep tail-30 flooded that cap with false positives
+          # (Error.cpp, zError, benign "already applied") and run #150's
+          # actual melocafe-section failure never reached annotations.
+          # Emit the log tail first, then only the last real errors.
+          echo "::error::cores.log tail: $(tail -n 6 cores.log 2>/dev/null | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-900)"
+          { grep -E "error:|CMake Error|FAILED:|fatal error|Undefined symbols|melocafe:|dolphin:" cores.log \
+              | grep -vE "already applied|Error\.cpp|SysError|zError|RecErrorReport|bus map exhausted|newLibraryWithFile" \
+              | tail -n 8 || true; } | sed 's/%/%25/g' | while IFS= read -r line; do
             echo "::error::${line}"
           done
 
@@ -179,7 +187,8 @@ jobs:
       - name: Show configure log on failure
         if: failure()
         run: |
-          grep -E "CMake Error|error:|Error" -A3 configure.log | tail -n 60 | while IFS= read -r line; do
+          echo "::error::configure.log tail: $(tail -n 6 configure.log 2>/dev/null | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-900)"
+          { grep -E "CMake Error|error:" configure.log | tail -n 8 || true; } | sed 's/%/%25/g' | while IFS= read -r line; do
             echo "::error::${line}"
           done
 
