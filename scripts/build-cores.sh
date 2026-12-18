@@ -38,6 +38,23 @@ EOF
     echo "packaged $fw"
 }
 
+# apply_patches <core-dir> <patch-dir>: idempotent git-apply of
+# Mikan's patches for a fetched core tree; failure is fatal.
+apply_patches() {
+    (
+        cd "$1"
+        for patch in "$ROOT"/patches/"$2"/*.patch; do
+            [ -e "$patch" ] || continue
+            if git apply --check "$patch" 2>/dev/null; then
+                git apply "$patch"
+            elif ! git apply --reverse --check "$patch" 2>/dev/null; then
+                echo "$2: patch $(basename "$patch") does not apply" >&2
+                exit 1
+            fi
+        done
+    )
+}
+
 # --- mGBA (GB/GBC/GBA), CMake libretro target ---
 if [ ! -f Frameworks/mgba.framework/mgba ]; then
     cmake -S ThirdParty/Cores/mgba -B build-cores/mgba -G Ninja \
@@ -81,6 +98,7 @@ fi
 
 # --- Mupen64Plus-Next (N64), libretro Makefile ios-arm64 (no dynarec) ---
 if [ ! -f Frameworks/mupen64.framework/mupen64 ]; then
+    apply_patches ThirdParty/Cores/mupen64 mupen64
     make -C ThirdParty/Cores/mupen64 platform=ios-arm64 HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 -j"$JOBS"
     package mupen64 "$(find ThirdParty/Cores/mupen64 -maxdepth 1 -name '*_libretro_ios.dylib' | head -1)"
 fi
@@ -114,18 +132,7 @@ fi
 # patches/dolphin/ removes JitArm64 and the binary is audited.
 # Failure is fatal so GC/Wii never silently disappear.
 if [ ! -f Frameworks/dolphin.framework/dolphin ]; then
-    (
-        cd ThirdParty/Cores/dolphin
-        for patch in "$ROOT"/patches/dolphin/*.patch; do
-            [ -e "$patch" ] || continue
-            if git apply --check "$patch" 2>/dev/null; then
-                git apply "$patch"
-            elif ! git apply --reverse --check "$patch" 2>/dev/null; then
-                echo "dolphin: patch $(basename "$patch") does not apply" >&2
-                exit 1
-            fi
-        done
-    )
+    apply_patches ThirdParty/Cores/dolphin dolphin
     make -C ThirdParty/Cores/dolphin platform=ios-arm64 HAVE_VULKAN=0 \
         IOS_MINVER=17.0 -j"$JOBS"
     dylib="$(find ThirdParty/Cores/dolphin -maxdepth 1 -name '*_libretro_ios.dylib' | head -1)"
