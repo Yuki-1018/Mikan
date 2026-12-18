@@ -658,6 +658,8 @@ void PrepareUserDirectory() {
     std::atomic<double> _perfSpeed, _perfGameFps, _perfFrametimeMs;
     std::atomic<double> _perfGpuMs, _perfSwapMs;
     std::atomic<double> _perfSvcMs, _perfIpcMs, _perfCpuMs;
+    std::atomic<double> _perfSystemFps, _perfIpcShare, _perfTopIpcMs;
+    std::atomic<int> _perfTopIpcCount;
     std::atomic<int> _perfFactor;
     // Perf stats are sampled by the emu thread itself (see RunLoop loop):
     // it holds _coreAccessMutex across each slice including the frame
@@ -673,6 +675,8 @@ void PrepareUserDirectory() {
     double _latestGpuTime;
     double _latestSwapTime;
     uint64_t _statsSequence;
+    // Guarded by _perfStatsMutex (written on emu thread, read on main).
+    NSString* _perfTopIpcService;
     std::atomic<int> _currentFactor;
     std::atomic<int> _pendingFactor; // governor -> emu thread, 0 = none
     CGSize _pixelSize;
@@ -699,6 +703,10 @@ void PrepareUserDirectory() {
         _perfSvcMs = 0;
         _perfIpcMs = 0;
         _perfCpuMs = 0;
+        _perfSystemFps = 0;
+        _perfIpcShare = 0;
+        _perfTopIpcMs = 0;
+        _perfTopIpcCount = 0;
         _perfFactor = 0;
         _currentFactor = 0;
         _pendingFactor = 0;
@@ -1016,9 +1024,22 @@ void PrepareUserDirectory() {
                         self_->_perfSvcMs = stats.time_hle_svc * 1000.0;
                         self_->_perfIpcMs = stats.time_hle_ipc * 1000.0;
                         self_->_perfCpuMs = stats.time_remaining * 1000.0;
+                        // Raw diagnostics (patch 0008): per-frame fields
+                        // divide by completed system frames, but IPC
+                        // handler time accumulates even while no frame
+                        // completes (battle-transition loading), which
+                        // is how cpu went to -147.5 with ipc 174.9.
+                        // ipcShare is against wall time; topIpc names
+                        // the service consuming it.
+                        self_->_perfSystemFps = stats.system_fps;
+                        self_->_perfIpcShare = stats.ipc_wall_share;
+                        self_->_perfTopIpcMs = stats.top_ipc_time_per_frame * 1000.0;
+                        self_->_perfTopIpcCount = (int)stats.top_ipc_count;
                         if (self_->_perfFactor.load() == 0)
                             self_->_perfFactor = self_->_currentFactor.load();
                         std::lock_guard<std::mutex> statsLock(self_->_perfStatsMutex);
+                        self_->_perfTopIpcService =
+                            [NSString stringWithUTF8String:stats.top_ipc_service.c_str()];
                         self_->_latestEmulationSpeed = stats.emulation_speed;
                         self_->_latestVblankInterval = stats.time_vblank_interval;
                         self_->_latestGpuTime = stats.time_gpu;
@@ -1665,12 +1686,19 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
 
 // --- Local-wireless multiplayer (Azahar Room) + online system files ---
 
-- (NSDictionary<NSString*, NSNumber*>*)perfStats {
+- (NSDictionary<NSString*, id>*)perfStats {
+    NSString* topService;
+    {
+        std::lock_guard<std::mutex> lock(_perfStatsMutex);
+        topService = _perfTopIpcService ?: @"";
+    }
     return @{@"speed": @(_perfSpeed.load()), @"gameFps": @(_perfGameFps.load()),
              @"frametimeMs": @(_perfFrametimeMs.load()), @"gpuMs": @(_perfGpuMs.load()),
              @"swapMs": @(_perfSwapMs.load()), @"factor": @(_perfFactor.load()),
              @"svcMs": @(_perfSvcMs.load()), @"ipcMs": @(_perfIpcMs.load()),
-             @"cpuMs": @(_perfCpuMs.load())};
+             @"cpuMs": @(_perfCpuMs.load()), @"systemFps": @(_perfSystemFps.load()),
+             @"ipcShare": @(_perfIpcShare.load()), @"topIpcMs": @(_perfTopIpcMs.load()),
+             @"topIpcCount": @(_perfTopIpcCount.load()), @"topIpcService": topService};
 }
 + (NSString*)roomUsername {
     NSString* name = [NSUserDefaults.standardUserDefaults stringForKey:@"MKRoomUsername"];

@@ -1,0 +1,114 @@
+diff --git a/src/core/hle/kernel/svc.cpp b/src/core/hle/kernel/svc.cpp
+index 4da03e0..137cdb0 100644
+--- a/src/core/hle/kernel/svc.cpp
++++ b/src/core/hle/kernel/svc.cpp
+@@ -678,7 +678,7 @@ Result SVC::SendSyncRequest(Handle handle) {
+         session->parent->server != nullptr && session->parent->server->hle_handler != nullptr;
+ 
+     if (is_hle) {
+-        system.perf_stats->BeginIPCProcessing();
++        system.perf_stats->BeginIPCProcessing(session->GetName());
+     }
+     const auto res = session->SendSyncRequest(thread);
+     if (is_hle) {
+diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
+index 84055ee..30a30a5 100644
+--- a/src/core/perf_stats.cpp
++++ b/src/core/perf_stats.cpp
+@@ -58,12 +58,27 @@ void PerfStats::EndSVCProcessing() {
+     accumulated_svc_time += (Clock::now() - start_svc_time);
+ }
+ 
+-void PerfStats::BeginIPCProcessing() {
++void PerfStats::BeginIPCProcessing(const std::string& service_name) {
+     start_ipc_time = Clock::now();
++    ipc_stack.emplace_back(service_name, start_ipc_time);
+ }
+ 
+ void PerfStats::EndIPCProcessing() {
+-    accumulated_ipc_time += (Clock::now() - start_ipc_time);
++    const auto now = Clock::now();
++    if (!ipc_stack.empty()) {
++        auto [name, start] = std::move(ipc_stack.back());
++        ipc_stack.pop_back();
++        // Only the outermost IPC counts toward the totals; nested
++        // calls are already inside the outer handler's duration.
++        if (ipc_stack.empty()) {
++            accumulated_ipc_time += (now - start);
++        }
++        auto& entry = ipc_by_service[name];
++        entry.first += (now - start);
++        entry.second += 1;
++    } else {
++        accumulated_ipc_time += (now - start_ipc_time);
++    }
+ }
+ 
+ void PerfStats::BeginGPUProcessing() {
+@@ -177,6 +192,23 @@ PerfStats::Results PerfStats::GetAndResetStats(microseconds current_system_time_
+                              .count() /
+                          static_cast<double>(system_frames))
+                       : 0;
++    last_stats.ipc_wall_share =
++        interval > 0 ? duration_cast<DoubleSecs>(accumulated_ipc_time).count() / interval : 0;
++    last_stats.top_ipc_service.clear();
++    last_stats.top_ipc_time_per_frame = 0;
++    last_stats.top_ipc_count = 0;
++    for (const auto& [name, entry] : ipc_by_service) {
++        const double per_frame =
++            system_frames ? duration_cast<DoubleSecs>(entry.first).count() /
++                                static_cast<double>(system_frames)
++                          : 0;
++        if (per_frame > last_stats.top_ipc_time_per_frame) {
++            last_stats.top_ipc_service = name;
++            last_stats.top_ipc_time_per_frame = per_frame;
++            last_stats.top_ipc_count = entry.second;
++        }
++    }
++    ipc_by_service.clear();
+     last_stats.emulation_speed = system_us_per_second.count() / 1'000'000.0;
+     last_stats.artic_transmitted = static_cast<double>(artic_transmitted) / interval;
+     last_stats.artic_events.raw = artic_events.raw | prev_artic_event.raw;
+diff --git a/src/core/perf_stats.h b/src/core/perf_stats.h
+index bc60a1d..9152c15 100644
+--- a/src/core/perf_stats.h
++++ b/src/core/perf_stats.h
+@@ -74,11 +74,26 @@ public:
+         double artic_transmitted = 0;
+         /// Artic base events
+         PerfArticEvents artic_events{};
++        // Mikan diagnostics: the per-frame fields above divide by
++        // system_frames, but accumulated IPC/SVC time is not bounded by
++        // the Begin/EndSystemFrame window (handlers can run while no
++        // frame completes, e.g. battle-transition loading), so
++        // time_remaining can go negative. These raw fields identify
++        // which service actually consumed the wall time.
++        /// accumulated_ipc_time / sample interval (can exceed 1 only
++        /// if IPC accounting double-counts nested calls)
++        double ipc_wall_share = 0;
++        /// HLE service with the most IPC handler time this interval
++        std::string top_ipc_service;
++        /// Its handler time per system frame, seconds
++        double top_ipc_time_per_frame = 0;
++        /// Its call count this interval
++        u32 top_ipc_count = 0;
+     };
+ 
+     void BeginSVCProcessing();
+     void EndSVCProcessing();
+-    void BeginIPCProcessing();
++    void BeginIPCProcessing(const std::string& service_name);
+     void EndIPCProcessing();
+     void BeginGPUProcessing();
+     void EndGPUProcessing();
+@@ -177,6 +192,10 @@ private:
+ 
+     Clock::time_point start_ipc_time = reset_point;
+     Clock::duration accumulated_ipc_time = Clock::duration::zero();
++    // Mikan: stack so nested IPC cannot overwrite the outer start time
++    // (single start_* members silently corrupt accumulated_* then).
++    std::vector<std::pair<std::string, Clock::time_point>> ipc_stack;
++    std::map<std::string, std::pair<Clock::duration, u32>> ipc_by_service;
+ 
+     Clock::time_point start_gpu_time = reset_point;
+     Clock::duration accumulated_gpu_time = Clock::duration::zero();

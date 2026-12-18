@@ -121,7 +121,7 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 - (nullable UIImage *)stateThumbnailForSlot:(NSInteger)slot;
 /// Latest perf snapshot (updated ~2x/s): speed (1=full), gameFps,
 /// frametimeMs, gpuMs, swapMs, factor (resolution multiplier).
-@property (nonatomic, readonly) NSDictionary<NSString *, NSNumber *> *perfStats;
+@property (nonatomic, readonly) NSDictionary<NSString *, id> *perfStats;
 /// 1 = normal speed; frame limit scales, audio stretching keeps pitch sane.
 - (void)setSpeedMultiplier:(double)multiplier;
 /// Each: @{name, enabled}. Empty until the game has booted.

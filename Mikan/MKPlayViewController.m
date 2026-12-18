@@ -1284,13 +1284,23 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     }
 }
 - (void)updatePerfLabel {
-    NSDictionary<NSString *, NSNumber *> *st = MKCoreSession.sharedSession.perfStats;
-    self.perfLabel.text = [NSString stringWithFormat:@" %.0f%% %.0ffps %.1fms gpu %.1f swap %.1f %dx \n cpu %.1f svc %.1f ipc %.1f ",
-        st[@"speed"].doubleValue * 100, st[@"gameFps"].doubleValue,
-        st[@"frametimeMs"].doubleValue, st[@"gpuMs"].doubleValue,
-        st[@"swapMs"].doubleValue, st[@"factor"].intValue,
-        st[@"cpuMs"].doubleValue, st[@"svcMs"].doubleValue,
-        st[@"ipcMs"].doubleValue];
+    NSDictionary<NSString *, id> *st = MKCoreSession.sharedSession.perfStats;
+    // cpu (time_remaining) is frame-window minus SVC/IPC totals; when
+    // IPC handlers run while no frame completes it goes negative and
+    // is meaningless as a duration. Show "--" then; the raw ipc value
+    // and line 3 (top service + wall share) carry the real signal.
+    double cpuMs = [st[@"cpuMs"] doubleValue];
+    NSString *cpuText = cpuMs >= 0 ? [NSString stringWithFormat:@"%.1f", cpuMs] : @"--";
+    NSString *topService = st[@"topIpcService"];
+    self.perfLabel.text = [NSString stringWithFormat:
+        @" %.0f%% %.0ffps %.1fms gpu %.1f swap %.1f %dx \n cpu %@ svc %.1f ipc %.1f \n %@ %.1f x%d share %.0f%% sys %.1f ",
+        [st[@"speed"] doubleValue] * 100, [st[@"gameFps"] doubleValue],
+        [st[@"frametimeMs"] doubleValue], [st[@"gpuMs"] doubleValue],
+        [st[@"swapMs"] doubleValue], [st[@"factor"] intValue],
+        cpuText, [st[@"svcMs"] doubleValue], [st[@"ipcMs"] doubleValue],
+        topService.length ? topService : @"-", [st[@"topIpcMs"] doubleValue],
+        [st[@"topIpcCount"] intValue], [st[@"ipcShare"] doubleValue] * 100,
+        [st[@"systemFps"] doubleValue]];
     // sizeToFit on a multiline label constrains to its current (initially
     // tiny) frame width and truncates with "..."; size explicitly against
     // the safe-area width instead. SE portrait: 375-12=363pt max, the
