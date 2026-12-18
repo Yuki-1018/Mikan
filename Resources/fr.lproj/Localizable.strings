@@ -263,3 +263,9 @@
 "room.participants" = "Participants";
 "room.participants.empty" = "Aucun participant pour le moment. Créez ou rejoignez d'abord un salon.";
 "room.error.roomFull" = "Le salon est plein.";
+"library.search" = "Search games";
+"library.filter" = "Filter by system";
+"library.allSystems" = "All systems";
+"retro.cheats" = "Cheats";
+"retro.cheatImport" = "Import cheat file (.cht)";
+"retro.swapAB" = "Swap A/B (JP/US)";

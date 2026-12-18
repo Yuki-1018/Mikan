@@ -263,3 +263,9 @@
 "room.participants" = "参加者";
 "room.participants.empty" = "まだ参加者がいません。まずRoomを作成または参加してください。";
 "room.error.roomFull" = "Roomが満員です。";
+"library.search" = "ゲームを検索";
+"library.filter" = "機種で絞り込み";
+"library.allSystems" = "すべての機種";
+"retro.cheats" = "チート";
+"retro.cheatImport" = "チートファイルを取り込む (.cht)";
+"retro.swapAB" = "A/B入れ替え（日本/海外仕様）";

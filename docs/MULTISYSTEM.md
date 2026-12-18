@@ -72,3 +72,11 @@ FastInterp, PPSSPP IR interpreter are the proof points).
 2. melonDS DS, Mupen64Plus-Next, SwanStation, PPSSPP (HW-render cores
    need Metal/MoltenVK host work).
 3. Dolphin, ARMSX2, Cemu as clearly-labelled experimental systems.
+
+## Settings organization
+
+Settings stay aggregated and simple as systems are added (user directive
+2026-12-18): one Settings tab, common items at top level, per-system
+options only where hardware requires them and nested under that system.
+No per-system settings sprawl on the top level; defaults are
+max-performance with automatic adaptation, as on the 3DS side.

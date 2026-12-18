@@ -263,3 +263,9 @@
 "room.participants" = "Участники";
 "room.participants.empty" = "Участников пока нет. Сначала создайте комнату или присоединитесь к ней.";
 "room.error.roomFull" = "Комната заполнена.";
+"library.search" = "Search games";
+"library.filter" = "Filter by system";
+"library.allSystems" = "All systems";
+"retro.cheats" = "Cheats";
+"retro.cheatImport" = "Import cheat file (.cht)";
+"retro.swapAB" = "Swap A/B (JP/US)";

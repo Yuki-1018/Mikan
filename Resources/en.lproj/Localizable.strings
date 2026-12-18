@@ -263,3 +263,9 @@
 "room.participants" = "Participants";
 "room.participants.empty" = "No participants yet. Create or join a Room first.";
 "room.error.roomFull" = "The room is full.";
+"library.search" = "Search games";
+"library.filter" = "Filter by system";
+"library.allSystems" = "All systems";
+"retro.cheats" = "Cheats";
+"retro.cheatImport" = "Import cheat file (.cht)";
+"retro.swapAB" = "Swap A/B (JP/US)";

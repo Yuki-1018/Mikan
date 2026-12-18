@@ -5,13 +5,14 @@
 #import <QuartzCore/QuartzCore.h>
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 // Play screen for libretro systems: Metal texture presentation of the
 // core's software framebuffer (nearest-neighbour, aspect-correct),
 // AVAudioEngine playback with a small ring buffer, touch controls,
 // external controllers, pause menu (states, speed, reset), and a debug
 // performance overlay. All features are free, like the 3DS side.
-@interface MKRetroPlayViewController ()
+@interface MKRetroPlayViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) MKSystem *system;
 @property (nonatomic, strong) NSURL *gameURL;
 @property (nonatomic, strong) MKLibretroSession *session;
@@ -27,6 +28,7 @@
 @property (nonatomic, strong) UILabel *debugLabel;
 @property (nonatomic) NSTimeInterval lastFrameTime;
 @property (nonatomic) double measuredFPS;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *cheats;
 @end
 
 @implementation MKRetroPlayViewController
@@ -102,6 +104,8 @@
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
+    [self loadCheats];
+    [self becomeFirstResponder];
     [self.view setNeedsLayout];
 }
 
@@ -222,31 +226,63 @@
     [b addTarget:self action:@selector(buttonUp:)
         forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside |
                          UIControlEventTouchCancel];
+    NSString *layoutKey = [NSString stringWithFormat:@"MKRetroLayout.%@.%ld",
+        self.system.identifier, (long)button];
+    NSString *saved = [NSUserDefaults.standardUserDefaults stringForKey:layoutKey];
+    if (saved) b.center = CGPointFromString(saved);
+    UILongPressGestureRecognizer *drag = [[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(buttonDragged:)];
+    drag.minimumPressDuration = 0.6;
+    [b addGestureRecognizer:drag];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
+        initWithTarget:self action:@selector(buttonDragged:)];
+    pan.minimumNumberOfTouches = 2;
+    [b addGestureRecognizer:pan];
     [self.view addSubview:b];
     return b;
 }
 - (void)buttonDown:(UIButton *)sender {
-    [self.session setButton:(MKRetroButton)sender.tag pressed:YES];
+    [self.session setButton:[self mappedButton:(MKRetroButton)sender.tag] pressed:YES];
 }
 - (void)buttonUp:(UIButton *)sender {
-    [self.session setButton:(MKRetroButton)sender.tag pressed:NO];
+    [self.session setButton:[self mappedButton:(MKRetroButton)sender.tag] pressed:NO];
 }
 
 - (void)buildControls {
+    // Per-system layouts matching the real hardware's button set and
+    // arrangement (user directive 2026-12-18: no generic layout reuse).
+    // GB/GBC: D-pad + B/A diagonal + SELECT/START, no shoulders.
+    // GBA: same + L/R shoulders. NES: D-pad + B/A + SELECT/START.
+    // SNES: D-pad + ABXY diamond + L/R + SELECT/START.
+    // Later systems get their own: DS dual-screen+touch, N64 stick+C
+    // buttons+Z, GC stick/C-stick/analog triggers, Wii Remote pointer,
+    // Wii U GamePad dual screen, PSP stick+shapes, PS1/PS2 dual sticks
+    // + shapes + L1/L2/R1/R2. 3DS keeps its own play screen.
     CGFloat W = UIScreen.mainScreen.bounds.size.width;
     CGFloat H = UIScreen.mainScreen.bounds.size.height;
     CGFloat base = H - 210;
-    // D-pad (left), ABXY diamond (right), shoulders, select/start, menu.
+    NSString *sys = self.system.identifier;
+    BOOL diamond = [sys isEqualToString:@"snes"];
+    BOOL shoulders = diamond || [sys isEqualToString:@"gba"];
+    // D-pad (all stage-1 systems)
     [self buttonWithTitle:@"▲" retroButton:MKRetroButtonUp frame:CGRectMake(70, base, 52, 52)];
     [self buttonWithTitle:@"▼" retroButton:MKRetroButtonDown frame:CGRectMake(70, base + 104, 52, 52)];
     [self buttonWithTitle:@"◀" retroButton:MKRetroButtonLeft frame:CGRectMake(18, base + 52, 52, 52)];
     [self buttonWithTitle:@"▶" retroButton:MKRetroButtonRight frame:CGRectMake(122, base + 52, 52, 52)];
-    [self buttonWithTitle:@"X" retroButton:MKRetroButtonX frame:CGRectMake(W - 122, base, 52, 52)];
-    [self buttonWithTitle:@"Y" retroButton:MKRetroButtonY frame:CGRectMake(W - 174, base + 52, 52, 52)];
-    [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 70, base + 52, 52, 52)];
-    [self buttonWithTitle:@"B" retroButton:MKRetroButtonB frame:CGRectMake(W - 122, base + 104, 52, 52)];
-    [self buttonWithTitle:@"L" retroButton:MKRetroButtonL frame:CGRectMake(18, base - 56, 64, 40)];
-    [self buttonWithTitle:@"R" retroButton:MKRetroButtonR frame:CGRectMake(W - 82, base - 56, 64, 40)];
+    if (diamond) {
+        [self buttonWithTitle:@"X" retroButton:MKRetroButtonX frame:CGRectMake(W - 122, base, 52, 52)];
+        [self buttonWithTitle:@"Y" retroButton:MKRetroButtonY frame:CGRectMake(W - 174, base + 52, 52, 52)];
+        [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 70, base + 52, 52, 52)];
+        [self buttonWithTitle:@"B" retroButton:MKRetroButtonB frame:CGRectMake(W - 122, base + 104, 52, 52)];
+    } else {
+        // GB/GBC/GBA/NES: B lower-left, A upper-right diagonal pair.
+        [self buttonWithTitle:@"B" retroButton:MKRetroButtonB frame:CGRectMake(W - 150, base + 84, 60, 60)];
+        [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 78, base + 36, 60, 60)];
+    }
+    if (shoulders) {
+        [self buttonWithTitle:@"L" retroButton:MKRetroButtonL frame:CGRectMake(18, base - 56, 64, 40)];
+        [self buttonWithTitle:@"R" retroButton:MKRetroButtonR frame:CGRectMake(W - 82, base - 56, 64, 40)];
+    }
     [self buttonWithTitle:@"SELECT" retroButton:MKRetroButtonSelect
                     frame:CGRectMake(W/2 - 110, H - 52, 90, 36)];
     [self buttonWithTitle:@"START" retroButton:MKRetroButtonStart
@@ -330,6 +366,16 @@
                 weakSelf.session.paused = NO;
             }]];
     }
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.cheats", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf showCheats];
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.swapAB", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+            [d setBool:![d boolForKey:@"MKRetroSwapAB"] forKey:@"MKRetroSwapAB"];
+            weakSelf.session.paused = NO;
+        }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.reset", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [weakSelf.session resetGame];
@@ -343,6 +389,188 @@
     menu.popoverPresentationController.sourceRect =
         CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
     [self presentViewController:menu animated:YES completion:nil];
+}
+
+
+#pragma mark - Cheats (all systems, libretro .cht format)
+
+- (NSURL *)cheatFileURL {
+    NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
+        inDomains:NSUserDomainMask].firstObject;
+    NSURL *dir = [[base URLByAppendingPathComponent:@"Systems" isDirectory:YES]
+        URLByAppendingPathComponent:self.system.identifier isDirectory:YES];
+    dir = [dir URLByAppendingPathComponent:@"cheats" isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:dir
+        withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *name = [self.gameURL.lastPathComponent.stringByDeletingPathExtension
+        stringByAppendingPathExtension:@"json"];
+    return [dir URLByAppendingPathComponent:name];
+}
+- (void)loadCheats {
+    NSData *data = [NSData dataWithContentsOfURL:self.cheatFileURL];
+    NSArray *saved = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    self.cheats = saved ? [saved mutableCopy] : [NSMutableArray array];
+    [self applyAllCheats];
+}
+- (void)saveCheats {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:self.cheats options:0 error:nil];
+    [data writeToURL:self.cheatFileURL atomically:YES];
+}
+- (void)applyAllCheats {
+    NSUInteger i = 0;
+    for (NSDictionary *cheat in self.cheats) {
+        [self.session applyCheatCode:cheat[@"code"]
+                             enabled:[cheat[@"enabled"] boolValue] index:i++];
+    }
+}
+- (void)importCheatsTapped {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+    didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSString *text = [NSString stringWithContentsOfURL:urls.firstObject
+        encoding:NSUTF8StringEncoding error:nil];
+    if (!text) { self.session.paused = NO; return; }
+    // libretro .cht: cheatN_desc = "...", cheatN_code = "...", cheatN_enable = true
+    NSMutableDictionary<NSNumber *, NSMutableDictionary *> *parsed = [NSMutableDictionary dictionary];
+    NSRegularExpression *re = [NSRegularExpression
+        regularExpressionWithPattern:@"cheat(\\d+)_(desc|code|enable)\\s*=\\s*\"?([^\"]*)\"?"
+        options:0 error:nil];
+    [re enumerateMatchesInString:text options:0 range:NSMakeRange(0, text.length)
+        usingBlock:^(NSTextCheckingResult *m, NSMatchingFlags f, BOOL *stop) {
+        NSNumber *idx = @([[text substringWithRange:[m rangeAtIndex:1]] integerValue]);
+        NSString *field = [text substringWithRange:[m rangeAtIndex:2]];
+        NSString *value = [text substringWithRange:[m rangeAtIndex:3]];
+        NSMutableDictionary *entry = parsed[idx] ?: [NSMutableDictionary dictionary];
+        if ([field isEqualToString:@"desc"]) entry[@"desc"] = value;
+        else if ([field isEqualToString:@"code"]) entry[@"code"] = value;
+        else entry[@"enabled"] = @([value isEqualToString:@"true"]);
+        parsed[idx] = entry;
+    }];
+    if (parsed.count == 0 && text.length) {
+        // Plain code list: one code per line.
+        for (NSString *line in [text componentsSeparatedByCharactersInSet:
+                 NSCharacterSet.newlineCharacterSet]) {
+            NSString *code = [line stringByTrimmingCharactersInSet:
+                NSCharacterSet.whitespaceCharacterSet];
+            if (code.length)
+                [self.cheats addObject:@{@"desc": code, @"code": code, @"enabled": @YES}];
+        }
+    } else {
+        for (NSNumber *idx in [parsed.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            NSDictionary *entry = parsed[idx];
+            if (entry[@"code"])
+                [self.cheats addObject:@{@"desc": entry[@"desc"] ?: entry[@"code"],
+                                          @"code": entry[@"code"],
+                                          @"enabled": entry[@"enabled"] ?: @NO}];
+        }
+    }
+    [self saveCheats];
+    [self applyAllCheats];
+    self.session.paused = NO;
+}
+- (void)showCheats {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(@"retro.cheats", nil)
+        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    NSUInteger i = 0;
+    for (NSDictionary *cheat in self.cheats) {
+        NSUInteger index = i++;
+        NSString *mark = [cheat[@"enabled"] boolValue] ? @"✓ " : @"";
+        [sheet addAction:[UIAlertAction
+            actionWithTitle:[mark stringByAppendingString:cheat[@"desc"]]
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                NSMutableDictionary *entry = [weakSelf.cheats[index] mutableCopy];
+                entry[@"enabled"] = @(![entry[@"enabled"] boolValue]);
+                weakSelf.cheats[index] = entry;
+                [weakSelf saveCheats];
+                [weakSelf applyAllCheats];
+                weakSelf.session.paused = NO;
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.cheatImport", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf importCheatsTapped];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+        style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *a) {
+            weakSelf.session.paused = NO;
+        }]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(self.view.bounds.size.width/2, self.view.bounds.size.height/2, 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+#pragma mark - JP/US A-B swap, keyboard, layout editing
+
+- (BOOL)swapAB {
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"MKRetroSwapAB"];
+}
+- (MKRetroButton)mappedButton:(MKRetroButton)button {
+    if (!self.swapAB) return button;
+    if (button == MKRetroButtonA) return MKRetroButtonB;
+    if (button == MKRetroButtonB) return MKRetroButtonA;
+    if (button == MKRetroButtonX) return MKRetroButtonY;
+    if (button == MKRetroButtonY) return MKRetroButtonX;
+    return button;
+}
+- (BOOL)canBecomeFirstResponder { return YES; }
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses) {
+        MKRetroButton b = [self buttonForKey:press.key];
+        if ((NSInteger)b >= 0) [self.session setButton:[self mappedButton:b] pressed:YES];
+    }
+}
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses) {
+        MKRetroButton b = [self buttonForKey:press.key];
+        if ((NSInteger)b >= 0) [self.session setButton:[self mappedButton:b] pressed:NO];
+    }
+}
+- (MKRetroButton)buttonForKey:(UIKey *)key {
+    // Default keyboard map (remappable via MKRetroKeyMap defaults dict:
+    // key character -> retro button index).
+    NSDictionary *custom = [NSUserDefaults.standardUserDefaults
+        dictionaryForKey:@"MKRetroKeyMap"];
+    NSNumber *mapped = custom[key.charactersIgnoringModifiers.lowercaseString ?: @""];
+    if (mapped) return (MKRetroButton)mapped.integerValue;
+    switch (key.keyCode) {
+        case UIKeyboardHIDUsageKeyboardUpArrow: return MKRetroButtonUp;
+        case UIKeyboardHIDUsageKeyboardDownArrow: return MKRetroButtonDown;
+        case UIKeyboardHIDUsageKeyboardLeftArrow: return MKRetroButtonLeft;
+        case UIKeyboardHIDUsageKeyboardRightArrow: return MKRetroButtonRight;
+        case UIKeyboardHIDUsageKeyboardReturnOrEnter: return MKRetroButtonStart;
+        case UIKeyboardHIDUsageKeyboardRightShift:
+        case UIKeyboardHIDUsageKeyboardLeftShift: return MKRetroButtonSelect;
+        default: break;
+    }
+    NSString *c = key.charactersIgnoringModifiers.lowercaseString;
+    if ([c isEqualToString:@"z"]) return MKRetroButtonB;
+    if ([c isEqualToString:@"x"]) return MKRetroButtonA;
+    if ([c isEqualToString:@"a"]) return MKRetroButtonY;
+    if ([c isEqualToString:@"s"]) return MKRetroButtonX;
+    if ([c isEqualToString:@"q"]) return MKRetroButtonL;
+    if ([c isEqualToString:@"w"]) return MKRetroButtonR;
+    return (MKRetroButton)-1;
+}
+- (void)buttonDragged:(UIPanGestureRecognizer *)gesture {
+    // Long-press drag repositions a touch button; offset persisted
+    // per system so each hardware layout keeps its own arrangement.
+    UIView *button = gesture.view;
+    CGPoint t = [gesture translationInView:self.view];
+    button.center = CGPointMake(button.center.x + t.x, button.center.y + t.y);
+    [gesture setTranslation:CGPointZero inView:self.view];
+    if (gesture.state == UIGestureRecognizerStateEnded) {
+        NSString *key = [NSString stringWithFormat:@"MKRetroLayout.%@.%ld",
+            self.system.identifier, (long)button.tag];
+        [NSUserDefaults.standardUserDefaults setObject:
+            NSStringFromCGPoint(button.center) forKey:key];
+    }
 }
 
 - (void)quit {

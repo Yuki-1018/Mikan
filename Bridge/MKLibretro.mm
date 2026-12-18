@@ -146,10 +146,10 @@ static MKLibretroSession *g_activeSession = nil;
 @interface MKLibretroSession () {
     CoreAPI _api;
     std::thread _thread;
-    std::atomic<bool> _stop{false};
-    std::atomic<bool> _paused{false};
-    std::atomic<double> _speed{1.0};
-    std::atomic<uint32_t> _buttons{0};
+    std::atomic<bool> _stop;
+    std::atomic<bool> _paused;
+    std::atomic<double> _speed;
+    std::atomic<uint32_t> _buttons;
     std::atomic<int16_t> _analog[4];
     int _pixelFormat;
     std::string _systemDir, _saveDir, _corePath;
@@ -197,6 +197,7 @@ static void logTrampoline(int, const char *, ...) {}
         _pixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
         _coreLock = [NSLock new];
         _options = [NSMutableDictionary dictionary];
+        _stop = false; _paused = false; _speed = 1.0; _buttons = 0;
         for (int i = 0; i < 4; i++) _analog[i] = 0;
         _framesPerSecond = 60.0;
         _sampleRate = 48000.0;

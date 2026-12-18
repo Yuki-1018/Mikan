@@ -263,3 +263,9 @@
 "room.participants" = "참가자";
 "room.participants.empty" = "아직 참가자가 없습니다. 먼저 룸을 만들거나 참가하세요.";
 "room.error.roomFull" = "룸이 가득 찼습니다.";
+"library.search" = "Search games";
+"library.filter" = "Filter by system";
+"library.allSystems" = "All systems";
+"retro.cheats" = "Cheats";
+"retro.cheatImport" = "Import cheat file (.cht)";
+"retro.swapAB" = "Swap A/B (JP/US)";

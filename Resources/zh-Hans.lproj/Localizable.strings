@@ -263,3 +263,9 @@
 "room.participants" = "参与者";
 "room.participants.empty" = "尚无参与者。请先创建或加入房间。";
 "room.error.roomFull" = "房间已满。";
+"library.search" = "Search games";
+"library.filter" = "Filter by system";
+"library.allSystems" = "All systems";
+"retro.cheats" = "Cheats";
+"retro.cheatImport" = "Import cheat file (.cht)";
+"retro.swapAB" = "Swap A/B (JP/US)";

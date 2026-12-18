@@ -10,8 +10,11 @@
 #import <PhotosUI/PhotosUI.h>
 
 @interface MKLibraryViewController ()
-    <UIDocumentPickerDelegate, PHPickerViewControllerDelegate>
+    <UIDocumentPickerDelegate, PHPickerViewControllerDelegate, UISearchResultsUpdating>
 @property (nonatomic, copy) NSArray<NSURL *> *games;
+@property (nonatomic, copy) NSArray<NSURL *> *allGames;
+@property (nonatomic, copy) NSString *systemFilter; // nil = all systems
+@property (nonatomic, copy) NSString *searchText;
 @property (nonatomic, assign) uint64_t saveImportTitleID;
 @property (nonatomic, assign) BOOL saveImportPending;
 @property (nonatomic, assign) uint64_t modImportTitleID;
@@ -39,6 +42,17 @@
     _iconCache.countLimit = 200;
     _iconCache.totalCostLimit = 8 * 1024 * 1024;
     _titleIDCache = [NSMutableDictionary dictionary];
+    // Library stays simple as systems are added: one list, search, and a
+    // single system filter menu. No per-system tabs.
+    UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
+    search.searchResultsUpdater = self;
+    search.obscuresBackgroundDuringPresentation = NO;
+    search.searchBar.placeholder = NSLocalizedString(@"library.search", nil);
+    self.navigationItem.searchController = search;
+    self.navigationItem.leftBarButtonItem =
+        [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]
+                                         style:UIBarButtonItemStylePlain
+                                        target:self action:@selector(filterTapped)];
     [self reload];
 }
 
@@ -47,8 +61,52 @@
     [self reload];
 }
 
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
+    self.searchText = searchController.searchBar.text;
+    [self reload];
+}
+
+- (void)filterTapped {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(@"library.filter", nil)
+        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"library.allSystems", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            weakSelf.systemFilter = nil; [weakSelf reload];
+        }]];
+    for (MKSystem *system in MKSystemRegistry.allSystems) {
+        [sheet addAction:[UIAlertAction actionWithTitle:system.displayName
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                weakSelf.systemFilter = system.identifier; [weakSelf reload];
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+        style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.barButtonItem = self.navigationItem.leftBarButtonItem;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)reload {
-    self.games = [MKLibrary.sharedLibrary gameFiles];
+    self.allGames = [MKLibrary.sharedLibrary gameFiles];
+    NSMutableArray<NSURL *> *filtered = [NSMutableArray array];
+    for (NSURL *url in self.allGames) {
+        MKSystem *system = [MKSystemRegistry systemForFileURL:url];
+        if (self.systemFilter && ![system.identifier isEqualToString:self.systemFilter]) continue;
+        if (self.searchText.length &&
+            [url.lastPathComponent rangeOfString:self.searchText
+                options:NSCaseInsensitiveSearch].location == NSNotFound) continue;
+        [filtered addObject:url];
+    }
+    // Grouped by system, then name, so multi-system libraries stay tidy.
+    [filtered sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
+        NSString *sa = [MKSystemRegistry systemForFileURL:a].displayName ?: @"";
+        NSString *sb = [MKSystemRegistry systemForFileURL:b].displayName ?: @"";
+        NSComparisonResult bySystem = [sa compare:sb];
+        return bySystem != NSOrderedSame ? bySystem
+            : [a.lastPathComponent compare:b.lastPathComponent options:NSCaseInsensitiveSearch];
+    }];
+    self.games = filtered;
     [self.tableView reloadData];
     if (self.games.count == 0) {
         UILabel *empty = [[UILabel alloc] initWithFrame:CGRectZero];
