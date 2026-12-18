@@ -1,0 +1,67 @@
+Mikan: drop JitArm64 dispatch in CPUCoreBase/JitBase (interpreter-only)
+
+--- a/Source/Core/Core/PowerPC/CPUCoreBase.cpp
++++ b/Source/Core/Core/PowerPC/CPUCoreBase.cpp
+@@ -11,9 +11,7 @@
+ #include "Core/PowerPC/Jit64/Jit.h"
+ #endif
+ 
+-#ifdef _M_ARM_64
+-#include "Core/PowerPC/JitArm64/Jit.h"
+-#endif
++/* Mikan: JitArm64 excluded */
+ 
+ #ifdef _M_X86_64
+ #define CPU_CORE_JIT64(call)                                                                       \
+@@ -23,13 +21,7 @@
+ #define CPU_CORE_JIT64(call)
+ #endif
+ 
+-#ifdef _M_ARM_64
+-#define CPU_CORE_JITARM64(call)                                                                    \
+-  case CPU_CORE_JITARM64:                                                                          \
+-    return static_cast<JitArm64*>(core)->call;
+-#else
+ #define CPU_CORE_JITARM64(call)
+-#endif
+ 
+ /* The call made on the core this is */
+ #define CPU_CORE_CALL(c_call, call)                                                                \
+@@ -87,10 +79,6 @@
+   case CPU_CORE_JIT64:
+     return static_cast<Jit64*>(core)->GetName();
+ #endif
+-#ifdef _M_ARM_64
+-  case CPU_CORE_JITARM64:
+-    return static_cast<JitArm64*>(core)->GetName();
+-#endif
+   default:
+     return "";
+   }
+--- a/Source/Core/Core/PowerPC/JitCommon/JitBase.cpp
++++ b/Source/Core/Core/PowerPC/JitCommon/JitBase.cpp
+@@ -7,9 +7,7 @@
+ #ifdef _M_X86_64
+ #include "Core/PowerPC/Jit64/Jit.h"
+ #endif
+-#ifdef _M_ARM_64
+-#include "Core/PowerPC/JitArm64/Jit.h"
+-#endif
++/* Mikan: JitArm64 excluded */
+ 
+ #include <algorithm>
+ #include <cinttypes>
+@@ -367,13 +365,7 @@
+ #else
+ #define JIT_JIT64(call)
+ #endif
+-#ifdef _M_ARM_64
+-#define JIT_JITARM64(call)                                                                         \
+-  case CPU_CORE_JITARM64:                                                                          \
+-    return static_cast<JitArm64*>(this)->call;
+-#else
+ #define JIT_JITARM64(call)
+-#endif
+ 
+ /* The call made on the JIT this is; @none: what a kind that is no JIT gives */
+ #define JIT_CALL(call, none)                                                                       \
