@@ -127,14 +127,20 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 /// Each: @{name, enabled}. Empty until the game has booted.
 - (NSArray<NSDictionary<NSString *, id> *> *)cheats;
 - (void)setCheatEnabled:(BOOL)enabled atIndex:(NSInteger)index;
-/// Built-in 60 FPS unlock cheat for titles with a verified code
-/// (Pokémon Ultra Sun/Moon). Only shown in the pause menu when
-/// supportsSixtyFPSCheat is YES. Persisted per title, default off.
-/// Note: the classic code also doubles game-logic speed on these
-/// titles; it is not frame interpolation.
-@property (nonatomic, readonly) BOOL supportsSixtyFPSCheat;
-@property (nonatomic, readonly) BOOL sixtyFPSCheatEnabled;
-- (void)setSixtyFPSCheatEnabled:(BOOL)enabled;
+/// Equal-speed 60 FPS via a user-supplied code patch (MOD), e.g. the
+/// Pokémon Ultra Sun v1.2 patch (00040000001B5000; no Ultra Moon
+/// version exists). The patch itself is not bundled: the user imports
+/// code.ips/code.bps (or a zip containing one) from the library
+/// long-press menu; it lands in load/mods/<titleID>/exefs/, where the
+/// core applies it at boot. Toggling renames the file, so it takes
+/// effect on the next launch. hasSixtyFPSMod is YES when a patch file
+/// (enabled or disabled) is present for the running title.
+@property (nonatomic, readonly) BOOL hasSixtyFPSMod;
+@property (nonatomic, readonly) BOOL sixtyFPSModEnabled;
+- (void)setSixtyFPSModEnabled:(BOOL)enabled;
+/// Install a MOD code patch for a title from an .ips/.bps file or a
+/// zip containing code.ips/code.bps. Returns NO on failure.
++ (BOOL)installModPatchAtURL:(NSURL *)url forTitleID:(uint64_t)titleID;
 
 - (void)setSwapScreen:(BOOL)swap;
 - (void)setSingleScreen:(BOOL)single;

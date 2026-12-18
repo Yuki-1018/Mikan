@@ -154,4 +154,8 @@
 "confirm.importSave.title" = "要导入存档数据吗？";
 "confirm.importSave.message" = "当前存档数据将被替换（会保留备份）。";
 "play.perfOverlay" = "性能显示";
-"play.sixtyFPS" = "60 FPS（游戏速度x2）";
+"play.sixtyFPS" = "60 FPS";
+"play.modRestart" = "下次启动时生效";
+"mod.import" = "导入MOD（code.ips）";
+"mod.imported" = "MOD已导入，下次启动时生效。";
+"mod.importFailed" = "无法导入MOD。请选择code.ips / code.bps或包含它的zip。";

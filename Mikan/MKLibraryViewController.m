@@ -10,6 +10,8 @@
 @property (nonatomic, copy) NSArray<NSURL *> *games;
 @property (nonatomic, assign) uint64_t saveImportTitleID;
 @property (nonatomic, assign) BOOL saveImportPending;
+@property (nonatomic, assign) uint64_t modImportTitleID;
+@property (nonatomic, assign) BOOL modImportPending;
 @end
 
 @implementation MKLibraryViewController
@@ -66,6 +68,21 @@
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     // A .3ds.sav picked via the general + button is a save import too,
     // not a game file (it used to be rejected as an unknown game).
+    if (self.modImportPending) {
+        uint64_t tid = self.modImportTitleID;
+        self.modImportTitleID = 0;
+        self.modImportPending = NO;
+        NSURL *url = urls.firstObject;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            BOOL ok = url && [MKCoreSession installModPatchAtURL:url
+                                                      forTitleID:tid];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self showMessage:NSLocalizedString(
+                    ok ? @"mod.imported" : @"mod.importFailed", nil)];
+            });
+        });
+        return;
+    }
     BOOL pickedSave = urls.count == 1 &&
         [urls.firstObject.pathExtension.lowercaseString isEqualToString:@"sav"];
     if (self.saveImportPending || pickedSave) {
@@ -105,6 +122,8 @@
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
     self.saveImportPending = NO;
     self.saveImportTitleID = 0;
+    self.modImportPending = NO;
+    self.modImportTitleID = 0;
 }
 
 - (void)importSaveArchiveAtURL:(NSURL *)url titleID:(uint64_t)tid {
@@ -384,7 +403,21 @@
                         picker.delegate = weakSelf;
                         [weakSelf presentViewController:picker animated:YES completion:nil];
                     }];
-        return [UIMenu menuWithChildren:@[info, exportSave, importSave]];
+        UIAction *importMod = [UIAction
+            actionWithTitle:NSLocalizedString(@"mod.import", nil)
+                      image:[UIImage systemImageNamed:@"wrench.and.screwdriver"]
+                 identifier:nil
+                    handler:^(__kindof UIAction *action) {
+                        weakSelf.modImportTitleID =
+                            [MKCoreSession titleIDForGameURL:url];
+                        weakSelf.modImportPending = YES;
+                        UIDocumentPickerViewController *picker =
+                            [[UIDocumentPickerViewController alloc]
+                                initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+                        picker.delegate = weakSelf;
+                        [weakSelf presentViewController:picker animated:YES completion:nil];
+                    }];
+        return [UIMenu menuWithChildren:@[info, exportSave, importSave, importMod]];
     }];
 }
 

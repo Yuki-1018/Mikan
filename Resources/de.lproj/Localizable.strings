@@ -154,4 +154,8 @@
 "confirm.importSave.title" = "Speicherdaten importieren?";
 "confirm.importSave.message" = "Deine aktuellen Speicherdaten werden ersetzt (eine Sicherung wird aufbewahrt).";
 "play.perfOverlay" = "Leistungsanzeige";
-"play.sixtyFPS" = "60 FPS (Spielgeschwindigkeit x2)";
+"play.sixtyFPS" = "60 FPS";
+"play.modRestart" = "Wird beim nächsten Start wirksam";
+"mod.import" = "MOD importieren (code.ips)";
+"mod.imported" = "MOD importiert. Wird beim nächsten Start wirksam.";
+"mod.importFailed" = "MOD konnte nicht importiert werden. Wähle code.ips / code.bps oder ein Zip damit.";

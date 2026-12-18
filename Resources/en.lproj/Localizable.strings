@@ -154,4 +154,8 @@
 "confirm.importSave.title" = "Import save data?";
 "confirm.importSave.message" = "Your current save data will be replaced (a backup is kept).";
 "play.perfOverlay" = "Performance overlay";
-"play.sixtyFPS" = "60 FPS (game speed x2)";
+"play.sixtyFPS" = "60 FPS";
+"play.modRestart" = "Takes effect on next launch";
+"mod.import" = "Import MOD (code.ips)";
+"mod.imported" = "MOD imported. It takes effect on next launch.";
+"mod.importFailed" = "Could not import the MOD. Choose code.ips / code.bps or a zip containing one.";

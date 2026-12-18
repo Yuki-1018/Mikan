@@ -1,6 +1,7 @@
 // Mikan core bridge: Azahar (FastInterp, no JIT) + Vulkan/MoltenVK on iOS.
 #import "MKCore.h"
 #import "MKLibrary.h"
+#import "MKSaveArchive.h"
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 
@@ -640,7 +641,6 @@ void PrepareUserDirectory() {
 @property (nonatomic, assign) BOOL running;
 @property (nonatomic, assign) uint64_t titleID;
 - (void)saveNextAutoState;
-- (void)applySixtyFPSCheatForTitleID:(uint64_t)titleID;
 @end
 
 @implementation MKCoreSession {
@@ -814,9 +814,6 @@ void PrepareUserDirectory() {
         if (system.GetAppLoader().ReadProgramId(pid) == Loader::ResultStatus::Success) {
             dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.titleID = pid; });
             system.GPU().ApplyPerProgramSettings(pid);
-            // Re-apply the persisted built-in 60 FPS cheat, if any.
-            // titleID is set on the main queue, so pass pid directly.
-            [self_ applySixtyFPSCheatForTitleID:pid];
         }
         // Pre-compile cached shaders/pipelines before the first frame,
         // on the emu thread like official Azahar. A detached thread
@@ -1430,7 +1427,6 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     if (!_loaded.load()) return result;
     std::lock_guard<std::mutex> lock(_coreAccessMutex);
     for (const auto& cheat : Core::System::GetInstance().CheatEngine().GetCheats()) {
-        if (cheat->GetName() == "Mikan3D 60 FPS") continue;
         [result addObject:@{
             @"name": [NSString stringWithUTF8String:cheat->GetName().c_str()],
             @"enabled": @(cheat->IsEnabled()),
@@ -1442,81 +1438,99 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
     if (!_loaded.load()) return;
     std::lock_guard<std::mutex> lock(_coreAccessMutex);
     auto& engine = Core::System::GetInstance().CheatEngine();
-    // Index refers to the user-visible list (built-in 60 FPS excluded).
     NSInteger seen = -1;
     for (const auto& cheat : engine.GetCheats()) {
-        if (cheat->GetName() == "Mikan3D 60 FPS") continue;
         if (++seen == index) {
             cheat->SetEnabled(enabled);
             break;
         }
     }
     if (seen < index) return;
-    if (self.titleID) {
-        // Keep the built-in cheat out of the user's cheat file.
-        std::shared_ptr<Cheats::CheatBase> builtin;
-        auto cheats = engine.GetCheats();
-        for (std::size_t i = 0; i < cheats.size(); ++i) {
-            if (cheats[i]->GetName() == "Mikan3D 60 FPS") {
-                builtin = cheats[i];
-                engine.RemoveCheat(i);
-                break;
-            }
-        }
-        engine.SaveCheatFile(self.titleID);
-        if (builtin) engine.AddCheat(std::move(builtin));
-    }
+    if (self.titleID) engine.SaveCheatFile(self.titleID);
 }
 
-// --- Built-in 60 FPS unlock (verified codes only) ---
-// Pokémon Ultra Sun (00040000001B5000) / Ultra Moon (00040000001B5100),
-// v1.0 and v1.2 share the address. Code by Reshiban, published in the
-// GBAtemp "60 FPS Patches/Cheat Codes" thread; byte at 0x33F67FE9:
-// 0 = 60 FPS, 1 = 30 FPS. Caveat from the same source: on Pokémon
-// titles this also runs game logic at x2 speed.
-static BOOL MKTitleSupports60FPS(uint64_t titleID) {
-    return titleID == 0x00040000001B5000ULL ||
-           titleID == 0x00040000001B5100ULL;
-}
-- (BOOL)supportsSixtyFPSCheat {
-    return MKTitleSupports60FPS(self.titleID);
-}
-- (BOOL)sixtyFPSCheatEnabled {
-    if (!self.supportsSixtyFPSCheat) return NO;
-    NSString* key = [NSString stringWithFormat:@"MK60FPS.%016llX",
-                                               (unsigned long long)self.titleID];
-    return [NSUserDefaults.standardUserDefaults boolForKey:key];
-}
-- (void)applySixtyFPSCheatForTitleID:(uint64_t)titleID {
-    if (!MKTitleSupports60FPS(titleID)) return;
-    NSString* key = [NSString stringWithFormat:@"MK60FPS.%016llX",
-                                               (unsigned long long)titleID];
-    BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:key];
-    std::lock_guard<std::mutex> lock(_coreAccessMutex);
-    auto& engine = Core::System::GetInstance().CheatEngine();
-    auto cheats = engine.GetCheats();
-    for (std::size_t i = 0; i < cheats.size(); ++i) {
-        if (cheats[i]->GetName() == "Mikan3D 60 FPS") {
-            engine.RemoveCheat(i);
-            break;
-        }
+// --- Equal-speed 60 FPS MOD (user-supplied code patch) ---
+// The known equal-speed patch is Pokémon Ultra Sun v1.2 only
+// (00040000001B5000); Ultra Moon offsets differ and no Moon version
+// exists. The patch file is not bundled (no license to redistribute);
+// the user imports it and the core applies load/mods/<tid>/exefs/
+// code.ips|code.bps at boot (ncch_container). Toggling renames the
+// file to/from *.disabled, effective next launch. Do not combine
+// with old 60fps cheats (patch author's warning).
+static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
+    PrepareUserDirectory();
+    NSString* load = [NSString stringWithUTF8String:
+        FileUtil::GetUserPath(FileUtil::UserPath::LoadDir).c_str()];
+    NSString* dir = [load stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"mods/%016llX/exefs",
+                                   (unsigned long long)titleID]];
+    for (NSString* name in @[@"code.ips", @"code.bps"]) {
+        NSString* file = enabled ? name
+                                 : [name stringByAppendingString:@".disabled"];
+        NSURL* url = [NSURL fileURLWithPath:
+            [dir stringByAppendingPathComponent:file]];
+        if ([NSFileManager.defaultManager fileExistsAtPath:url.path])
+            return url;
     }
-    // Always install one variant: disabling must actively write the
-    // 30 FPS value back, otherwise the byte stays at 60 FPS.
-    const char* code = enabled
-        ? "D3000000 30000000\n23F67FE9 00000000\nD2000000 00000000"
-        : "D3000000 30000000\n23F67FE9 00000001\nD2000000 00000000";
-    auto cheat = std::make_shared<Cheats::GatewayCheat>(
-        "Mikan3D 60 FPS", std::string(code), "");
-    cheat->SetEnabled(true);
-    engine.AddCheat(std::move(cheat));
+    return nil;
 }
-- (void)setSixtyFPSCheatEnabled:(BOOL)enabled {
-    if (!self.supportsSixtyFPSCheat) return;
-    NSString* key = [NSString stringWithFormat:@"MK60FPS.%016llX",
-                                               (unsigned long long)self.titleID];
-    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:key];
-    if (_loaded.load()) [self applySixtyFPSCheatForTitleID:self.titleID];
+- (BOOL)hasSixtyFPSMod {
+    return self.titleID == 0x00040000001B5000ULL &&
+           (MKModPatchURL(self.titleID, YES) ||
+            MKModPatchURL(self.titleID, NO));
+}
+- (BOOL)sixtyFPSModEnabled {
+    return self.titleID == 0x00040000001B5000ULL &&
+           MKModPatchURL(self.titleID, YES) != nil;
+}
+- (void)setSixtyFPSModEnabled:(BOOL)enabled {
+    if (self.titleID != 0x00040000001B5000ULL) return;
+    NSURL* src = MKModPatchURL(self.titleID, !enabled);
+    if (!src) return;
+    NSString* name = src.lastPathComponent;
+    NSString* destName = enabled
+        ? [name stringByDeletingPathExtension] // code.ips.disabled -> code.ips
+        : [name stringByAppendingString:@".disabled"];
+    // stringByDeletingPathExtension on code.ips.disabled gives code.ips.
+    NSURL* dest = [src.URLByDeletingLastPathComponent
+        URLByAppendingPathComponent:destName];
+    [NSFileManager.defaultManager moveItemAtURL:src toURL:dest error:nil];
+}
++ (BOOL)installModPatchAtURL:(NSURL*)url forTitleID:(uint64_t)titleID {
+    if (!titleID) return NO;
+    NSData* data = nil;
+    NSString* name = nil;
+    NSString* ext = url.pathExtension.lowercaseString;
+    if ([ext isEqualToString:@"ips"] || [ext isEqualToString:@"bps"]) {
+        data = [NSData dataWithContentsOfURL:url];
+        name = [@"code." stringByAppendingString:ext];
+    } else if ([ext isEqualToString:@"zip"]) {
+        data = [MKSaveArchive modPatchDataFromZipAtURL:url fileName:&name];
+    }
+    if (!data.length || !name) return NO;
+    // Validate magic so a wrong file is rejected instead of breaking boot.
+    if ([name hasSuffix:@".ips"]) {
+        if (data.length < 8 ||
+            memcmp(data.bytes, "PATCH", 5) != 0) return NO;
+    } else if (data.length < 4 || memcmp(data.bytes, "BPS1", 4) != 0) {
+        return NO;
+    }
+    PrepareUserDirectory();
+    NSString* load = [NSString stringWithUTF8String:
+        FileUtil::GetUserPath(FileUtil::UserPath::LoadDir).c_str()];
+    NSString* dir = [load stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"mods/%016llX/exefs",
+                                   (unsigned long long)titleID]];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES
+                        attributes:nil error:nil]) return NO;
+    // Remove any previous patch (either format/state) first.
+    for (NSString* old in @[@"code.ips", @"code.bps",
+                            @"code.ips.disabled", @"code.bps.disabled"])
+        [fm removeItemAtPath:[dir stringByAppendingPathComponent:old]
+                       error:nil];
+    return [data writeToFile:[dir stringByAppendingPathComponent:name]
+                  atomically:YES];
 }
 
 - (void)setSwapScreen:(BOOL)swap {

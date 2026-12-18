@@ -372,4 +372,21 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
                                    error:error];
 }
 
+
++ (NSData *)modPatchDataFromZipAtURL:(NSURL *)url
+                            fileName:(NSString **)fileName {
+    NSData *zip = [NSData dataWithContentsOfURL:url];
+    if (!zip) return nil;
+    NSArray<MKZipEntry *> *entries = ReadZip(zip, nil);
+    for (MKZipEntry *entry in entries) {
+        NSString *base = entry.path.lastPathComponent.lowercaseString;
+        if ([base isEqualToString:@"code.ips"] ||
+            [base isEqualToString:@"code.bps"]) {
+            if (fileName) *fileName = base;
+            return entry.data;
+        }
+    }
+    return nil;
+}
+
 @end

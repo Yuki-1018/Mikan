@@ -154,4 +154,8 @@
 "confirm.importSave.title" = "¿Importar datos guardados?";
 "confirm.importSave.message" = "Tus datos guardados actuales se reemplazarán (se guarda una copia de seguridad).";
 "play.perfOverlay" = "Rendimiento";
-"play.sixtyFPS" = "60 FPS (velocidad x2)";
+"play.sixtyFPS" = "60 FPS";
+"play.modRestart" = "Se aplica al reiniciar";
+"mod.import" = "Importar MOD (code.ips)";
+"mod.imported" = "MOD importado. Se aplica al reiniciar.";
+"mod.importFailed" = "No se pudo importar el MOD. Elige code.ips / code.bps o un zip que lo contenga.";

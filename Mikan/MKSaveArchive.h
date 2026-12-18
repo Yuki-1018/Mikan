@@ -37,6 +37,12 @@ NS_ASSUME_NONNULL_BEGIN
                       toURL:(NSURL *)destinationURL
                       error:(NSError **)error;
 
+/// Extracts code.ips/code.bps from a MOD zip (any folder depth, e.g.
+/// the Ultra Sun 60 FPS release zip). Returns nil if none is present;
+/// fileName receives @"code.ips" or @"code.bps".
++ (nullable NSData *)modPatchDataFromZipAtURL:(NSURL *)url
+                                     fileName:(NSString *_Nullable *_Nullable)fileName;
+
 @end
 
 NS_ASSUME_NONNULL_END

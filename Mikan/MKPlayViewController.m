@@ -1361,8 +1361,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                                                              completion:nil];
                                                     }];
                                             }]];
-    if (MKCoreSession.sharedSession.supportsSixtyFPSCheat) {
-        BOOL fps60 = MKCoreSession.sharedSession.sixtyFPSCheatEnabled;
+    if (MKCoreSession.sharedSession.hasSixtyFPSMod) {
+        BOOL fps60 = MKCoreSession.sharedSession.sixtyFPSModEnabled;
         [menu addAction:[UIAlertAction
             actionWithTitle:[NSString stringWithFormat:@"%@ %@",
                 fps60 ? @"✓" : @"　",
@@ -1370,8 +1370,19 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                       style:UIAlertActionStyleDefault
                     handler:^(UIAlertAction *a) {
                         [MKCoreSession.sharedSession
-                            setSixtyFPSCheatEnabled:!fps60];
-                        resume();
+                            setSixtyFPSModEnabled:!fps60];
+                        // Patch applies at boot; tell the user instead
+                        // of silently doing nothing until relaunch.
+                        UIAlertController *note = [UIAlertController
+                            alertControllerWithTitle:nil
+                            message:NSLocalizedString(@"play.modRestart", nil)
+                            preferredStyle:UIAlertControllerStyleAlert];
+                        [note addAction:[UIAlertAction
+                            actionWithTitle:@"OK"
+                            style:UIAlertActionStyleDefault
+                            handler:^(__unused UIAlertAction *a2) { resume(); }]];
+                        [weakSelf presentViewController:note
+                                               animated:YES completion:nil];
                     }]];
     }
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.cheats", nil)

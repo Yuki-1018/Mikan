@@ -154,4 +154,8 @@
 "confirm.importSave.title" = "Импортировать данные сохранения?";
 "confirm.importSave.message" = "Текущие данные сохранения будут заменены (резервная копия сохранится).";
 "play.perfOverlay" = "Производительность";
-"play.sixtyFPS" = "60 FPS (скорость игры x2)";
+"play.sixtyFPS" = "60 FPS";
+"play.modRestart" = "Применится при следующем запуске";
+"mod.import" = "Импортировать MOD (code.ips)";
+"mod.imported" = "MOD импортирован. Применится при следующем запуске.";
+"mod.importFailed" = "Не удалось импортировать MOD. Выберите code.ips / code.bps или zip с ним.";

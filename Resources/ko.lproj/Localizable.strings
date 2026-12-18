@@ -154,4 +154,8 @@
 "confirm.importSave.title" = "세이브 데이터를 가져올까요?";
 "confirm.importSave.message" = "현재 세이브 데이터가 교체됩니다(백업은 보관됩니다).";
 "play.perfOverlay" = "성능 표시";
-"play.sixtyFPS" = "60 FPS (게임 속도 x2)";
+"play.sixtyFPS" = "60 FPS";
+"play.modRestart" = "다음 실행 시 적용됩니다";
+"mod.import" = "MOD 가져오기 (code.ips)";
+"mod.imported" = "MOD를 가져왔습니다. 다음 실행 시 적용됩니다.";
+"mod.importFailed" = "MOD를 가져올 수 없습니다. code.ips / code.bps 또는 이를 포함한 zip을 선택하세요.";
