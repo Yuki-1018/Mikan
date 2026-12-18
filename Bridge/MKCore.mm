@@ -657,6 +657,7 @@ void PrepareUserDirectory() {
     std::mutex _coreAccessMutex;
     std::atomic<double> _perfSpeed, _perfGameFps, _perfFrametimeMs;
     std::atomic<double> _perfGpuMs, _perfSwapMs;
+    std::atomic<double> _perfSvcMs, _perfIpcMs, _perfCpuMs;
     std::atomic<int> _perfFactor;
     // Perf stats are sampled by the emu thread itself (see RunLoop loop):
     // it holds _coreAccessMutex across each slice including the frame
@@ -695,6 +696,9 @@ void PrepareUserDirectory() {
         _perfFrametimeMs = 0;
         _perfGpuMs = 0;
         _perfSwapMs = 0;
+        _perfSvcMs = 0;
+        _perfIpcMs = 0;
+        _perfCpuMs = 0;
         _perfFactor = 0;
         _currentFactor = 0;
         _pendingFactor = 0;
@@ -924,7 +928,12 @@ void PrepareUserDirectory() {
                 // change would add an ApplySettings hitch on top),
                 // except thermal over-cap or catastrophic drops.
                 bool warmup = sessionTicks < 30;
-                if (factor > cap || catastrophic ||
+                // Catastrophic drops bypass warmup/sustained checks
+                // only when GPU-bound: a CPU-bound collapse (battle
+                // transition, gpu/swap near zero on device) gains
+                // nothing from lower resolution and ApplySettings
+                // adds its own hitch mid-transition.
+                if (factor > cap || (catastrophic && gpuBound) ||
                     (!warmup && gpuBound &&
                      ((hardBad && badTicks >= 1) ||
                       (bad && badTicks >= 2)))) {
@@ -1000,6 +1009,13 @@ void PrepareUserDirectory() {
                         self_->_perfFrametimeMs = stats.time_vblank_interval * 1000.0;
                         self_->_perfGpuMs = stats.time_gpu * 1000.0;
                         self_->_perfSwapMs = stats.time_swap * 1000.0;
+                        // CPU breakdown: svc = HLE SVC excl. IPC/GPU,
+                        // ipc = IPC excl. GPU, cpu = remaining (guest
+                        // FastInterp execution; frame-limiter sleep is
+                        // outside Begin/EndSystemFrame accounting).
+                        self_->_perfSvcMs = stats.time_hle_svc * 1000.0;
+                        self_->_perfIpcMs = stats.time_hle_ipc * 1000.0;
+                        self_->_perfCpuMs = stats.time_remaining * 1000.0;
                         if (self_->_perfFactor.load() == 0)
                             self_->_perfFactor = self_->_currentFactor.load();
                         std::lock_guard<std::mutex> statsLock(self_->_perfStatsMutex);
@@ -1652,7 +1668,9 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
 - (NSDictionary<NSString*, NSNumber*>*)perfStats {
     return @{@"speed": @(_perfSpeed.load()), @"gameFps": @(_perfGameFps.load()),
              @"frametimeMs": @(_perfFrametimeMs.load()), @"gpuMs": @(_perfGpuMs.load()),
-             @"swapMs": @(_perfSwapMs.load()), @"factor": @(_perfFactor.load())};
+             @"swapMs": @(_perfSwapMs.load()), @"factor": @(_perfFactor.load()),
+             @"svcMs": @(_perfSvcMs.load()), @"ipcMs": @(_perfIpcMs.load()),
+             @"cpuMs": @(_perfCpuMs.load())};
 }
 + (NSString*)roomUsername {
     NSString* name = [NSUserDefaults.standardUserDefaults stringForKey:@"MKRoomUsername"];

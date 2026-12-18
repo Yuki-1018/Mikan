@@ -1283,10 +1283,13 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 - (void)updatePerfLabel {
     NSDictionary<NSString *, NSNumber *> *st = MKCoreSession.sharedSession.perfStats;
-    self.perfLabel.text = [NSString stringWithFormat:@" %.0f%%  %.0ffps  %.1fms  gpu %.1f  swap %.1f  %dx ",
+    self.perfLabel.numberOfLines = 2;
+    self.perfLabel.text = [NSString stringWithFormat:@" %.0f%%  %.0ffps  %.1fms  gpu %.1f  swap %.1f  %dx \n cpu %.1f  svc %.1f  ipc %.1f ",
         st[@"speed"].doubleValue * 100, st[@"gameFps"].doubleValue,
         st[@"frametimeMs"].doubleValue, st[@"gpuMs"].doubleValue,
-        st[@"swapMs"].doubleValue, st[@"factor"].intValue];
+        st[@"swapMs"].doubleValue, st[@"factor"].intValue,
+        st[@"cpuMs"].doubleValue, st[@"svcMs"].doubleValue,
+        st[@"ipcMs"].doubleValue];
     [self.perfLabel sizeToFit];
     CGRect safe = self.view.safeAreaLayoutGuide.layoutFrame;
     self.perfLabel.frame = CGRectMake(safe.origin.x + 6, safe.origin.y + 4,
