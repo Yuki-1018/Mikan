@@ -259,11 +259,20 @@ if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/me
     # vcpkg: binary-cache the built ports (CI caches this directory)
     # and keep buildtrees/packages/downloads out of the fetched tree,
     # which the CI cores cache carries (they are gigabytes).
-    mkdir -p "$ROOT/.vcpkg-binary-cache" "$ROOT/build-cores/melocafe-vcpkg"
+    # The downloads directory must exist before configure:
+    # bootstrap-vcpkg.sh exits immediately when VCPKG_DOWNLOADS is set
+    # but is not a directory, which is what killed runs #150/#152
+    # (vcpkg.cmake fatal error, no port logs, then a misleading
+    # "Cemu.xcodeproj does not exist" from the build step below).
+    mkdir -p "$ROOT/.vcpkg-binary-cache" \
+        "$ROOT/build-cores/melocafe-vcpkg/downloads"
     export VCPKG_BINARY_SOURCES="${VCPKG_BINARY_SOURCES:-clear;files,$ROOT/.vcpkg-binary-cache,readwrite}"
     export VCPKG_DOWNLOADS="$ROOT/build-cores/melocafe-vcpkg/downloads"
-    if ! (
-        set -e
+    # Not a "( set -e ... )" subshell under if: -e is suppressed for
+    # commands whose status is tested, so a failed configure used to
+    # fall through to cmake --build and bury the real error.
+    melocafe_failed=0
+    (
         # Xcode generator (upstream's iOS path). CODE_SIGNING_ALLOWED=NO
         # is required: a CMake-generated framework target otherwise
         # fails in CI with "Signing for 'Cemu' requires a development
@@ -283,9 +292,23 @@ if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/me
             -DENABLE_APPSTORE=ON -DENABLE_SDL=ON \
             -DENABLE_DISCORD_RPC=OFF -DENABLE_HIDAPI=OFF -DENABLE_LIBUSB=OFF \
             -DENABLE_CUBEB=OFF -DENABLE_WXWIDGETS=OFF
-        cmake --build build-cores/melocafe --config Release --parallel "$JOBS"
-    ); then
+    ) || melocafe_failed=1
+    if [ "$melocafe_failed" = 0 ]; then
+        cmake --build build-cores/melocafe --config Release \
+            --parallel "$JOBS" || melocafe_failed=1
+    fi
+    if [ "$melocafe_failed" != 0 ]; then
         echo "melocafe: configure/build failed" >&2
+        # Bootstrap/manifest failures hide the real error in these
+        # logs (the CMake fatal error only names the file); surface
+        # their tails as annotations, readable without sign-in.
+        for log in build-cores/melocafe/vcpkg-bootstrap.log \
+                   build-cores/melocafe/vcpkg-manifest-install.log; do
+            [ -f "$log" ] || continue
+            echo "--- tail of $log" >&2
+            tail -n 30 "$log" >&2
+            echo "::error::melocafe $(basename "$log") tail: $(tail -n 6 "$log" | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-900)"
+        done
         # vcpkg port failures hide the real error in per-port logs.
         for log in "$ROOT"/build-cores/melocafe-vcpkg/buildtrees/*/*-err.log \
                    "$ROOT"/build-cores/melocafe-vcpkg/buildtrees/*/*-out.log; do

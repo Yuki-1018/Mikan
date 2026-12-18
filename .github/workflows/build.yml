@@ -126,9 +126,13 @@ jobs:
           # actual melocafe-section failure never reached annotations.
           # Emit the log tail first, then only the last real errors.
           echo "::error::cores.log tail: $(tail -n 6 cores.log 2>/dev/null | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-900)"
+          # The CMake fatal-error body (e.g. which vcpkg log to read)
+          # is on the lines after the "CMake Error" header; the grep
+          # below only captures the header itself (runs #150/#152).
+          echo "::error::CMake Error context: $(grep -A 6 'CMake Error' cores.log 2>/dev/null | tail -n 14 | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-900)"
           { grep -E "error:|CMake Error|FAILED:|fatal error|Undefined symbols|melocafe:|dolphin:" cores.log \
               | grep -vE "already applied|Error\.cpp|SysError|zError|RecErrorReport|bus map exhausted|newLibraryWithFile" \
-              | tail -n 8 || true; } | sed 's/%/%25/g' | while IFS= read -r line; do
+              | tail -n 7 || true; } | sed 's/%/%25/g' | while IFS= read -r line; do
             echo "::error::${line}"
           done
 
