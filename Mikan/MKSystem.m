@@ -14,7 +14,8 @@
                        displayName:(NSString *)displayName
                         extensions:(NSArray<NSString *> *)extensions
                coreFrameworkName:(NSString *)core
-                      experimental:(BOOL)experimental {
+                      experimental:(BOOL)experimental
+                           backend:(MKSystemBackend)backend {
     if (self = [super init]) {
         _identifier = [identifier copy];
         _displayName = [displayName copy];
