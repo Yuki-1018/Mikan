@@ -1,0 +1,149 @@
+--- a/src/core/core.h
++++ b/src/core/core.h
+@@ -272,11 +272,70 @@
+     }
+ 
+     void InvalidateCacheRange(u32 start_address, std::size_t length) {
++        // Mikan: while a deferral scope is active (RO service handlers),
++        // only record the merged span; the actual invalidation happens
++        // once when the outermost scope ends. LoadCRO/UnloadCRO apply
++        // thousands of relocations, each invalidating 4 bytes; even the
++        // probed small-range path in FastInterp costs ~130 candidate
++        // sets x ways per relocation. The handler runs synchronously on
++        // the emu thread via SendSyncRequest, so no guest code executes
++        // between the first write and the flush at handler exit, on any
++        // core (all cores are emulated on that thread). Invalidating
++        // the merged span may drop blocks between relocation targets;
++        // that only costs a re-decode, never correctness.
++        if (cache_invalidation_defer_depth > 0) {
++            const u64 end = static_cast<u64>(start_address) + length;
++            if (!cache_invalidation_pending) {
++                cache_invalidation_pending = true;
++                cache_invalidation_begin = start_address;
++                cache_invalidation_end = end;
++            } else {
++                if (start_address < cache_invalidation_begin) {
++                    cache_invalidation_begin = start_address;
++                }
++                if (end > cache_invalidation_end) {
++                    cache_invalidation_end = end;
++                }
++            }
++            return;
++        }
+         for (const auto& cpu : cpu_cores) {
+             cpu->InvalidateCacheRange(start_address, length);
+         }
+     }
+ 
++    /// RAII scope deferring InvalidateCacheRange into a single merged
++    /// invalidation at scope exit. Nesting is allowed; only the
++    /// outermost scope flushes. Must not outlive a guest execution
++    /// slice: use only inside synchronous HLE handlers.
++    class ScopedCacheInvalidationDeferral {
++    public:
++        explicit ScopedCacheInvalidationDeferral(System& system_) : system(system_) {
++            ++system.cache_invalidation_defer_depth;
++        }
++        ~ScopedCacheInvalidationDeferral() {
++            if (--system.cache_invalidation_defer_depth == 0 &&
++                system.cache_invalidation_pending) {
++                system.cache_invalidation_pending = false;
++                const u32 begin = system.cache_invalidation_begin;
++                const std::size_t length = static_cast<std::size_t>(
++                    system.cache_invalidation_end - system.cache_invalidation_begin);
++                for (const auto& cpu : system.cpu_cores) {
++                    cpu->InvalidateCacheRange(begin, length);
++                }
++            }
++        }
++        ScopedCacheInvalidationDeferral(const ScopedCacheInvalidationDeferral&) = delete;
++        ScopedCacheInvalidationDeferral& operator=(const ScopedCacheInvalidationDeferral&) = delete;
++
++    private:
++        System& system;
++    };
++
++    [[nodiscard]] ScopedCacheInvalidationDeferral DeferCacheInvalidation() {
++        return ScopedCacheInvalidationDeferral(*this);
++    }
++
+     /**
+      * Gets a reference to the emulated DSP.
+      * @returns A reference to the emulated DSP.
+@@ -518,6 +577,13 @@
+ 
+     /// ARM11 CPU core
+     std::vector<std::shared_ptr<ARM_Interface>> cpu_cores;
++
++    /// Deferred cache invalidation state (see InvalidateCacheRange).
++    /// Only touched on the emu thread inside synchronous HLE handlers.
++    int cache_invalidation_defer_depth = 0;
++    bool cache_invalidation_pending = false;
++    u32 cache_invalidation_begin = 0;
++    u64 cache_invalidation_end = 0;
+     ARM_Interface* running_core = nullptr;
+ 
+     /// DSP core
+--- a/src/core/hle/service/ldr_ro/ldr_ro.cpp
++++ b/src/core/hle/service/ldr_ro/ldr_ro.cpp
+@@ -60,6 +60,9 @@
+ }
+ 
+ void RO::Initialize(Kernel::HLERequestContext& ctx) {
++    // Mikan: batch per-relocation cache invalidations into one
++    // merged invalidation at handler exit (see core.h).
++    auto defer_cache_invalidation = system.DeferCacheInvalidation();
+     IPC::RequestParser rp(ctx);
+     VAddr crs_buffer_ptr = rp.Pop<u32>();
+     u32 crs_size = rp.Pop<u32>();
+@@ -167,6 +170,9 @@
+ }
+ 
+ void RO::LoadCRO(Kernel::HLERequestContext& ctx, bool link_on_load_bug_fix) {
++    // Mikan: batch per-relocation cache invalidations into one
++    // merged invalidation at handler exit (see core.h).
++    auto defer_cache_invalidation = system.DeferCacheInvalidation();
+     IPC::RequestParser rp(ctx);
+     VAddr cro_buffer_ptr = rp.Pop<u32>();
+     VAddr cro_address = rp.Pop<u32>();
+@@ -334,6 +340,9 @@
+ }
+ 
+ void RO::UnloadCRO(Kernel::HLERequestContext& ctx) {
++    // Mikan: batch per-relocation cache invalidations into one
++    // merged invalidation at handler exit (see core.h).
++    auto defer_cache_invalidation = system.DeferCacheInvalidation();
+     IPC::RequestParser rp(ctx);
+     VAddr cro_address = rp.Pop<u32>();
+     u32 zero = rp.Pop<u32>();
+@@ -404,6 +413,9 @@
+ }
+ 
+ void RO::LinkCRO(Kernel::HLERequestContext& ctx) {
++    // Mikan: batch per-relocation cache invalidations into one
++    // merged invalidation at handler exit (see core.h).
++    auto defer_cache_invalidation = system.DeferCacheInvalidation();
+     IPC::RequestParser rp(ctx);
+     VAddr cro_address = rp.Pop<u32>();
+     auto process = rp.PopObject<Kernel::Process>();
+@@ -444,6 +456,9 @@
+ }
+ 
+ void RO::UnlinkCRO(Kernel::HLERequestContext& ctx) {
++    // Mikan: batch per-relocation cache invalidations into one
++    // merged invalidation at handler exit (see core.h).
++    auto defer_cache_invalidation = system.DeferCacheInvalidation();
+     IPC::RequestParser rp(ctx);
+     VAddr cro_address = rp.Pop<u32>();
+     auto process = rp.PopObject<Kernel::Process>();
+@@ -484,6 +499,9 @@
+ }
+ 
+ void RO::Shutdown(Kernel::HLERequestContext& ctx) {
++    // Mikan: batch per-relocation cache invalidations into one
++    // merged invalidation at handler exit (see core.h).
++    auto defer_cache_invalidation = system.DeferCacheInvalidation();
+     IPC::RequestParser rp(ctx);
+     VAddr crs_buffer_ptr = rp.Pop<u32>();
+     auto process = rp.PopObject<Kernel::Process>();
