@@ -667,12 +667,18 @@ static void logTrampoline(int, const char *, ...) {}
         [self ensureGLFramebufferWidth:w height:h];
         NSMutableData *bgra = [NSMutableData dataWithLength:(NSUInteger)w * h * 4];
         glBindFramebuffer(GL_FRAMEBUFFER, _glFramebuffer);
-        glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_BGRA, GL_UNSIGNED_BYTE,
+        glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE,
                      bgra.mutableBytes);
+        {   // RGBA -> BGRA channel swap for the Metal presenter
+            uint8_t *px = (uint8_t *)bgra.mutableBytes;
+            for (NSUInteger i = 0; i < (NSUInteger)w * h; i++) {
+                uint8_t tmp = px[i*4]; px[i*4] = px[i*4+2]; px[i*4+2] = tmp;
+            }
+        }
         if (_hwBottomLeftOrigin) {
             NSMutableData *flipped = [NSMutableData dataWithLength:bgra.length];
-            const uint8_t *src = bgra.bytes;
-            uint8_t *dst = flipped.mutableBytes;
+            const uint8_t *src = (const uint8_t *)bgra.bytes;
+            uint8_t *dst = (uint8_t *)flipped.mutableBytes;
             for (unsigned y = 0; y < h; y++)
                 memcpy(dst + (NSUInteger)y * w * 4,
                        src + (NSUInteger)(h - 1 - y) * w * 4, w * 4);
