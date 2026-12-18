@@ -1,4 +1,4 @@
-"welcome.title" = "Bienvenido a Mikan3D";
+"welcome.title" = "Bienvenido a Mikan";
 "welcome.body" = "Un emulador de 3DS sin JIT. Sin ajustes que tocar: siempre funciona al máximo rendimiento.";
 "welcome.import.title" = "Importa tus juegos";
 "welcome.import.body" = "Toca + en la biblioteca para importar archivos de juego que hayas preparado tú mismo (3ds / cci / cxi / 3dsx / cia y más). Las CIA de actualización y DLC se instalan igual.";
@@ -40,7 +40,7 @@
 "settings.keys.imported" = "Importado";
 "settings.keys.notImported" = "No importado";
 "settings.openInFiles" = "Abrir en Archivos";
-"settings.version" = "Mikan3D 0.1.0 (en desarrollo)";
+"settings.version" = "Mikan 0.1.0 (en desarrollo)";
 "error.encrypted.badKeys" = "No se pudo descifrar este juego. Comprueba que aes_keys.txt sea correcto.";
 "error.encrypted.noKeys" = "Este juego está cifrado. Importa aes_keys.txt en la pestaña Ajustes.";
 "error.invalidFormat" = "Formato no compatible o archivo dañado.";
@@ -99,7 +99,7 @@
 "room.error.hostFailed" = "No se pudo crear la sala. El puerto puede estar en uso.";
 "room.error.noAddress" = "Introduce una dirección IP.";
 "settings.online" = "En línea (Pretendo, etc.)";
-"settings.online.footer" = "Configura los archivos del sistema desde tu propia 3DS e instala Nimbus para usar Pretendo y otros servicios en línea. Los estados guardados no funcionan con LLE en línea activado. No se incluyen archivos del sistema ni Nimbus. También puedes colocar los archivos del sistema manualmente en Archivos > Mikan3D > Core.";
+"settings.online.footer" = "Configura los archivos del sistema desde tu propia 3DS e instala Nimbus para usar Pretendo y otros servicios en línea. Los estados guardados no funcionan con LLE en línea activado. No se incluyen archivos del sistema ni Nimbus. También puedes colocar los archivos del sistema manualmente en Archivos > Mikan > Core.";
 "online.lleApplets" = "Usar applets LLE";
 "online.lleModules" = "Activar módulos LLE necesarios en línea";
 "online.articOld" = "Configurar archivos del sistema (Old 3DS)";
@@ -123,7 +123,7 @@
 "syscheck.allOk" = "No se encontraron problemas en lo comprobado. El contenido de los archivos no se verifica.";
 "syscheck.warningPrefix" = "Nota: ";
 "syscheck.enableAnyway" = "Activar de todos modos";
-"syscheck.notPlaced" = "Aún no hay archivos del sistema. Ejecuta la configuración Artic o coloca los archivos de tu propia 3DS en Archivos > Mikan3D > Core.";
+"syscheck.notPlaced" = "Aún no hay archivos del sistema. Ejecuta la configuración Artic o coloca los archivos de tu propia 3DS en Archivos > Mikan > Core.";
 "syscheck.nestedCore" = "Hay una carpeta Core dentro de la carpeta Core (Core/Core). Mueve su contenido un nivel arriba.";
 "syscheck.nestedNand" = "Hay una carpeta nand dentro de la carpeta nand (nand/nand). Mueve su contenido un nivel arriba.";
 "syscheck.nestedSdmc" = "Hay una carpeta sdmc dentro de la carpeta sdmc (sdmc/sdmc). Mueve su contenido un nivel arriba.";
@@ -249,7 +249,7 @@
 "online.artic.newNeedsOld" = "Haz primero la configuración de Old 3DS";
 "online.artic.invalidAddress" = "Introduce una dirección IP o un nombre de host válido, por ejemplo 192.168.1.10.";
 "online.pretendoGuide" = "Guía de configuración de Pretendo";
-"online.pretendoGuide.body" = "Pretendo es un servicio en línea alternativo. Mikan3D no incluye Pretendo ni Nimbus; los instalas tú.\n\n1. Configura los archivos del sistema de tu propia 3DS (configuración Artic arriba, primero Old y después New) y comprueba que el estado de los archivos del sistema no muestra errores.\n\n2. Instala Nimbus (la app de conexión de Pretendo) en el emulador igual que otros contenidos, siguiendo las instrucciones del proyecto Pretendo para Azahar. Los archivos de Nimbus no vienen con Mikan3D.\n\n3. Activa ambas opciones en línea de arriba: «Usar applets LLE» y «Activar módulos LLE necesarios para en línea».\n\n4. Inicia el menú HOME desde la fila anterior. Abre allí la app Nimbus y cambia la red a Pretendo.\n\n5. Sin salir del menú HOME, abre la lista de amigos. Debería conectarse a Pretendo; si pide crear una tarjeta de amigo, complétala primero.\n\n6. Crea o vincula un PNID (Pretendo Network ID) cuando se te pida, en los ajustes de cuenta del menú HOME o siguiendo las instrucciones del proyecto Pretendo. Usa una cuenta que controles.\n\n7. Sal del menú HOME e inicia tu juego con las opciones de LLE en línea aún activadas.\n\nNotas:\n• Los estados guardados y el retroceso no funcionan con LLE en línea activado.\n• No te conectes en línea con el emulador y tu 3DS real al mismo tiempo.\n• Nunca compartas tus archivos del sistema; son únicos de tu consola.";
+"online.pretendoGuide.body" = "Pretendo es un servicio en línea alternativo. Mikan no incluye Pretendo ni Nimbus; los instalas tú.\n\n1. Configura los archivos del sistema de tu propia 3DS (configuración Artic arriba, primero Old y después New) y comprueba que el estado de los archivos del sistema no muestra errores.\n\n2. Instala Nimbus (la app de conexión de Pretendo) en el emulador igual que otros contenidos, siguiendo las instrucciones del proyecto Pretendo para Azahar. Los archivos de Nimbus no vienen con Mikan.\n\n3. Activa ambas opciones en línea de arriba: «Usar applets LLE» y «Activar módulos LLE necesarios para en línea».\n\n4. Inicia el menú HOME desde la fila anterior. Abre allí la app Nimbus y cambia la red a Pretendo.\n\n5. Sin salir del menú HOME, abre la lista de amigos. Debería conectarse a Pretendo; si pide crear una tarjeta de amigo, complétala primero.\n\n6. Crea o vincula un PNID (Pretendo Network ID) cuando se te pida, en los ajustes de cuenta del menú HOME o siguiendo las instrucciones del proyecto Pretendo. Usa una cuenta que controles.\n\n7. Sal del menú HOME e inicia tu juego con las opciones de LLE en línea aún activadas.\n\nNotas:\n• Los estados guardados y el retroceso no funcionan con LLE en línea activado.\n• No te conectes en línea con el emulador y tu 3DS real al mismo tiempo.\n• Nunca compartas tus archivos del sistema; son únicos de tu consola.";
 "online.region" = "Región del sistema";
 "online.region.auto" = "Automático (del juego)";
 "online.resetSystem" = "Restablecer archivos del sistema…";

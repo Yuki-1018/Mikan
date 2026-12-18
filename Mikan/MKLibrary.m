@@ -64,7 +64,7 @@
         if ([fm moveItemAtURL:from toURL:to error:nil]) moved++;
         else skipped++;
     }
-    NSLog(@"Mikan3D: core directory migration moved %ld item(s), skipped %ld",
+    NSLog(@"Mikan: core directory migration moved %ld item(s), skipped %ld",
           (long)moved, (long)skipped);
 }
 
@@ -100,11 +100,11 @@
     NSURL *readme = [self.coreUserDirectory URLByAppendingPathComponent:@"README.txt"];
     if ([NSFileManager.defaultManager fileExistsAtPath:readme.path]) return;
     NSString *text =
-        @"Mikan3D Core folder / Coreフォルダについて\n"
+        @"Mikan Core folder / Coreフォルダについて\n"
         @"========================================\n\n"
         @"This is the emulator core's user directory. You can place files\n"
-        @"dumped from your own 3DS here manually (Files app > Mikan3D > Core).\n"
-        @"Mikan3D does not include any system files. Only use files from\n"
+        @"dumped from your own 3DS here manually (Files app > Mikan > Core).\n"
+        @"Mikan does not include any system files. Only use files from\n"
         @"your own console; do not download or share them.\n\n"
         @"Layout:\n"
         @"  nand/      NAND contents from your console (system titles,\n"
@@ -120,8 +120,8 @@
         @"manual placement is an alternative if you already have a dump.\n\n"
         @"----------------------------------------\n\n"
         @"ここはエミュレータコアのユーザーディレクトリです。自分の3DSから\n"
-        @"ダンプしたファイルを、ファイルアプリの「Mikan3D > Core」に自分で\n"
-        @"配置できます。Mikan3Dにシステムファイルは含まれていません。\n"
+        @"ダンプしたファイルを、ファイルアプリの「Mikan > Core」に自分で\n"
+        @"配置できます。Mikanにシステムファイルは含まれていません。\n"
         @"自分の本体から取得したファイルだけを使ってください。\n"
         @"ダウンロードや共有はしないでください。\n\n"
         @"配置先:\n"

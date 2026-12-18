@@ -19,7 +19,7 @@
 		<string>ru</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Mikan3D</string>
+	<string>Mikan</string>
 	<key>CFBundleExecutable</key>
 	<string>Mikan</string>
 	<key>CFBundleIdentifier</key>
@@ -48,7 +48,7 @@
 		</dict>
 	</dict>
 	<key>CFBundleName</key>
-	<string>Mikan3D</string>
+	<string>Mikan</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -149,7 +149,7 @@
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>
 			<key>NSUbiquitousContainerName</key>
-			<string>Mikan3D</string>
+			<string>Mikan</string>
 			<key>NSUbiquitousContainerSupportedFolderLevels</key>
 			<string>Any</string>
 		</dict>

@@ -399,7 +399,7 @@ static const unsigned long long MKCloudMaxFileSize = 1024ULL * 1024 * 1024;
         // The core may be writing save files right now. Settings
         // already synced; files run when the game quits (coreDidStop)
         // or at next launch/foreground.
-        NSLog(@"Mikan3D cloud sync: game running, file sync deferred");
+        NSLog(@"Mikan cloud sync: game running, file sync deferred");
         return;
     }
     [self setStatus:MKCloudSyncStatusSyncing error:nil];
@@ -456,7 +456,7 @@ static const unsigned long long MKCloudMaxFileSize = 1024ULL * 1024 * 1024;
         if (!ok) {
             failures++;
             if (!firstError) firstError = error.localizedDescription;
-            NSLog(@"Mikan3D cloud sync: %@ failed: %@", rel, error);
+            NSLog(@"Mikan cloud sync: %@ failed: %@", rel, error);
         }
     }
 
@@ -536,7 +536,7 @@ static const unsigned long long MKCloudMaxFileSize = 1024ULL * 1024 * 1024;
     if (!localHash || !cloudHash) {
         // File changed while hashing (or unreadable): retry next run
         // instead of deciding on a torn read.
-        NSLog(@"Mikan3D cloud sync: %@ unstable, deferred", rel);
+        NSLog(@"Mikan cloud sync: %@ unstable, deferred", rel);
         return YES;
     }
     if ([localHash isEqualToString:cloudHash]) {
@@ -614,7 +614,7 @@ static const unsigned long long MKCloudMaxFileSize = 1024ULL * 1024 * 1024;
                           cloudInfo:cloudInfo
                                hash:cloudHash];
     }
-    NSLog(@"Mikan3D cloud sync: conflict on %@ resolved newer-wins, "
+    NSLog(@"Mikan cloud sync: conflict on %@ resolved newer-wins, "
           @"loser backed up (%@)", rel, stamp);
     return YES;
 }
@@ -681,7 +681,7 @@ static BOOL MKIsValidSyncPath(NSString *rel) {
         NSDictionary *stat = [self statForURL:url];
         if (!stat) return;
         if ([stat[@"size"] unsignedLongLongValue] > MKCloudMaxFileSize) {
-            NSLog(@"Mikan3D cloud sync: skipping oversized %@", rel);
+            NSLog(@"Mikan cloud sync: skipping oversized %@", rel);
             return;
         }
         NSDictionary *existing = result[rel];
@@ -925,7 +925,7 @@ static BOOL MKIsValidSyncPath(NSString *rel) {
         version.resolved = YES;
     }
     [NSFileVersion removeOtherVersionsOfItemAtURL:url error:nil];
-    NSLog(@"Mikan3D cloud sync: preserved %lu iCloud conflict "
+    NSLog(@"Mikan cloud sync: preserved %lu iCloud conflict "
           @"version(s) of %@ in Backups/",
           (unsigned long)conflicts.count, rel);
 }

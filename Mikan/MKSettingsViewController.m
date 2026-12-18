@@ -745,7 +745,7 @@
     if (row == 0) {
         [self promptTextWithTitle:NSLocalizedString(@"room.username", nil)
                           message:NSLocalizedString(@"room.username.invalid", nil)
-                      placeholder:@"Mikan3D"
+                      placeholder:@"Mikan"
                           initial:MKCoreSession.roomUsername
                           handler:^(NSString *text) {
                               if (![MKCoreSession setRoomUsername:text]) {
@@ -757,7 +757,7 @@
                               [weakSelf refreshRoomSection];
                           }];
     } else if (row == 1) {
-        NSString *defaultName = [NSString stringWithFormat:@"%@ (Mikan3D)",
+        NSString *defaultName = [NSString stringWithFormat:@"%@ (Mikan)",
                                                            MKCoreSession.roomUsername];
         [self promptFieldsWithTitle:NSLocalizedString(@"room.host", nil)
                             message:nil

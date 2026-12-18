@@ -1,4 +1,4 @@
-"welcome.title" = "歡迎使用 Mikan3D";
+"welcome.title" = "歡迎使用 Mikan";
 "welcome.body" = "一款不使用 JIT 的 3DS 模擬器。無需調整設定，始終以最高效能運行。";
 "welcome.import.title" = "匯入遊戲";
 "welcome.import.body" = "點按遊戲庫右上角的 +，匯入你自己準備的遊戲檔案（3ds / cci / cxi / 3dsx / cia 等）。更新與 DLC 的 CIA 也以相同方式安裝。";
@@ -40,7 +40,7 @@
 "settings.keys.imported" = "已匯入";
 "settings.keys.notImported" = "未匯入";
 "settings.openInFiles" = "在「檔案」中開啟";
-"settings.version" = "Mikan3D 0.1.0（開發中）";
+"settings.version" = "Mikan 0.1.0（開發中）";
 "error.encrypted.badKeys" = "無法解密此遊戲。請確認 aes_keys.txt 是否正確。";
 "error.encrypted.noKeys" = "此遊戲已加密。請在「設定」分頁中匯入 aes_keys.txt。";
 "error.invalidFormat" = "格式不受支援，或檔案已損壞。";
@@ -99,7 +99,7 @@
 "room.error.hostFailed" = "無法建立房間，連接埠可能被占用。";
 "room.error.noAddress" = "請輸入IP位址。";
 "settings.online" = "線上（Pretendo等）";
-"settings.online.footer" = "從自己的3DS設定系統檔案並安裝Nimbus後，可使用Pretendo等線上服務。啟用線上LLE時無法使用即時存檔。不附帶系統檔案和Nimbus。也可以在「檔案」App的「Mikan3D > Core」中手動放置系統檔案。";
+"settings.online.footer" = "從自己的3DS設定系統檔案並安裝Nimbus後，可使用Pretendo等線上服務。啟用線上LLE時無法使用即時存檔。不附帶系統檔案和Nimbus。也可以在「檔案」App的「Mikan > Core」中手動放置系統檔案。";
 "online.lleApplets" = "使用LLE小程式";
 "online.lleModules" = "啟用線上所需的LLE模組";
 "online.articOld" = "設定系統檔案（舊3DS）";
@@ -123,7 +123,7 @@
 "syscheck.allOk" = "檢查範圍內未發現問題。未驗證檔案內容。";
 "syscheck.warningPrefix" = "注意：";
 "syscheck.enableAnyway" = "仍然啟用";
-"syscheck.notPlaced" = "尚未配置系統檔案。請執行 Artic 設定，或將自己 3DS 的檔案放入「檔案 > Mikan3D > Core」。";
+"syscheck.notPlaced" = "尚未配置系統檔案。請執行 Artic 設定，或將自己 3DS 的檔案放入「檔案 > Mikan > Core」。";
 "syscheck.nestedCore" = "Core 資料夾裡還有一個 Core 資料夾（Core/Core）。請把內容移到上一層。";
 "syscheck.nestedNand" = "nand 資料夾裡還有一個 nand 資料夾（nand/nand）。請把內容移到上一層。";
 "syscheck.nestedSdmc" = "sdmc 資料夾裡還有一個 sdmc 資料夾（sdmc/sdmc）。請把內容移到上一層。";
@@ -249,7 +249,7 @@
 "online.artic.newNeedsOld" = "請先進行 Old 3DS 設定";
 "online.artic.invalidAddress" = "請輸入有效的 IP 位址或主機名稱，例如 192.168.1.10。";
 "online.pretendoGuide" = "Pretendo 設定指南";
-"online.pretendoGuide.body" = "Pretendo 是替代線上服務。Mikan3D 不包含 Pretendo 或 Nimbus，需要你自行安裝。\n\n1. 從你自己的 3DS 設定系統檔案（上方 Artic 設定，先 Old 再 New），並確認系統檔案狀態沒有錯誤。\n\n2. 按照 Pretendo 專案針對 Azahar 的說明，像安裝其他內容一樣把 Nimbus（Pretendo 連線應用程式）安裝到模擬器中。Mikan3D 不附帶 Nimbus 檔案。\n\n3. 開啟上方的兩個線上選項：「使用 LLE 小程式」和「啟用線上所需的 LLE 模組」。\n\n4. 從上方列啟動 HOME 選單。在那裡開啟 Nimbus 應用程式，並將網路切換到 Pretendo。\n\n5. 仍在 HOME 選單中開啟好友列表。它應連線到 Pretendo；如果要求建立好友卡，請先完成。\n\n6. 在提示時建立或關聯 PNID（Pretendo Network ID），可以在 HOME 選單的帳戶設定中，或按照 Pretendo 專案的說明操作。請使用你自己控制的帳戶。\n\n7. 結束 HOME 選單，然後在線上 LLE 選項仍開啟的情況下啟動遊戲。\n\n注意：\n• 啟用線上 LLE 時，即時存檔和回溯無法使用。\n• 不要同時用模擬器和真實 3DS 連線。\n• 切勿分享系統檔案；它們是你的主機獨有的。";
+"online.pretendoGuide.body" = "Pretendo 是替代線上服務。Mikan 不包含 Pretendo 或 Nimbus，需要你自行安裝。\n\n1. 從你自己的 3DS 設定系統檔案（上方 Artic 設定，先 Old 再 New），並確認系統檔案狀態沒有錯誤。\n\n2. 按照 Pretendo 專案針對 Azahar 的說明，像安裝其他內容一樣把 Nimbus（Pretendo 連線應用程式）安裝到模擬器中。Mikan 不附帶 Nimbus 檔案。\n\n3. 開啟上方的兩個線上選項：「使用 LLE 小程式」和「啟用線上所需的 LLE 模組」。\n\n4. 從上方列啟動 HOME 選單。在那裡開啟 Nimbus 應用程式，並將網路切換到 Pretendo。\n\n5. 仍在 HOME 選單中開啟好友列表。它應連線到 Pretendo；如果要求建立好友卡，請先完成。\n\n6. 在提示時建立或關聯 PNID（Pretendo Network ID），可以在 HOME 選單的帳戶設定中，或按照 Pretendo 專案的說明操作。請使用你自己控制的帳戶。\n\n7. 結束 HOME 選單，然後在線上 LLE 選項仍開啟的情況下啟動遊戲。\n\n注意：\n• 啟用線上 LLE 時，即時存檔和回溯無法使用。\n• 不要同時用模擬器和真實 3DS 連線。\n• 切勿分享系統檔案；它們是你的主機獨有的。";
 "online.region" = "系統區域";
 "online.region.auto" = "自動（依遊戲）";
 "online.resetSystem" = "重置系統檔案…";

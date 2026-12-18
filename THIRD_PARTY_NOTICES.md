@@ -1,6 +1,6 @@
 # Third-party notices
 
-Mikan3D source code: https://github.com/Yuki-1018/Mikan
+Mikan source code: https://github.com/Yuki-1018/Mikan
 
 The application is distributed under the GNU General Public License
 v3.0 or later; the full text is bundled in the app as `LICENSE` and

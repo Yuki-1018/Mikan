@@ -1,3 +1,4 @@
+"CFBundleDisplayName" = "Mikan";
 "NSCameraUsageDescription" = "Utilisé pour les fonctions d'appareil photo en jeu, comme la RA et la lecture de codes QR.";
 "NSMicrophoneUsageDescription" = "Utilisé pour les fonctions de microphone en jeu, comme souffler dans le micro.";
 "NSLocalNetworkUsageDescription" = "Utilisé pour se connecter à d’autres joueurs en multijoueur local.";

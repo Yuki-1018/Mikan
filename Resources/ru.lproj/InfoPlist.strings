@@ -1,3 +1,4 @@
+"CFBundleDisplayName" = "Mikan";
 "NSCameraUsageDescription" = "Используется для внутриигровых функций камеры, таких как AR и сканирование QR-кодов.";
 "NSMicrophoneUsageDescription" = "Используется для внутриигровых функций микрофона, например дуть в микрофон.";
 "NSLocalNetworkUsageDescription" = "Используется для подключения к другим игрокам в локальном мультиплеере.";

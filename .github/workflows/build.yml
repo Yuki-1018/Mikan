@@ -1,6 +1,6 @@
 name: build-ios
 
-# Builds Mikan3D (Azahar core with all JITs excluded + frontend) for iOS
+# Builds Mikan (Azahar core with all JITs excluded + frontend) for iOS
 # arm64 and packages an unsigned IPA.
 #
 # Caching, designed so changes always take effect:

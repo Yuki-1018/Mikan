@@ -1,4 +1,4 @@
-"welcome.title" = "Mikan3Dへようこそ";
+"welcome.title" = "Mikanへようこそ";
 "welcome.body" = "JITを使わない3DSエミュレータです。設定は不要で、常に最高パフォーマンスで動作します。";
 "welcome.import.title" = "ゲームを取り込む";
 "welcome.import.body" = "ライブラリ右上の + から、自分で用意したゲームファイル（3ds / cci / cxi / 3dsx / cia など）を取り込んでください。アップデートや追加コンテンツのCIAも同じ方法でインストールできます。";
@@ -40,7 +40,7 @@
 "settings.keys.imported" = "取り込み済み";
 "settings.keys.notImported" = "未取り込み";
 "settings.openInFiles" = "ファイルAppで開く";
-"settings.version" = "Mikan3D 0.1.0 (開発中)";
+"settings.version" = "Mikan 0.1.0 (開発中)";
 "error.encrypted.badKeys" = "このゲームは復号できませんでした。aes_keys.txt が正しいか確認してください。";
 "error.encrypted.noKeys" = "暗号化されたゲームです。設定タブから aes_keys.txt を取り込んでください。";
 "error.invalidFormat" = "対応していない形式か、ファイルが壊れています。";
@@ -99,7 +99,7 @@
 "room.error.hostFailed" = "ルームを作成できませんでした。ポートが使用中の可能性があります。";
 "room.error.noAddress" = "IPアドレスを入力してください。";
 "settings.online" = "オンライン（Pretendo等）";
-"settings.online.footer" = "自分の3DSからシステムファイルをセットアップし、NimbusをインストールするとPretendo等のオンラインサービスが使えます。オンライン用LLE有効時はステートセーブが使えません。システムファイルやNimbusは同梱していません。システムファイルは、ファイルアプリの「Mikan3D > Core」に自分で配置することもできます。";
+"settings.online.footer" = "自分の3DSからシステムファイルをセットアップし、NimbusをインストールするとPretendo等のオンラインサービスが使えます。オンライン用LLE有効時はステートセーブが使えません。システムファイルやNimbusは同梱していません。システムファイルは、ファイルアプリの「Mikan > Core」に自分で配置することもできます。";
 "online.lleApplets" = "LLEアプレットを使う";
 "online.lleModules" = "オンライン用LLEモジュールを有効化";
 "online.articOld" = "システムファイル設定（旧3DS）";
@@ -123,7 +123,7 @@
 "syscheck.allOk" = "確認した範囲では問題は見つかりませんでした。ファイルの中身までは確認していません。";
 "syscheck.warningPrefix" = "注意：";
 "syscheck.enableAnyway" = "このまま有効化";
-"syscheck.notPlaced" = "システムファイルがまだ配置されていません。Articセットアップを行うか、ファイルアプリの「Mikan3D > Core」に自分の3DSのファイルを配置してください。";
+"syscheck.notPlaced" = "システムファイルがまだ配置されていません。Articセットアップを行うか、ファイルアプリの「Mikan > Core」に自分の3DSのファイルを配置してください。";
 "syscheck.nestedCore" = "Coreフォルダの中にCoreフォルダが入っています（Core/Core）。中身を1つ上のCoreフォルダへ移してください。";
 "syscheck.nestedNand" = "nandフォルダの中にnandフォルダが入っています（nand/nand）。中身を1つ上のnandフォルダへ移してください。";
 "syscheck.nestedSdmc" = "sdmcフォルダの中にsdmcフォルダが入っています（sdmc/sdmc）。中身を1つ上のsdmcフォルダへ移してください。";
@@ -249,7 +249,7 @@
 "online.artic.newNeedsOld" = "先に旧3DSのセットアップを行ってください";
 "online.artic.invalidAddress" = "192.168.1.10 のような、有効なIPアドレスまたはホスト名を入力してください。";
 "online.pretendoGuide" = "Pretendoセットアップガイド";
-"online.pretendoGuide.body" = "Pretendoは代替のオンラインサービスです。Mikan3DにはPretendoもNimbusも含まれていません。自分でインストールしてください。\n\n1. 自分の3DSからシステムファイルをセットアップし（上のArticセットアップ、旧→Newの順）、システムファイルの状態にエラーがないことを確認します。\n\n2. Nimbus（Pretendo接続アプリ）を、PretendoプロジェクトのAzahar向け手順に従って、他のコンテンツと同じ方法でエミュレータにインストールします。NimbusのファイルはMikan3Dに含まれていません。\n\n3. 上のオンラインオプションを両方オンにします：「LLEアプレットを使う」と「オンライン用LLEモジュールを有効化」。\n\n4. 上の行からHOMEメニューを起動します。そこでNimbusアプリを開き、ネットワークをPretendoに切り替えます。\n\n5. HOMEメニューのままフレンドリストを開きます。Pretendoに接続されるはずです。フレンドカードの作成を求められたら先に完了してください。\n\n6. 求められたらPNID（Pretendo Network ID）を作成または連携します。HOMEメニューのアカウント設定、またはPretendoプロジェクトの手順に従ってください。自分が管理するアカウントを使ってください。\n\n7. HOMEメニューを終了し、オンラインLLEオプションをオンのままゲームを起動します。\n\n注意：\n• オンラインLLEが有効な間はステートセーブと巻き戻しを使えません。\n• エミュレータと実機の3DSで同時にオンラインに接続しないでください。\n• システムファイルは本体固有のものなので、絶対に共有しないでください。";
+"online.pretendoGuide.body" = "Pretendoは代替のオンラインサービスです。MikanにはPretendoもNimbusも含まれていません。自分でインストールしてください。\n\n1. 自分の3DSからシステムファイルをセットアップし（上のArticセットアップ、旧→Newの順）、システムファイルの状態にエラーがないことを確認します。\n\n2. Nimbus（Pretendo接続アプリ）を、PretendoプロジェクトのAzahar向け手順に従って、他のコンテンツと同じ方法でエミュレータにインストールします。NimbusのファイルはMikanに含まれていません。\n\n3. 上のオンラインオプションを両方オンにします：「LLEアプレットを使う」と「オンライン用LLEモジュールを有効化」。\n\n4. 上の行からHOMEメニューを起動します。そこでNimbusアプリを開き、ネットワークをPretendoに切り替えます。\n\n5. HOMEメニューのままフレンドリストを開きます。Pretendoに接続されるはずです。フレンドカードの作成を求められたら先に完了してください。\n\n6. 求められたらPNID（Pretendo Network ID）を作成または連携します。HOMEメニューのアカウント設定、またはPretendoプロジェクトの手順に従ってください。自分が管理するアカウントを使ってください。\n\n7. HOMEメニューを終了し、オンラインLLEオプションをオンのままゲームを起動します。\n\n注意：\n• オンラインLLEが有効な間はステートセーブと巻き戻しを使えません。\n• エミュレータと実機の3DSで同時にオンラインに接続しないでください。\n• システムファイルは本体固有のものなので、絶対に共有しないでください。";
 "online.region" = "システムリージョン";
 "online.region.auto" = "自動（ゲームから）";
 "online.resetSystem" = "システムファイルをリセット…";

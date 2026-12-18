@@ -98,7 +98,7 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 
 /// Local-wireless multiplayer (Azahar Room, ENet). Username persists in
 /// NSUserDefaults (MKRoomUsername); the default is unique per install
-/// ("Mikan3D" + suffix from the Room console ID) so two Mikan3D users
+/// ("Mikan" + suffix from the Room console ID) so two Mikan users
 /// do not collide by name. Valid names: 4-20 characters of letters,
 /// digits, period, underscore, hyphen, space.
 @property (nonatomic, readonly) MKRoomState roomState;

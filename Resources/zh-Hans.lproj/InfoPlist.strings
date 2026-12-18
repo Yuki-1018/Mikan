@@ -1,3 +1,4 @@
+"CFBundleDisplayName" = "Mikan";
 "NSCameraUsageDescription" = "用于游戏内相机功能，如 AR 和二维码扫描。";
 "NSMicrophoneUsageDescription" = "用于游戏内麦克风功能，如对着麦克风吹气。";
 "NSLocalNetworkUsageDescription" = "用于本地联机连接其他玩家。";

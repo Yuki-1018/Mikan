@@ -1,4 +1,4 @@
-"welcome.title" = "Bienvenue sur Mikan3D";
+"welcome.title" = "Bienvenue sur Mikan";
 "welcome.body" = "Un émulateur 3DS sans JIT. Aucun réglage à ajuster : il fonctionne toujours à performances maximales.";
 "welcome.import.title" = "Importez vos jeux";
 "welcome.import.body" = "Touchez + dans la bibliothèque pour importer des fichiers de jeu que vous avez préparés vous-même (3ds / cci / cxi / 3dsx / cia, etc.). Les CIA de mise à jour et de DLC s'installent de la même façon.";
@@ -40,7 +40,7 @@
 "settings.keys.imported" = "Importé";
 "settings.keys.notImported" = "Non importé";
 "settings.openInFiles" = "Ouvrir dans Fichiers";
-"settings.version" = "Mikan3D 0.1.0 (en développement)";
+"settings.version" = "Mikan 0.1.0 (en développement)";
 "error.encrypted.badKeys" = "Impossible de déchiffrer ce jeu. Vérifiez que aes_keys.txt est correct.";
 "error.encrypted.noKeys" = "Ce jeu est chiffré. Importez aes_keys.txt dans l'onglet Réglages.";
 "error.invalidFormat" = "Format non pris en charge ou fichier corrompu.";
@@ -99,7 +99,7 @@
 "room.error.hostFailed" = "Impossible de créer le salon. Le port est peut-être utilisé.";
 "room.error.noAddress" = "Entrez une adresse IP.";
 "settings.online" = "En ligne (Pretendo, etc.)";
-"settings.online.footer" = "Configurez les fichiers système depuis votre propre 3DS et installez Nimbus pour utiliser Pretendo et d’autres services en ligne. Les sauvegardes d’état ne fonctionnent pas avec le LLE en ligne. Fichiers système et Nimbus non inclus. Vous pouvez aussi placer les fichiers système manuellement dans Fichiers > Mikan3D > Core.";
+"settings.online.footer" = "Configurez les fichiers système depuis votre propre 3DS et installez Nimbus pour utiliser Pretendo et d’autres services en ligne. Les sauvegardes d’état ne fonctionnent pas avec le LLE en ligne. Fichiers système et Nimbus non inclus. Vous pouvez aussi placer les fichiers système manuellement dans Fichiers > Mikan > Core.";
 "online.lleApplets" = "Utiliser les applets LLE";
 "online.lleModules" = "Activer les modules LLE requis en ligne";
 "online.articOld" = "Configurer les fichiers système (Old 3DS)";
@@ -123,7 +123,7 @@
 "syscheck.allOk" = "Aucun problème dans ce qui a été vérifié. Le contenu des fichiers n'est pas vérifié.";
 "syscheck.warningPrefix" = "Remarque : ";
 "syscheck.enableAnyway" = "Activer quand même";
-"syscheck.notPlaced" = "Aucun fichier système n'est encore placé. Lancez la configuration Artic ou placez les fichiers de votre propre 3DS dans Fichiers > Mikan3D > Core.";
+"syscheck.notPlaced" = "Aucun fichier système n'est encore placé. Lancez la configuration Artic ou placez les fichiers de votre propre 3DS dans Fichiers > Mikan > Core.";
 "syscheck.nestedCore" = "Il y a un dossier Core dans le dossier Core (Core/Core). Déplacez son contenu d'un niveau vers le haut.";
 "syscheck.nestedNand" = "Il y a un dossier nand dans le dossier nand (nand/nand). Déplacez son contenu d'un niveau vers le haut.";
 "syscheck.nestedSdmc" = "Il y a un dossier sdmc dans le dossier sdmc (sdmc/sdmc). Déplacez son contenu d'un niveau vers le haut.";
@@ -249,7 +249,7 @@
 "online.artic.newNeedsOld" = "Faites d'abord la configuration Old 3DS";
 "online.artic.invalidAddress" = "Saisissez une adresse IP ou un nom d'hôte valide, par exemple 192.168.1.10.";
 "online.pretendoGuide" = "Guide de configuration Pretendo";
-"online.pretendoGuide.body" = "Pretendo est un service en ligne de remplacement. Mikan3D n'inclut ni Pretendo ni Nimbus ; vous les installez vous-même.\n\n1. Configurez les fichiers système de votre propre 3DS (configuration Artic ci-dessus, d'abord Old, puis New) et vérifiez que l'état des fichiers système ne montre aucune erreur.\n\n2. Installez Nimbus (l'application de connexion Pretendo) dans l'émulateur comme les autres contenus, en suivant les instructions du projet Pretendo pour Azahar. Les fichiers Nimbus ne sont pas fournis avec Mikan3D.\n\n3. Activez les deux options en ligne ci-dessus : « Utiliser les applets LLE » et « Activer les modules LLE requis pour le jeu en ligne ».\n\n4. Démarrez le menu HOME depuis la ligne ci-dessus. Ouvrez-y l'application Nimbus et basculez le réseau sur Pretendo.\n\n5. Toujours dans le menu HOME, ouvrez la liste d'amis. Elle devrait se connecter à Pretendo ; si une carte d'ami doit être créée, terminez-la d'abord.\n\n6. Créez ou liez un PNID (Pretendo Network ID) lorsque c'est demandé, dans les réglages de compte du menu HOME ou selon les instructions du projet Pretendo. Utilisez un compte que vous contrôlez.\n\n7. Quittez le menu HOME, puis lancez votre jeu avec les options LLE en ligne toujours activées.\n\nRemarques :\n• Les sauvegardes d'état et le retour en arrière ne fonctionnent pas lorsque le LLE en ligne est activé.\n• Ne vous connectez pas en ligne avec l'émulateur et votre vraie 3DS en même temps.\n• Ne partagez jamais vos fichiers système ; ils sont propres à votre console.";
+"online.pretendoGuide.body" = "Pretendo est un service en ligne de remplacement. Mikan n'inclut ni Pretendo ni Nimbus ; vous les installez vous-même.\n\n1. Configurez les fichiers système de votre propre 3DS (configuration Artic ci-dessus, d'abord Old, puis New) et vérifiez que l'état des fichiers système ne montre aucune erreur.\n\n2. Installez Nimbus (l'application de connexion Pretendo) dans l'émulateur comme les autres contenus, en suivant les instructions du projet Pretendo pour Azahar. Les fichiers Nimbus ne sont pas fournis avec Mikan.\n\n3. Activez les deux options en ligne ci-dessus : « Utiliser les applets LLE » et « Activer les modules LLE requis pour le jeu en ligne ».\n\n4. Démarrez le menu HOME depuis la ligne ci-dessus. Ouvrez-y l'application Nimbus et basculez le réseau sur Pretendo.\n\n5. Toujours dans le menu HOME, ouvrez la liste d'amis. Elle devrait se connecter à Pretendo ; si une carte d'ami doit être créée, terminez-la d'abord.\n\n6. Créez ou liez un PNID (Pretendo Network ID) lorsque c'est demandé, dans les réglages de compte du menu HOME ou selon les instructions du projet Pretendo. Utilisez un compte que vous contrôlez.\n\n7. Quittez le menu HOME, puis lancez votre jeu avec les options LLE en ligne toujours activées.\n\nRemarques :\n• Les sauvegardes d'état et le retour en arrière ne fonctionnent pas lorsque le LLE en ligne est activé.\n• Ne vous connectez pas en ligne avec l'émulateur et votre vraie 3DS en même temps.\n• Ne partagez jamais vos fichiers système ; ils sont propres à votre console.";
 "online.region" = "Région du système";
 "online.region.auto" = "Auto (selon le jeu)";
 "online.resetSystem" = "Réinitialiser les fichiers système…";

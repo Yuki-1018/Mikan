@@ -19,7 +19,7 @@
 // MARK: - Touch controls
 //
 // Real-hardware-inspired arrangement, drawn and arranged for
-// Mikan3D: the two game screens are placed exactly via the core's
+// Mikan: the two game screens are placed exactly via the core's
 // custom layout and the controls live in the margins around them
 // (circle pad above d-pad left of the bottom screen, ABXY right,
 // SELECT / menu / START below it, shoulders at the top corners),
@@ -1173,7 +1173,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 - (UIView *)controlWithTag:(NSInteger)tag { return [self.controlsView viewWithTag:tag]; }
 
 // Layout structure follows the ergonomics of a real handheld
-// (reference screenshots only; Mikan3D's own visual design):
+// (reference screenshots only; Mikan's own visual design):
 // Portrait: top screen full-width at the top, bottom screen
 // centered below it with ZL above L stacked at its left edge and
 // ZR above R at its right edge, large circle pad lower-left,

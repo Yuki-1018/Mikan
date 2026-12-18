@@ -1,4 +1,4 @@
-"welcome.title" = "Willkommen bei Mikan3D";
+"welcome.title" = "Willkommen bei Mikan";
 "welcome.body" = "Ein 3DS-Emulator ohne JIT. Keine Einstellungen nötig: Er läuft immer mit maximaler Leistung.";
 "welcome.import.title" = "Spiele importieren";
 "welcome.import.body" = "Tippe in der Bibliothek auf +, um selbst vorbereitete Spieldateien zu importieren (3ds / cci / cxi / 3dsx / cia und mehr). Update- und DLC-CIAs werden genauso installiert.";
@@ -40,7 +40,7 @@
 "settings.keys.imported" = "Importiert";
 "settings.keys.notImported" = "Nicht importiert";
 "settings.openInFiles" = "In „Dateien“ öffnen";
-"settings.version" = "Mikan3D 0.1.0 (in Entwicklung)";
+"settings.version" = "Mikan 0.1.0 (in Entwicklung)";
 "error.encrypted.badKeys" = "Dieses Spiel konnte nicht entschlüsselt werden. Prüfe, ob aes_keys.txt korrekt ist.";
 "error.encrypted.noKeys" = "Dieses Spiel ist verschlüsselt. Importiere aes_keys.txt im Tab „Einstellungen“.";
 "error.invalidFormat" = "Nicht unterstütztes Format oder beschädigte Datei.";
@@ -99,7 +99,7 @@
 "room.error.hostFailed" = "Raum konnte nicht erstellt werden. Der Port ist evtl. belegt.";
 "room.error.noAddress" = "IP-Adresse eingeben.";
 "settings.online" = "Online (Pretendo usw.)";
-"settings.online.footer" = "Richte Systemdateien von deiner eigenen 3DS ein und installiere Nimbus, um Pretendo und andere Online-Dienste zu nutzen. Save States funktionieren mit Online-LLE nicht. Systemdateien und Nimbus sind nicht enthalten. Systemdateien kannst du auch manuell in Dateien > Mikan3D > Core ablegen.";
+"settings.online.footer" = "Richte Systemdateien von deiner eigenen 3DS ein und installiere Nimbus, um Pretendo und andere Online-Dienste zu nutzen. Save States funktionieren mit Online-LLE nicht. Systemdateien und Nimbus sind nicht enthalten. Systemdateien kannst du auch manuell in Dateien > Mikan > Core ablegen.";
 "online.lleApplets" = "LLE-Applets verwenden";
 "online.lleModules" = "Erforderliche LLE-Module für Online aktivieren";
 "online.articOld" = "Systemdateien einrichten (Old 3DS)";
@@ -123,7 +123,7 @@
 "syscheck.allOk" = "Keine Probleme bei der Prüfung gefunden. Dateiinhalte werden nicht geprüft.";
 "syscheck.warningPrefix" = "Hinweis: ";
 "syscheck.enableAnyway" = "Trotzdem aktivieren";
-"syscheck.notPlaced" = "Es sind noch keine Systemdateien vorhanden. Führe das Artic-Setup aus oder lege Dateien von deinem eigenen 3DS in Dateien > Mikan3D > Core ab.";
+"syscheck.notPlaced" = "Es sind noch keine Systemdateien vorhanden. Führe das Artic-Setup aus oder lege Dateien von deinem eigenen 3DS in Dateien > Mikan > Core ab.";
 "syscheck.nestedCore" = "Im Core-Ordner liegt ein weiterer Core-Ordner (Core/Core). Verschiebe den Inhalt eine Ebene nach oben.";
 "syscheck.nestedNand" = "Im nand-Ordner liegt ein weiterer nand-Ordner (nand/nand). Verschiebe den Inhalt eine Ebene nach oben.";
 "syscheck.nestedSdmc" = "Im sdmc-Ordner liegt ein weiterer sdmc-Ordner (sdmc/sdmc). Verschiebe den Inhalt eine Ebene nach oben.";
@@ -249,7 +249,7 @@
 "online.artic.newNeedsOld" = "Zuerst die Einrichtung für den alten 3DS ausführen";
 "online.artic.invalidAddress" = "Geben Sie eine gültige IP-Adresse oder einen Hostnamen ein, z. B. 192.168.1.10.";
 "online.pretendoGuide" = "Pretendo-Einrichtungsanleitung";
-"online.pretendoGuide.body" = "Pretendo ist ein Ersatz-Onlinedienst. Mikan3D enthält weder Pretendo noch Nimbus; Sie installieren sie selbst.\n\n1. Richten Sie die Systemdateien Ihres eigenen 3DS ein (Artic-Einrichtung oben, zuerst alt, dann neu) und prüfen Sie, dass der Systemdateistatus keine Fehler zeigt.\n\n2. Installieren Sie Nimbus (die Pretendo-Verbindungs-App) wie andere Inhalte in den Emulator, nach den Anleitungen des Pretendo-Projekts für Azahar. Nimbus-Dateien sind nicht in Mikan3D enthalten.\n\n3. Aktivieren Sie beide Online-Optionen oben: „LLE-Applets verwenden“ und „Erforderliche LLE-Module für Online aktivieren“.\n\n4. Starten Sie das HOME-Menü über die Zeile oben. Öffnen Sie dort die Nimbus-App und stellen Sie das Netzwerk auf Pretendo um.\n\n5. Öffnen Sie weiterhin im HOME-Menü die Freundesliste. Sie sollte sich mit Pretendo verbinden; falls eine Freundeskarte eingerichtet werden muss, erledigen Sie das zuerst.\n\n6. Erstellen oder verknüpfen Sie eine PNID (Pretendo Network ID), wenn Sie dazu aufgefordert werden, entweder in den Kontoeinstellungen des HOME-Menüs oder nach den Anleitungen des Pretendo-Projekts. Verwenden Sie ein Konto, das Sie kontrollieren.\n\n7. Beenden Sie das HOME-Menü und starten Sie Ihr Spiel mit weiterhin aktivierten Online-LLE-Optionen.\n\nHinweise:\n• Spielstände und Zurückspulen funktionieren nicht, solange Online-LLE aktiviert ist.\n• Gehen Sie nicht gleichzeitig mit dem Emulator und Ihrem echten 3DS online.\n• Teilen Sie Ihre Systemdateien niemals; sie sind für Ihre Konsole einzigartig.";
+"online.pretendoGuide.body" = "Pretendo ist ein Ersatz-Onlinedienst. Mikan enthält weder Pretendo noch Nimbus; Sie installieren sie selbst.\n\n1. Richten Sie die Systemdateien Ihres eigenen 3DS ein (Artic-Einrichtung oben, zuerst alt, dann neu) und prüfen Sie, dass der Systemdateistatus keine Fehler zeigt.\n\n2. Installieren Sie Nimbus (die Pretendo-Verbindungs-App) wie andere Inhalte in den Emulator, nach den Anleitungen des Pretendo-Projekts für Azahar. Nimbus-Dateien sind nicht in Mikan enthalten.\n\n3. Aktivieren Sie beide Online-Optionen oben: „LLE-Applets verwenden“ und „Erforderliche LLE-Module für Online aktivieren“.\n\n4. Starten Sie das HOME-Menü über die Zeile oben. Öffnen Sie dort die Nimbus-App und stellen Sie das Netzwerk auf Pretendo um.\n\n5. Öffnen Sie weiterhin im HOME-Menü die Freundesliste. Sie sollte sich mit Pretendo verbinden; falls eine Freundeskarte eingerichtet werden muss, erledigen Sie das zuerst.\n\n6. Erstellen oder verknüpfen Sie eine PNID (Pretendo Network ID), wenn Sie dazu aufgefordert werden, entweder in den Kontoeinstellungen des HOME-Menüs oder nach den Anleitungen des Pretendo-Projekts. Verwenden Sie ein Konto, das Sie kontrollieren.\n\n7. Beenden Sie das HOME-Menü und starten Sie Ihr Spiel mit weiterhin aktivierten Online-LLE-Optionen.\n\nHinweise:\n• Spielstände und Zurückspulen funktionieren nicht, solange Online-LLE aktiviert ist.\n• Gehen Sie nicht gleichzeitig mit dem Emulator und Ihrem echten 3DS online.\n• Teilen Sie Ihre Systemdateien niemals; sie sind für Ihre Konsole einzigartig.";
 "online.region" = "Systemregion";
 "online.region.auto" = "Automatisch (vom Spiel)";
 "online.resetSystem" = "Systemdateien zurücksetzen…";

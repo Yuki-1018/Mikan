@@ -1806,7 +1806,7 @@ static const size_t kRewindMaxBytes = 256 * 1024 * 1024;
         // One failure (loader without states, serialization error)
         // disables capture for this session instead of hitching
         // every interval; the game itself keeps running.
-        NSLog(@"Mikan3D rewind: snapshot failed, disabling capture: %s",
+        NSLog(@"Mikan rewind: snapshot failed, disabling capture: %s",
               e.what());
         _rewindCaptureFailed = true;
         return;
@@ -2292,11 +2292,11 @@ static NSString* RoomConsoleId();
     if ([MKCoreSession isValidRoomUsername:name])
         return [name stringByTrimmingCharactersInSet:
             NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    // Unique-per-install default: two Mikan3D users in one Room must
-    // not collide on the plain "Mikan3D" name. The suffix comes from
+    // Unique-per-install default: two Mikan users in one Room must
+    // not collide on the plain "Mikan" name. The suffix comes from
     // the stable Room console ID, so it is the same every launch.
     NSString* suffix = [RoomConsoleId() substringToIndex:6].uppercaseString;
-    return [@"Mikan3D" stringByAppendingString:suffix];
+    return [@"Mikan" stringByAppendingString:suffix];
 }
 
 + (BOOL)setRoomUsername:(NSString*)name {
@@ -2407,7 +2407,7 @@ static std::array<u8, 6> RoomMacAddress() {
         // every join (host joining its own room included).
         if (maxPlayers < 2) maxPlayers = 2;
         if (maxPlayers > 16) maxPlayers = 16;
-        created = room->Create(name.length ? name.UTF8String : "Mikan3D", "", "",
+        created = room->Create(name.length ? name.UTF8String : "Mikan", "", "",
                                port ? port : Network::DefaultRoomPort,
                                password.length ? password.UTF8String : "",
                                (u32)maxPlayers, username, "", 0,

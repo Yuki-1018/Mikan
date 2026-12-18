@@ -17,7 +17,7 @@
     self.view.backgroundColor = UIColor.blackColor;
     _placeholderLabel = [UILabel new];
     _placeholderLabel.text = [NSString
-        stringWithFormat:@"Mikan3D\n%@",
+        stringWithFormat:@"Mikan\n%@",
                          NSLocalizedString(@"external.waiting", nil)];
     _placeholderLabel.textColor = [UIColor colorWithWhite:1 alpha:0.75];
     _placeholderLabel.font =

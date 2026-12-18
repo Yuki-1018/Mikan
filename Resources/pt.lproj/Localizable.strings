@@ -1,4 +1,4 @@
-"welcome.title" = "Bem-vindo ao Mikan3D";
+"welcome.title" = "Bem-vindo ao Mikan";
 "welcome.body" = "Um emulador de 3DS sem JIT. Sem ajustes para mexer: ele sempre roda com desempenho máximo.";
 "welcome.import.title" = "Importe seus jogos";
 "welcome.import.body" = "Toque em + na biblioteca para importar arquivos de jogo que você mesmo preparou (3ds / cci / cxi / 3dsx / cia e mais). CIAs de atualização e DLC são instalados da mesma forma.";
@@ -40,7 +40,7 @@
 "settings.keys.imported" = "Importado";
 "settings.keys.notImported" = "Não importado";
 "settings.openInFiles" = "Abrir em Arquivos";
-"settings.version" = "Mikan3D 0.1.0 (em desenvolvimento)";
+"settings.version" = "Mikan 0.1.0 (em desenvolvimento)";
 "error.encrypted.badKeys" = "Não foi possível descriptografar este jogo. Verifique se aes_keys.txt está correto.";
 "error.encrypted.noKeys" = "Este jogo está criptografado. Importe aes_keys.txt na aba Ajustes.";
 "error.invalidFormat" = "Formato não compatível ou arquivo corrompido.";
@@ -99,7 +99,7 @@
 "room.error.hostFailed" = "Não foi possível criar a sala. A porta pode estar em uso.";
 "room.error.noAddress" = "Digite um endereço IP.";
 "settings.online" = "Online (Pretendo etc.)";
-"settings.online.footer" = "Configure os arquivos do sistema do seu próprio 3DS e instale o Nimbus para usar o Pretendo e outros serviços online. Save states não funcionam com LLE online ativado. Arquivos do sistema e Nimbus não estão incluídos. Você também pode colocar os arquivos do sistema manualmente em Arquivos > Mikan3D > Core.";
+"settings.online.footer" = "Configure os arquivos do sistema do seu próprio 3DS e instale o Nimbus para usar o Pretendo e outros serviços online. Save states não funcionam com LLE online ativado. Arquivos do sistema e Nimbus não estão incluídos. Você também pode colocar os arquivos do sistema manualmente em Arquivos > Mikan > Core.";
 "online.lleApplets" = "Usar applets LLE";
 "online.lleModules" = "Ativar módulos LLE necessários online";
 "online.articOld" = "Configurar arquivos do sistema (Old 3DS)";
@@ -123,7 +123,7 @@
 "syscheck.allOk" = "Nenhum problema no que foi verificado. O conteúdo dos arquivos não é verificado.";
 "syscheck.warningPrefix" = "Nota: ";
 "syscheck.enableAnyway" = "Ativar mesmo assim";
-"syscheck.notPlaced" = "Nenhum arquivo do sistema foi colocado ainda. Execute a configuração Artic ou coloque os arquivos do seu próprio 3DS em Arquivos > Mikan3D > Core.";
+"syscheck.notPlaced" = "Nenhum arquivo do sistema foi colocado ainda. Execute a configuração Artic ou coloque os arquivos do seu próprio 3DS em Arquivos > Mikan > Core.";
 "syscheck.nestedCore" = "Há uma pasta Core dentro da pasta Core (Core/Core). Mova o conteúdo um nível acima.";
 "syscheck.nestedNand" = "Há uma pasta nand dentro da pasta nand (nand/nand). Mova o conteúdo um nível acima.";
 "syscheck.nestedSdmc" = "Há uma pasta sdmc dentro da pasta sdmc (sdmc/sdmc). Mova o conteúdo um nível acima.";
@@ -249,7 +249,7 @@
 "online.artic.newNeedsOld" = "Faça primeiro a configuração do Old 3DS";
 "online.artic.invalidAddress" = "Insira um endereço IP ou nome de host válido, por exemplo 192.168.1.10.";
 "online.pretendoGuide" = "Guia de configuração do Pretendo";
-"online.pretendoGuide.body" = "O Pretendo é um serviço online substituto. O Mikan3D não inclui o Pretendo nem o Nimbus; você os instala.\n\n1. Configure os arquivos do sistema do seu próprio 3DS (configuração Artic acima, primeiro Old, depois New) e verifique se o estado dos arquivos do sistema não mostra erros.\n\n2. Instale o Nimbus (o app de conexão do Pretendo) no emulador da mesma forma que outros conteúdos, seguindo as instruções do projeto Pretendo para o Azahar. Os arquivos do Nimbus não vêm com o Mikan3D.\n\n3. Ative as duas opções online acima: \"Usar applets LLE\" e \"Ativar módulos LLE necessários para online\".\n\n4. Inicie o menu HOME na linha acima. Abra o app Nimbus lá e mude a rede para Pretendo.\n\n5. Ainda no menu HOME, abra a lista de amigos. Ela deve se conectar ao Pretendo; se pedir para criar um cartão de amigo, conclua isso primeiro.\n\n6. Crie ou vincule um PNID (Pretendo Network ID) quando solicitado, nas configurações de conta do menu HOME ou seguindo as instruções do projeto Pretendo. Use uma conta que você controla.\n\n7. Saia do menu HOME e inicie o jogo com as opções de LLE online ainda ativadas.\n\nNotas:\n• Estados salvos e retroceder não funcionam com o LLE online ativado.\n• Não fique online com o emulador e o seu 3DS real ao mesmo tempo.\n• Nunca compartilhe seus arquivos do sistema; eles são exclusivos do seu console.";
+"online.pretendoGuide.body" = "O Pretendo é um serviço online substituto. O Mikan não inclui o Pretendo nem o Nimbus; você os instala.\n\n1. Configure os arquivos do sistema do seu próprio 3DS (configuração Artic acima, primeiro Old, depois New) e verifique se o estado dos arquivos do sistema não mostra erros.\n\n2. Instale o Nimbus (o app de conexão do Pretendo) no emulador da mesma forma que outros conteúdos, seguindo as instruções do projeto Pretendo para o Azahar. Os arquivos do Nimbus não vêm com o Mikan.\n\n3. Ative as duas opções online acima: \"Usar applets LLE\" e \"Ativar módulos LLE necessários para online\".\n\n4. Inicie o menu HOME na linha acima. Abra o app Nimbus lá e mude a rede para Pretendo.\n\n5. Ainda no menu HOME, abra a lista de amigos. Ela deve se conectar ao Pretendo; se pedir para criar um cartão de amigo, conclua isso primeiro.\n\n6. Crie ou vincule um PNID (Pretendo Network ID) quando solicitado, nas configurações de conta do menu HOME ou seguindo as instruções do projeto Pretendo. Use uma conta que você controla.\n\n7. Saia do menu HOME e inicie o jogo com as opções de LLE online ainda ativadas.\n\nNotas:\n• Estados salvos e retroceder não funcionam com o LLE online ativado.\n• Não fique online com o emulador e o seu 3DS real ao mesmo tempo.\n• Nunca compartilhe seus arquivos do sistema; eles são exclusivos do seu console.";
 "online.region" = "Região do sistema";
 "online.region.auto" = "Automático (do jogo)";
 "online.resetSystem" = "Redefinir arquivos do sistema…";
