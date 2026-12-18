@@ -2,14 +2,36 @@ Mikan: do not fail Dolphin build on format/deprecation warnings
 
 --- a/Makefile
 +++ b/Makefile
-@@ -267,8 +267,8 @@
-    LDFLAGS += -fsanitize=$(SANITIZER)
- endif
+@@ -325,27 +325,27 @@
+ $(OBJ_DIR)/%.c.o: %.c
+ 	@mkdir -p $(@D)
+ 	@$(if $(E),echo CC $<,)
+-	$(CC) $(CFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CFLAGS) $(FILE_FLAGS_$(abspath $<)) -MMD -MP -c $< -o $@
++	$(CC) $(CFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CFLAGS) $(FILE_FLAGS_$(abspath $<)) -Wno-error=format -Wno-error=deprecated-declarations -MMD -MP -c $< -o $@
  
--CFLAGS   := $(FLAGS) $(CFLAGS)
--CXXFLAGS := $(FLAGS) $(CXXFLAGS)
-+CFLAGS   := $(FLAGS) $(CFLAGS) -Wno-error=format -Wno-error=deprecated-declarations
-+CXXFLAGS := $(FLAGS) $(CXXFLAGS) -Wno-error=format -Wno-error=deprecated-declarations
- LDFLAGS  += $(fpic) $(SHARED)
+ $(OBJ_DIR)/%.cpp.o: %.cpp
+ 	@mkdir -p $(@D)
+ 	@$(if $(E),echo CXX $<,)
+-	$(CXX) $(CXXFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CXXFLAGS) $(FILE_FLAGS_$(abspath $<)) -MMD -MP -c $< -o $@
++	$(CXX) $(CXXFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CXXFLAGS) $(FILE_FLAGS_$(abspath $<)) -Wno-error=format -Wno-error=deprecated-declarations -MMD -MP -c $< -o $@
  
- # ----------------------------------------------------------------------------
+ $(OBJ_DIR)/%.cc.o: %.cc
+ 	@mkdir -p $(@D)
+ 	@$(if $(E),echo CXX $<,)
+-	$(CXX) $(CXXFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CXXFLAGS) $(FILE_FLAGS_$(abspath $<)) -MMD -MP -c $< -o $@
++	$(CXX) $(CXXFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CXXFLAGS) $(FILE_FLAGS_$(abspath $<)) -Wno-error=format -Wno-error=deprecated-declarations -MMD -MP -c $< -o $@
+ 
+ $(OBJ_DIR)/%.mm.o: %.mm
+ 	@mkdir -p $(@D)
+ 	@$(if $(E),echo OBJCXX $<,)
+-	$(CXX) -x objective-c++ $(CXXFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CXXFLAGS) $(FILE_FLAGS_$(abspath $<)) -MMD -MP -c $< -o $@
++	$(CXX) -x objective-c++ $(CXXFLAGS) $($(GROUP)_FLAGS) $($(GROUP)_CXXFLAGS) $(FILE_FLAGS_$(abspath $<)) -Wno-error=format -Wno-error=deprecated-declarations -MMD -MP -c $< -o $@
+ 
+ $(OBJ_DIR)/%.S.o: %.S
+ 	@mkdir -p $(@D)
+ 	@$(if $(E),echo AS $<,)
+-	$(CC) $(CFLAGS) $($(GROUP)_FLAGS) $(FILE_FLAGS_$(abspath $<)) -MMD -MP -c $< -o $@
++	$(CC) $(CFLAGS) $($(GROUP)_FLAGS) $(FILE_FLAGS_$(abspath $<)) -Wno-error=format -Wno-error=deprecated-declarations -MMD -MP -c $< -o $@
+ 
+ clean:
+ 	rm -rf $(CORE_DIR)/obj
