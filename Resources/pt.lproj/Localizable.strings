@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "Trocar analógicos";
 "mapping.input.menu" = "Menu";
 "mapping.input.options" = "Opções";
+"external.title" = "Tela externa";
+"external.topScreen" = "Tela superior";
+"external.bothScreens" = "Ambas as telas";
+"external.waiting" = "Inicie um jogo para jogar nesta tela.";

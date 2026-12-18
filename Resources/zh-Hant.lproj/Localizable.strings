@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "交換搖桿";
 "mapping.input.menu" = "選單";
 "mapping.input.options" = "選項";
+"external.title" = "外接顯示器";
+"external.topScreen" = "上螢幕";
+"external.bothScreens" = "雙螢幕";
+"external.waiting" = "開始遊戲後將在此顯示器上顯示。";

@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "Scambia le levette";
 "mapping.input.menu" = "Menu";
 "mapping.input.options" = "Opzioni";
+"external.title" = "Schermo esterno";
+"external.topScreen" = "Schermo superiore";
+"external.bothScreens" = "Entrambi gli schermi";
+"external.waiting" = "Avvia un gioco per giocare su questo schermo.";

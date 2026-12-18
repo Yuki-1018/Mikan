@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "Intercambiar sticks";
 "mapping.input.menu" = "Menú";
 "mapping.input.options" = "Opciones";
+"external.title" = "Pantalla externa";
+"external.topScreen" = "Pantalla superior";
+"external.bothScreens" = "Ambas pantallas";
+"external.waiting" = "Inicia un juego para jugar en esta pantalla.";

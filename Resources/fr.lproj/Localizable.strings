@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "Inverser les sticks";
 "mapping.input.menu" = "Menu";
 "mapping.input.options" = "Options";
+"external.title" = "Écran externe";
+"external.topScreen" = "Écran supérieur";
+"external.bothScreens" = "Les deux écrans";
+"external.waiting" = "Lancez un jeu pour jouer sur cet écran.";

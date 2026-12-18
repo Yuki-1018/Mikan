@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "스틱 교체";
 "mapping.input.menu" = "메뉴";
 "mapping.input.options" = "옵션";
+"external.title" = "외부 디스플레이";
+"external.topScreen" = "위 화면";
+"external.bothScreens" = "두 화면";
+"external.waiting" = "게임을 시작하면 이 디스플레이에 표시됩니다.";

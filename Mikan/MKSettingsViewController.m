@@ -5,6 +5,7 @@
 #import "MKPlayViewController.h"
 #import "MKPrefs.h"
 #import "MKButtonMappingViewController.h"
+#import "MKExternalDisplay.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MKSettingsViewController () <UIDocumentPickerDelegate>
@@ -105,7 +106,7 @@
         : (section == 1 ? 1
         : (section == 3 ? 6
         : (section == 4 ? 3
-        : (section == 5 ? 4
+        : (section == 5 ? 5
         : (section == 6 ? 3
         : (section == 7 ? 3
         : (section == 8 ? 2 : 5)))))));
@@ -203,10 +204,18 @@
             NSLocalizedString(@"play.editLayout", nil),
             NSLocalizedString(@"mapping.touch.title", nil),
             NSLocalizedString(@"mapping.controller.title", nil),
+            NSLocalizedString(@"external.title", nil),
             NSLocalizedString(@"layout.resetAll", nil)];
         cell.textLabel.text = titles[(NSUInteger)indexPath.row];
-        cell.detailTextLabel.text = nil;
-        if (indexPath.row == 3) {
+        cell.detailTextLabel.text = indexPath.row == 3
+            ? NSLocalizedString(
+                  MKPrefs.externalDisplayMode ==
+                          MKExternalDisplayModeBothScreens
+                      ? @"external.bothScreens"
+                      : @"external.topScreen",
+                  nil)
+            : nil;
+        if (indexPath.row == 4) {
             cell.textLabel.textColor = MKPrefs.hasCustomControlLayout
                 ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
         } else {
@@ -514,6 +523,15 @@
                 initWithMode:MKButtonMappingModeController];
         [self.navigationController pushViewController:mapping animated:YES];
     } else if (indexPath.section == 5 && indexPath.row == 3) {
+        [MKPrefs setExternalDisplayMode:
+            MKPrefs.externalDisplayMode ==
+                    MKExternalDisplayModeBothScreens
+                ? MKExternalDisplayModeTopScreen
+                : MKExternalDisplayModeBothScreens];
+        [MKExternalDisplay.sharedDisplay refresh];
+        [tableView reloadRowsAtIndexPaths:@[indexPath]
+                         withRowAnimation:UITableViewRowAnimationNone];
+    } else if (indexPath.section == 5 && indexPath.row == 4) {
         [MKPrefs resetAllControlLayouts];
         [tableView reloadRowsAtIndexPaths:@[indexPath]
                          withRowAnimation:UITableViewRowAnimationNone];

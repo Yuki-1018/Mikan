@@ -2,6 +2,7 @@
 #import "MKCore.h"
 #import "MKPrefs.h"
 #import "MKButtonMappingViewController.h"
+#import "MKExternalDisplay.h"
 #import <ReplayKit/ReplayKit.h>
 #import <CoreMotion/CoreMotion.h>
 #import <GameController/GameController.h>
@@ -922,7 +923,11 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                                       pixelSize:layer.drawableSize
                                                           error:&error];
     }
-    if (started) [self applyPerGameSettings];
+    if (started) {
+        [self applyPerGameSettings];
+        // External display already connected: attach + present.
+        [MKExternalDisplay.sharedDisplay refresh];
+    }
     // No resume prompt: auto saves rotate silently through their own
     // slots and are loaded from the menu's Load State list.
 }
@@ -2008,6 +2013,25 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                  handler:^(UIAlertAction *a) {
                                      [weakSelf showButtonMapping:
                                          MKButtonMappingModeController];
+                                 }]];
+    [menu addAction:[UIAlertAction
+                         actionWithTitle:[NSString stringWithFormat:@"%@: %@",
+                             NSLocalizedString(@"external.title", nil),
+                             NSLocalizedString(
+                                 MKPrefs.externalDisplayMode ==
+                                         MKExternalDisplayModeBothScreens
+                                     ? @"external.bothScreens"
+                                     : @"external.topScreen",
+                                 nil)]
+                                   style:UIAlertActionStyleDefault
+                                 handler:^(UIAlertAction *a) {
+                                     [MKPrefs setExternalDisplayMode:
+                                         MKPrefs.externalDisplayMode ==
+                                                 MKExternalDisplayModeBothScreens
+                                             ? MKExternalDisplayModeTopScreen
+                                             : MKExternalDisplayModeBothScreens];
+                                     [MKExternalDisplay.sharedDisplay refresh];
+                                     resume();
                                  }]];
     [menu addAction:[UIAlertAction
                          actionWithTitle:NSLocalizedString(@"play.hideControls", nil)

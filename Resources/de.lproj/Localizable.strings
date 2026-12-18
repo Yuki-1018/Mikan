@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "Sticks tauschen";
 "mapping.input.menu" = "Menü";
 "mapping.input.options" = "Optionen";
+"external.title" = "Externes Display";
+"external.topScreen" = "Oberer Bildschirm";
+"external.bothScreens" = "Beide Bildschirme";
+"external.waiting" = "Starte ein Spiel, um auf diesem Display zu spielen.";

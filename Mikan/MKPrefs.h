@@ -93,6 +93,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)controllerStickSwap;
 + (void)setControllerStickSwap:(BOOL)swap;
 
+/// External display (HDMI/AirPlay) content: top screen only
+/// (default) or both screens side by side.
++ (MKExternalDisplayMode)externalDisplayMode;
++ (void)setExternalDisplayMode:(MKExternalDisplayMode)mode;
+
 @end
 
 NS_ASSUME_NONNULL_END

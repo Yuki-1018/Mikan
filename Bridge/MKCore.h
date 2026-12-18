@@ -18,6 +18,13 @@ typedef NS_ENUM(NSInteger, MKButton) {
     MKButtonHome, MKButtonPower, MKButtonCount
 };
 
+/// What the external display (HDMI / AirPlay) shows. The device
+/// always keeps both screens and the touch controls.
+typedef NS_ENUM(NSInteger, MKExternalDisplayMode) {
+    MKExternalDisplayModeTopScreen = 0,
+    MKExternalDisplayModeBothScreens = 1,
+};
+
 typedef NS_ENUM(NSInteger, MKRoomState) {
     MKRoomStateIdle = 0, MKRoomStateHosting, MKRoomStateJoining, MKRoomStateJoined,
 };
@@ -170,6 +177,20 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
                                                    forTitleID:(uint64_t)titleID;
 /// Write a plan's files into the core user directory.
 + (BOOL)installModFiles:(NSDictionary<NSString *, NSData *> *)files;
+
+/// External display via the core's secondary window (real dual
+/// rendering: a second Vulkan present window on its own
+/// CAMetalLayer, not screen mirroring). The secondary window
+/// exists from Load() so connecting/disconnecting mid-game is a
+/// layout-setting change; disabling stops presenting to it on the
+/// next frame. Attach secondaryMetalLayer into the external
+/// window before enabling, and detach only after disabling.
+@property (nonatomic, readonly) CAMetalLayer *secondaryMetalLayer;
+@property (nonatomic, readonly) BOOL externalDisplayActive;
+- (void)setExternalDisplayEnabled:(BOOL)enabled
+                        pixelSize:(CGSize)pixelSize
+                             mode:(MKExternalDisplayMode)mode;
+- (void)resizeExternalDisplayToPixelSize:(CGSize)pixelSize;
 
 - (void)setSwapScreen:(BOOL)swap;
 - (void)setSingleScreen:(BOOL)single;

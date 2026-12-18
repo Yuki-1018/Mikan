@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "Поменять стики";
 "mapping.input.menu" = "Меню";
 "mapping.input.options" = "Параметры";
+"external.title" = "Внешний дисплей";
+"external.topScreen" = "Верхний экран";
+"external.bothScreens" = "Оба экрана";
+"external.waiting" = "Запустите игру, чтобы играть на этом дисплее.";

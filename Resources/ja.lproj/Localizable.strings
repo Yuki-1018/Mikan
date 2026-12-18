@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "スティックを入れ替え";
 "mapping.input.menu" = "メニュー";
 "mapping.input.options" = "オプション";
+"external.title" = "外部ディスプレイ";
+"external.topScreen" = "上画面";
+"external.bothScreens" = "両画面";
+"external.waiting" = "ゲームを開始するとこの画面に表示されます。";

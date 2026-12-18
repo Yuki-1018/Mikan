@@ -3,6 +3,7 @@
 #import "MKLibrary.h"
 #import "MKLibraryViewController.h"
 #import "MKSettingsViewController.h"
+#import "MKExternalDisplay.h"
 
 @implementation MKAppDelegate
 
@@ -44,6 +45,15 @@
 - (UISceneConfiguration *)application:(UIApplication *)application
     configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession
                                    options:(UISceneConnectionOptions *)options {
+    if ([connectingSceneSession.role
+            isEqualToString:
+                UIWindowSceneSessionRoleExternalDisplayNonInteractive]) {
+        UISceneConfiguration *config = [[UISceneConfiguration alloc]
+            initWithName:@"External Display"
+             sessionRole:connectingSceneSession.role];
+        config.delegateClass = MKExternalSceneDelegate.class;
+        return config;
+    }
     UISceneConfiguration *config =
         [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
                                        sessionRole:connectingSceneSession.role];

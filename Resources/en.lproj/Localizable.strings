@@ -224,3 +224,7 @@
 "mapping.stickSwap" = "Swap Sticks";
 "mapping.input.menu" = "Menu";
 "mapping.input.options" = "Options";
+"external.title" = "External Display";
+"external.topScreen" = "Top Screen";
+"external.bothScreens" = "Both Screens";
+"external.waiting" = "Start a game to play on this display.";

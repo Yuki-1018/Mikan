@@ -114,8 +114,10 @@
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
+		<!-- Multiple scenes: required for the external display
+		     (HDMI/AirPlay) scene below. -->
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
 		<key>UISceneConfigurations</key>
 		<dict>
 			<key>UIWindowSceneSessionRoleApplication</key>
@@ -125,6 +127,15 @@
 					<string>Default Configuration</string>
 					<key>UISceneDelegateClassName</key>
 					<string>MKSceneDelegate</string>
+				</dict>
+			</array>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>External Display</string>
+					<key>UISceneDelegateClassName</key>
+					<string>MKExternalSceneDelegate</string>
 				</dict>
 			</array>
 		</dict>

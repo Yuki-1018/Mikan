@@ -9,6 +9,7 @@ static NSString *const MKLayoutLandscapeKey = @"MKControlLayoutLandscape";
 static NSString *const MKTouchButtonMapKey = @"MKTouchButtonMap";
 static NSString *const MKControllerButtonMapKey = @"MKControllerButtonMap";
 static NSString *const MKControllerStickSwapKey = @"MKControllerStickSwap";
+static NSString *const MKExternalDisplayModeKey = @"MKExternalDisplayMode";
 static NSString *const MKRewindEnabledKey = @"MKRewindEnabled";
 static NSString *const MKRewindIntervalKey = @"MKRewindIntervalSeconds";
 static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
@@ -373,6 +374,19 @@ static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
 + (void)setControllerStickSwap:(BOOL)swap {
     [NSUserDefaults.standardUserDefaults setBool:swap
                                           forKey:MKControllerStickSwapKey];
+}
+
++ (MKExternalDisplayMode)externalDisplayMode {
+    NSInteger mode = [NSUserDefaults.standardUserDefaults
+        integerForKey:MKExternalDisplayModeKey];
+    return mode == MKExternalDisplayModeBothScreens
+        ? MKExternalDisplayModeBothScreens
+        : MKExternalDisplayModeTopScreen;
+}
+
++ (void)setExternalDisplayMode:(MKExternalDisplayMode)mode {
+    [NSUserDefaults.standardUserDefaults setInteger:mode
+                                             forKey:MKExternalDisplayModeKey];
 }
 
 @end

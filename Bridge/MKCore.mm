@@ -127,7 +127,8 @@ public:
 // ---------------------------------------------------------------- emu window
 class MikanWindow final : public Frontend::EmuWindow {
 public:
-    MikanWindow(CAMetalLayer* layer, float scale) {
+    MikanWindow(CAMetalLayer* layer, float scale, bool is_secondary = false)
+        : Frontend::EmuWindow(is_secondary) {
         window_info.type = Frontend::WindowSystemType::MacOS;
         window_info.render_surface = (__bridge void*)layer;
         window_info.render_surface_scale = scale;
@@ -542,6 +543,10 @@ void ApplyMaxPerformanceSettings() {
     v.layout_option.SetValue(Settings::LayoutOption::CustomLayout);
     v.portrait_layout_option.SetValue(Settings::PortraitLayoutOption::PortraitCustomLayout);
     v.swap_screen.SetValue(false);
+    // External display starts detached; the frontend selects a
+    // secondary layout when an external screen connects (patch
+    // 0011 gates secondary presenting on this on Apple).
+    v.secondary_display_layout.SetValue(Settings::SecondaryDisplayLayout::None);
     v.upright_screen.SetValue(false);
 
     auto& profile = v.current_input_profile;
@@ -651,6 +656,11 @@ void PrepareUserDirectory() {
 
 @implementation MKCoreSession {
     std::unique_ptr<MikanWindow> _window;
+    std::unique_ptr<MikanWindow> _secondaryWindow;
+    CAMetalLayer* _secondaryLayer;
+    CGSize _secondaryPixelSize;
+    BOOL _externalEnabled;
+    NSInteger _externalMode;
     std::thread _emuThread;
     std::atomic<bool> _stop;
     std::atomic<bool> _paused;
@@ -792,6 +802,22 @@ void PrepareUserDirectory() {
     _window = std::make_unique<MikanWindow>(layer, (float)layer.contentsScale);
     _window->UpdateCurrentFramebufferLayout((unsigned)pixelSize.width,
                                             (unsigned)pixelSize.height, _portrait);
+    // Secondary (external display) window: created for every
+    // session so an external screen can connect mid-game. It only
+    // presents while a secondary layout is selected; the layer is
+    // kept across sessions and attached to the external window by
+    // MKExternalDisplay while connected.
+    CAMetalLayer* secondaryLayer = self.secondaryMetalLayer;
+    if (_secondaryPixelSize.width <= 0)
+        _secondaryPixelSize = CGSizeMake(1280, 720);
+    _secondaryWindow = std::make_unique<MikanWindow>(
+        secondaryLayer, (float)secondaryLayer.contentsScale, true);
+    _secondaryWindow->UpdateCurrentFramebufferLayout(
+        (unsigned)_secondaryPixelSize.width,
+        (unsigned)_secondaryPixelSize.height,
+        _secondaryPixelSize.height > _secondaryPixelSize.width);
+    if (_externalEnabled)
+        [self applyExternalDisplaySettings];
     _stop = false;
     _paused = false;
     _loaded = false;
@@ -813,7 +839,8 @@ void PrepareUserDirectory() {
         MKCoreSession* self_ = weakSelf;
         try {
         auto& system = Core::System::GetInstance();
-        auto result = system.Load(*self_->_window, path);
+        auto result = system.Load(*self_->_window, path,
+                                  self_->_secondaryWindow.get());
         if (result != Core::System::ResultStatus::Success) {
             std::string details = system.GetStatusDetails();
             if (result == Core::System::ResultStatus::ErrorLoader_ErrorEncrypted) {
@@ -1169,12 +1196,17 @@ void PrepareUserDirectory() {
         self.running = NO;
         return;
     }
+    // Stop presenting to the external display before teardown.
+    Settings::values.secondary_display_layout.SetValue(
+        Settings::SecondaryDisplayLayout::None);
+    _externalEnabled = NO;
     _stop = true;
     _loaded = false;
     _paused = false;
     _stateOpPending = false;
     Core::System::GetInstance().RequestShutdown();
     if (_emuThread.joinable()) _emuThread.join();
+    _secondaryWindow.reset();
     _window.reset();
     self.running = NO;
     [self clearRewindBuffer];
@@ -1195,6 +1227,52 @@ void PrepareUserDirectory() {
         _window->UpdateCurrentFramebufferLayout((unsigned)pixelSize.width,
                                                 (unsigned)pixelSize.height, portrait);
     }
+}
+
+- (CAMetalLayer*)secondaryMetalLayer {
+    if (!_secondaryLayer) {
+        _secondaryLayer = [CAMetalLayer layer];
+        _secondaryLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+        _secondaryLayer.framebufferOnly = YES;
+        _secondaryLayer.contentsScale = 1;
+        _secondaryLayer.maximumDrawableCount = 3;
+        _secondaryLayer.drawableSize = CGSizeMake(1280, 720);
+        _secondaryLayer.backgroundColor = UIColor.blackColor.CGColor;
+    }
+    return _secondaryLayer;
+}
+
+- (BOOL)externalDisplayActive { return _externalEnabled; }
+
+- (void)applyExternalDisplaySettings {
+    Settings::values.secondary_display_layout.SetValue(
+        !_externalEnabled
+            ? Settings::SecondaryDisplayLayout::None
+            : (_externalMode == MKExternalDisplayModeBothScreens
+                   ? Settings::SecondaryDisplayLayout::SideBySide
+                   : Settings::SecondaryDisplayLayout::TopScreenOnly));
+    if (_secondaryWindow && _secondaryPixelSize.width > 0) {
+        _secondaryWindow->UpdateCurrentFramebufferLayout(
+            (unsigned)_secondaryPixelSize.width,
+            (unsigned)_secondaryPixelSize.height,
+            _secondaryPixelSize.height > _secondaryPixelSize.width);
+    }
+}
+
+- (void)setExternalDisplayEnabled:(BOOL)enabled
+                        pixelSize:(CGSize)pixelSize
+                             mode:(MKExternalDisplayMode)mode {
+    _externalEnabled = enabled;
+    _externalMode = mode;
+    if (pixelSize.width > 0 && pixelSize.height > 0)
+        _secondaryPixelSize = pixelSize;
+    [self applyExternalDisplaySettings];
+}
+
+- (void)resizeExternalDisplayToPixelSize:(CGSize)pixelSize {
+    if (pixelSize.width <= 0 || pixelSize.height <= 0) return;
+    _secondaryPixelSize = pixelSize;
+    if (_externalEnabled) [self applyExternalDisplaySettings];
 }
 
 - (void)setScreenLayoutTopRect:(CGRect)topRect
