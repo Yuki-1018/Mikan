@@ -1,0 +1,100 @@
+#import "MKPrefs.h"
+
+static NSString *const MKAccentIndexKey = @"MKAccentIndex";
+static NSString *const MKControllerOpacityKey = @"MKControllerOpacity";
+static NSString *const MKControllerScaleKey = @"MKControllerScale";
+static NSString *const MKPerGameSettingsKey = @"MKPerGameSettings";
+
+@implementation MKPrefs
+
++ (NSArray<UIColor *> *)accentColors {
+    return @[
+        [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:1.0], // mikan
+        [UIColor colorWithRed:0.10 green:0.48 blue:0.95 alpha:1.0], // blue
+        [UIColor colorWithRed:0.20 green:0.72 blue:0.35 alpha:1.0], // green
+        [UIColor colorWithRed:0.95 green:0.35 blue:0.55 alpha:1.0], // pink
+        [UIColor colorWithRed:0.55 green:0.35 blue:0.90 alpha:1.0], // purple
+        [UIColor colorWithRed:0.05 green:0.65 blue:0.65 alpha:1.0], // teal
+    ];
+}
+
++ (NSArray<NSString *> *)accentNameKeys {
+    return @[@"settings.accent.orange", @"settings.accent.blue",
+             @"settings.accent.green", @"settings.accent.pink",
+             @"settings.accent.purple", @"settings.accent.teal"];
+}
+
++ (NSInteger)accentIndex {
+    NSInteger index = [NSUserDefaults.standardUserDefaults
+        integerForKey:MKAccentIndexKey];
+    if (index < 0 || index >= (NSInteger)self.accentColors.count) return 0;
+    return index;
+}
+
++ (void)setAccentIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.accentColors.count) index = 0;
+    [NSUserDefaults.standardUserDefaults setInteger:index
+                                             forKey:MKAccentIndexKey];
+    [self applyAccentToWindows];
+}
+
++ (UIColor *)accentColor {
+    return self.accentColors[(NSUInteger)self.accentIndex];
+}
+
++ (void)applyAccentToWindows {
+    UIColor *color = self.accentColor;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows)
+            window.tintColor = color;
+    }
+}
+
++ (double)controllerOpacity {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (![defaults objectForKey:MKControllerOpacityKey]) return 1.0;
+    return MIN(1.0, MAX(0.3, [defaults doubleForKey:MKControllerOpacityKey]));
+}
+
++ (void)setControllerOpacity:(double)value {
+    [NSUserDefaults.standardUserDefaults
+        setDouble:MIN(1.0, MAX(0.3, value)) forKey:MKControllerOpacityKey];
+}
+
++ (double)controllerScale {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (![defaults objectForKey:MKControllerScaleKey]) return 1.0;
+    return MIN(1.2, MAX(0.8, [defaults doubleForKey:MKControllerScaleKey]));
+}
+
++ (void)setControllerScale:(double)value {
+    [NSUserDefaults.standardUserDefaults
+        setDouble:MIN(1.2, MAX(0.8, value)) forKey:MKControllerScaleKey];
+}
+
++ (NSString *)perGameKeyForTitleID:(uint64_t)titleID {
+    return [NSString stringWithFormat:@"%016llX",
+                                      (unsigned long long)titleID];
+}
+
++ (NSDictionary<NSString *, NSNumber *> *)perGameSettingsForTitleID:(uint64_t)titleID {
+    if (!titleID) return nil;
+    NSDictionary *all = [NSUserDefaults.standardUserDefaults
+        dictionaryForKey:MKPerGameSettingsKey];
+    NSDictionary *settings = all[[self perGameKeyForTitleID:titleID]];
+    return [settings isKindOfClass:NSDictionary.class] ? settings : nil;
+}
+
++ (void)savePerGameSettings:(NSDictionary<NSString *, NSNumber *> *)settings
+                 forTitleID:(uint64_t)titleID {
+    if (!titleID || !settings.count) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *all =
+        [[defaults dictionaryForKey:MKPerGameSettingsKey] mutableCopy]
+            ?: [NSMutableDictionary dictionary];
+    all[[self perGameKeyForTitleID:titleID]] = settings;
+    [defaults setObject:all forKey:MKPerGameSettingsKey];
+}
+
+@end

@@ -5,13 +5,22 @@
 #import "MKWelcomeViewController.h"
 #import "MKSaveArchive.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <PhotosUI/PhotosUI.h>
 
-@interface MKLibraryViewController () <UIDocumentPickerDelegate>
+@interface MKLibraryViewController ()
+    <UIDocumentPickerDelegate, PHPickerViewControllerDelegate>
 @property (nonatomic, copy) NSArray<NSURL *> *games;
 @property (nonatomic, assign) uint64_t saveImportTitleID;
 @property (nonatomic, assign) BOOL saveImportPending;
 @property (nonatomic, assign) uint64_t modImportTitleID;
 @property (nonatomic, assign) BOOL modImportPending;
+@property (nonatomic, assign) uint64_t cheatImportTitleID;
+@property (nonatomic, assign) BOOL cheatImportPending;
+@property (nonatomic, assign) uint64_t coverTitleID;
+@property (nonatomic, strong) NSURL *coverGameURL;
+@property (nonatomic, strong) NSCache<NSString *, UIImage *> *iconCache;
+@property (nonatomic, strong)
+    NSMutableDictionary<NSString *, NSNumber *> *titleIDCache;
 @end
 
 @implementation MKLibraryViewController
@@ -24,6 +33,10 @@
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
                                                       target:self
                                                       action:@selector(importTapped)];
+    _iconCache = [NSCache new];
+    _iconCache.countLimit = 200;
+    _iconCache.totalCostLimit = 8 * 1024 * 1024;
+    _titleIDCache = [NSMutableDictionary dictionary];
     [self reload];
 }
 
@@ -66,6 +79,13 @@
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (self.cheatImportPending) {
+        uint64_t tid = self.cheatImportTitleID;
+        self.cheatImportTitleID = 0;
+        self.cheatImportPending = NO;
+        [self importCheatFileAtURL:urls.firstObject titleID:tid];
+        return;
+    }
     // A .3ds.sav picked via the general + button is a save import too,
     // not a game file (it used to be rejected as an unknown game).
     if (self.modImportPending) {
@@ -155,6 +175,8 @@
     self.saveImportTitleID = 0;
     self.modImportPending = NO;
     self.modImportTitleID = 0;
+    self.cheatImportPending = NO;
+    self.cheatImportTitleID = 0;
 }
 
 - (void)installModFiles:(NSDictionary *)files {
@@ -308,20 +330,28 @@
         url.pathExtension.uppercaseString,
         [NSByteCountFormatter stringFromByteCount:size.longLongValue
                                        countStyle:NSByteCountFormatterCountStyleFile]];
-    // SMDH icon, cached; loaded off the main thread (encrypted titles
-    // need key work) and applied only if the cell still shows this game.
-    static NSCache<NSString *, UIImage *> *iconCache;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ iconCache = [NSCache new]; iconCache.countLimit = 200; iconCache.totalCostLimit = 4 * 1024 * 1024; });
-    UIImage *icon = [iconCache objectForKey:url.path];
+    // Custom cover art if the user set one, else the SMDH icon.
+    // Cached; loaded off the main thread (encrypted titles need key
+    // work) and applied only if the cell still shows this game.
+    UIImage *icon = [self.iconCache objectForKey:url.path];
     cell.imageView.image = icon;
+    cell.imageView.contentMode = UIViewContentModeScaleAspectFill;
     cell.imageView.layer.cornerRadius = 8;
     cell.imageView.clipsToBounds = YES;
     if (!icon) {
+        __weak MKLibraryViewController *weakSelf = self;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            UIImage *loaded = [MKCoreSession iconForGameURL:url];
+            MKLibraryViewController *self_ = weakSelf;
+            if (!self_) return;
+            uint64_t tid = [self_ cachedTitleIDForGameURL:url];
+            UIImage *loaded = nil;
+            if (tid) {
+                NSURL *cover = [MKLibrary.sharedLibrary coverURLForTitleID:tid];
+                loaded = [UIImage imageWithContentsOfFile:cover.path];
+            }
+            if (!loaded) loaded = [MKCoreSession iconForGameURL:url];
             if (!loaded) return;
-            [iconCache setObject:loaded forKey:url.path cost:(NSUInteger)(loaded.size.width * loaded.size.height * 4)];
+            [self_.iconCache setObject:loaded forKey:url.path cost:(NSUInteger)(loaded.size.width * loaded.size.height * 4)];
             dispatch_async(dispatch_get_main_queue(), ^{
                 UITableViewCell *visible =
                     [tableView cellForRowAtIndexPath:indexPath];
@@ -458,7 +488,227 @@
                         picker.delegate = weakSelf;
                         [weakSelf presentViewController:picker animated:YES completion:nil];
                     }];
-        return [UIMenu menuWithChildren:@[info, exportSave, importSave, importMod]];
+        UIAction *importCheats = [UIAction
+            actionWithTitle:NSLocalizedString(@"library.importCheats", nil)
+                      image:[UIImage systemImageNamed:@"wand.and.stars"]
+                 identifier:nil
+                    handler:^(__kindof UIAction *action) {
+                        weakSelf.cheatImportTitleID =
+                            [MKCoreSession titleIDForGameURL:url];
+                        weakSelf.cheatImportPending = YES;
+                        UIDocumentPickerViewController *picker =
+                            [[UIDocumentPickerViewController alloc]
+                                initForOpeningContentTypes:@[UTTypePlainText,
+                                                             UTTypeData]
+                                                    asCopy:YES];
+                        picker.delegate = weakSelf;
+                        [weakSelf presentViewController:picker
+                                               animated:YES completion:nil];
+                    }];
+        UIAction *setCover = [UIAction
+            actionWithTitle:NSLocalizedString(@"library.setCover", nil)
+                      image:[UIImage systemImageNamed:@"photo"]
+                 identifier:nil
+                    handler:^(__kindof UIAction *action) {
+                        [weakSelf pickCoverForGameURL:url];
+                    }];
+        NSMutableArray<UIMenuElement *> *children =
+            [NSMutableArray arrayWithArray:@[info, exportSave, importSave,
+                                             importMod, importCheats,
+                                             setCover]];
+        uint64_t tid = [weakSelf cachedTitleIDForGameURL:url];
+        if (tid && [NSFileManager.defaultManager
+                fileExistsAtPath:[MKLibrary.sharedLibrary
+                                     coverURLForTitleID:tid].path]) {
+            UIAction *removeCover = [UIAction
+                actionWithTitle:NSLocalizedString(@"library.removeCover", nil)
+                          image:[UIImage systemImageNamed:@"photo.badge.minus"]
+                     identifier:nil
+                        handler:^(__kindof UIAction *action) {
+                            [NSFileManager.defaultManager
+                                removeItemAtURL:[MKLibrary.sharedLibrary
+                                                    coverURLForTitleID:tid]
+                                          error:nil];
+                            [weakSelf.iconCache removeObjectForKey:url.path];
+                            [weakSelf reload];
+                        }];
+            removeCover.attributes = UIMenuElementAttributesDestructive;
+            [children addObject:removeCover];
+        }
+        return [UIMenu menuWithChildren:children];
+    }];
+}
+
+- (uint64_t)cachedTitleIDForGameURL:(NSURL *)url {
+    // Called from cell loading (background) and menus (main); the
+    // lock also serializes loader access.
+    @synchronized (self.titleIDCache) {
+        NSNumber *cached = self.titleIDCache[url.path];
+        if (cached) return cached.unsignedLongLongValue;
+        uint64_t tid = [MKCoreSession titleIDForGameURL:url];
+        // Only cache hits: a 0 may become readable once keys are imported.
+        if (tid) self.titleIDCache[url.path] = @(tid);
+        return tid;
+    }
+}
+
+// MARK: Cheat import
+
+// Gateway/Action Replay cheat file: [name] blocks followed by
+// "XXXXXXXX YYYYYYYY" hex lines. Reject anything else up front so a
+// wrong file cannot silently replace working cheats.
+- (BOOL)isValidCheatText:(NSString *)text {
+    if (!text.length || text.length > 2 * 1024 * 1024) return NO;
+    NSRegularExpression *header = [NSRegularExpression
+        regularExpressionWithPattern:@"^\\s*\\*?\\s*\\[[^\\]]+\\]"
+                             options:NSRegularExpressionAnchorsMatchLines
+                               error:nil];
+    NSRegularExpression *code = [NSRegularExpression
+        regularExpressionWithPattern:@"^[0-9A-Fa-f]{8}[ \\t]+[0-9A-Fa-f]{8}"
+                             options:NSRegularExpressionAnchorsMatchLines
+                               error:nil];
+    NSRange range = NSMakeRange(0, text.length);
+    return [header firstMatchInString:text options:0 range:range] &&
+           [code firstMatchInString:text options:0 range:range];
+}
+
+- (void)importCheatFileAtURL:(NSURL *)url titleID:(uint64_t)tid {
+    if (!url || !tid) {
+        [self showMessage:NSLocalizedString(@"cheat.importFailed", nil)];
+        return;
+    }
+    // A file named <16 hex>.txt for a different title is a mistap.
+    NSString *base = url.lastPathComponent.stringByDeletingPathExtension;
+    NSCharacterSet *hex = [NSCharacterSet
+        characterSetWithCharactersInString:@"0123456789abcdefABCDEF"];
+    if (base.length == 16 &&
+        [base rangeOfCharacterFromSet:hex.invertedSet].location == NSNotFound) {
+        NSString *expected = [NSString stringWithFormat:@"%016llX",
+                              (unsigned long long)tid];
+        if (![base.uppercaseString isEqualToString:expected]) {
+            [self showMessage:NSLocalizedString(@"cheat.titleMismatch", nil)];
+            return;
+        }
+    }
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    NSString *text = data
+        ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
+        : nil;
+    if (!text && data)
+        text = [[NSString alloc] initWithData:data
+                                     encoding:NSISOLatin1StringEncoding];
+    if (![self isValidCheatText:text]) {
+        [self showMessage:NSLocalizedString(@"cheat.invalid", nil)];
+        return;
+    }
+    NSURL *dest = [MKLibrary.sharedLibrary.cheatsDirectory
+        URLByAppendingPathComponent:
+            [NSString stringWithFormat:@"%016llX.txt",
+                                       (unsigned long long)tid]];
+    void (^install)(void) = ^{
+        NSError *error = nil;
+        [MKLibrary.sharedLibrary prepareDirectories];
+        BOOL ok = [data writeToURL:dest options:NSDataWritingAtomic
+                             error:&error];
+        [self showMessage:NSLocalizedString(
+            ok ? @"cheat.imported" : @"cheat.importFailed", nil)];
+    };
+    if (![NSFileManager.defaultManager fileExistsAtPath:dest.path]) {
+        install();
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(
+                                     @"confirm.overwriteImport.title", nil)
+                         message:[NSString stringWithFormat:NSLocalizedString(
+                                     @"confirm.overwriteImport.message", nil),
+                                     dest.lastPathComponent]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                  style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"confirm.overwrite", nil)
+                  style:UIAlertActionStyleDestructive
+                handler:^(__unused UIAlertAction *a) { install(); }]];
+    // Present after the picker finishes dismissing.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
+// MARK: Custom cover art
+
+- (void)pickCoverForGameURL:(NSURL *)url {
+    uint64_t tid = [self cachedTitleIDForGameURL:url];
+    if (!tid) {
+        [self showMessage:NSLocalizedString(@"cover.failed", nil)];
+        return;
+    }
+    self.coverTitleID = tid;
+    self.coverGameURL = url;
+    PHPickerConfiguration *config = [PHPickerConfiguration new];
+    config.filter = [PHPickerFilter imagesFilter];
+    config.selectionLimit = 1;
+    PHPickerViewController *picker =
+        [[PHPickerViewController alloc] initWithConfiguration:config];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)picker:(PHPickerViewController *)picker
+    didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSItemProvider *provider = results.firstObject.itemProvider;
+    uint64_t tid = self.coverTitleID;
+    NSURL *gameURL = self.coverGameURL;
+    self.coverTitleID = 0;
+    self.coverGameURL = nil;
+    if (!provider || !tid) return;
+    if (![provider canLoadObjectOfClass:UIImage.class]) {
+        [self showMessage:NSLocalizedString(@"cover.failed", nil)];
+        return;
+    }
+    __weak MKLibraryViewController *weakSelf = self;
+    [provider loadObjectOfClass:UIImage.class
+              completionHandler:^(__kindof id<NSItemProviderReading> object,
+                                  NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MKLibraryViewController *self_ = weakSelf;
+            UIImage *image = [object isKindOfClass:UIImage.class]
+                                 ? (UIImage *)object : nil;
+            if (!self_ || !image) {
+                [self_ showMessage:NSLocalizedString(@"cover.failed", nil)];
+                return;
+            }
+            // Center-crop to a square 48pt icon (96px) so library
+            // rows keep their layout whatever the source aspect is.
+            CGSize size = CGSizeMake(48, 48);
+            UIGraphicsImageRendererFormat *format =
+                [UIGraphicsImageRendererFormat defaultFormat];
+            format.scale = 2;
+            UIGraphicsImageRenderer *renderer =
+                [[UIGraphicsImageRenderer alloc] initWithSize:size
+                                                       format:format];
+            UIImage *square = [renderer
+                imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+                    CGFloat scale = MAX(size.width / image.size.width,
+                                        size.height / image.size.height);
+                    CGSize draw = CGSizeMake(image.size.width * scale,
+                                             image.size.height * scale);
+                    [image drawInRect:CGRectMake((size.width - draw.width) / 2,
+                                                 (size.height - draw.height) / 2,
+                                                 draw.width, draw.height)];
+                }];
+            [MKLibrary.sharedLibrary prepareDirectories];
+            NSURL *dest = [MKLibrary.sharedLibrary coverURLForTitleID:tid];
+            BOOL ok = [UIImagePNGRepresentation(square)
+                writeToURL:dest atomically:YES];
+            if (ok && gameURL)
+                [self_.iconCache removeObjectForKey:gameURL.path];
+            if (ok) [self_ reload];
+            else [self_ showMessage:NSLocalizedString(@"cover.failed", nil)];
+        });
     }];
 }
 

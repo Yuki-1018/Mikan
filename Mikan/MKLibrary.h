@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 ///   Documents/Saves/          save data import/export staging (Manic-compatible)
 ///   Documents/States/         save states
 ///   Documents/Cheats/         cheat files
+///   Documents/Covers/         user-chosen cover art (<titleID>.png)
 ///   Documents/Core/           core user dir (nand, sdmc, sysdata, config,
 ///                             shader caches); visible in Files so users can
 ///                             manually place files from their own 3DS.
@@ -25,6 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSURL *savesDirectory;
 @property (nonatomic, readonly) NSURL *statesDirectory;
 @property (nonatomic, readonly) NSURL *cheatsDirectory;
+@property (nonatomic, readonly) NSURL *coversDirectory;
+/// Custom cover art file for a title (may not exist).
+- (NSURL *)coverURLForTitleID:(uint64_t)titleID;
 @property (nonatomic, readonly) NSURL *coreUserDirectory;
 
 - (void)prepareDirectories;

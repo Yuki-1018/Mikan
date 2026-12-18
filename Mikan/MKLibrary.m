@@ -19,6 +19,13 @@
 - (NSURL *)savesDirectory  { return [self.documentsDirectory URLByAppendingPathComponent:@"Saves" isDirectory:YES]; }
 - (NSURL *)statesDirectory { return [self.documentsDirectory URLByAppendingPathComponent:@"States" isDirectory:YES]; }
 - (NSURL *)cheatsDirectory { return [self.documentsDirectory URLByAppendingPathComponent:@"Cheats" isDirectory:YES]; }
+- (NSURL *)coversDirectory { return [self.documentsDirectory URLByAppendingPathComponent:@"Covers" isDirectory:YES]; }
+
+- (NSURL *)coverURLForTitleID:(uint64_t)titleID {
+    NSString *name = [NSString stringWithFormat:@"%016llX.png",
+                      (unsigned long long)titleID];
+    return [self.coversDirectory URLByAppendingPathComponent:name];
+}
 
 - (NSURL *)coreUserDirectory {
     // Documents/Core, visible in the Files app, so users can manually
@@ -64,7 +71,8 @@
     [self migrateLegacyCoreDirectoryIfNeeded];
     NSMutableArray<NSURL *> *dirs = [NSMutableArray arrayWithArray:@[
         self.gamesDirectory, self.systemDirectory, self.savesDirectory,
-        self.statesDirectory, self.cheatsDirectory, self.coreUserDirectory]];
+        self.statesDirectory, self.cheatsDirectory, self.coversDirectory,
+        self.coreUserDirectory]];
     // Subdirectories users may fill manually; create them up front so the
     // layout is visible in the Files app.
     for (NSString *name in @[@"nand", @"sdmc", @"sysdata", @"config"]) {

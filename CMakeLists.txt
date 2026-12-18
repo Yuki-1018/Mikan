@@ -121,6 +121,8 @@ target_link_libraries(Mikan PRIVATE
     "-framework CoreGraphics"
     "-framework IOSurface"
     "-framework UniformTypeIdentifiers"
+    "-framework ReplayKit"
+    "-framework PhotosUI"
     "-framework CoreMedia"
     "-framework CoreVideo"
     "-framework Security"

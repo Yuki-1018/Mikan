@@ -1,5 +1,7 @@
 #import "MKPlayViewController.h"
 #import "MKCore.h"
+#import "MKPrefs.h"
+#import <ReplayKit/ReplayKit.h>
 #import <CoreMotion/CoreMotion.h>
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
@@ -30,7 +32,8 @@ static UIColor *MKPadIdleColor(void) {
     return [UIColor colorWithWhite:0.08 alpha:0.28];
 }
 static UIColor *MKPadPressedColor(void) {
-    return [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:0.85];
+    // User-chosen accent (Settings > Appearance), default mikan orange.
+    return [MKPrefs.accentColor colorWithAlphaComponent:0.85];
 }
 
 @interface MKPadButton : UIView
@@ -580,7 +583,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 
 // MARK: - Play view controller
 
-@interface MKPlayViewController ()
+@interface MKPlayViewController () <RPPreviewViewControllerDelegate>
 @property (nonatomic, strong) NSURL *gameURL;
 @property (nonatomic, strong) NSString *bootPath;
 @property (nonatomic, strong) MKMetalView *metalView;
@@ -600,6 +603,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 @property (nonatomic, strong) UILabel *perfLabel;
 @property (nonatomic, strong) NSTimer *perfTimer;
 @property (nonatomic, assign) BOOL perfOverlay;
+@property (nonatomic, assign) uint64_t titleID;
+@property (nonatomic, assign) BOOL recording;
 @end
 
 @implementation MKPlayViewController
@@ -643,6 +648,9 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:_controlsView];
     [self buildControls];
+    // User controller opacity (Settings > Appearance). The menu and
+    // restore buttons stay fully visible so they are always findable.
+    _controlsView.alpha = (CGFloat)MKPrefs.controllerOpacity;
 
     _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal"]
@@ -818,19 +826,63 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     layer.drawableSize = CGSizeMake(size.width * scale, size.height * scale);
     [self layoutControls];
     NSString *error = nil;
+    BOOL started;
     if (self.bootPath) {
-        [MKCoreSession.sharedSession startWithBootPath:self.bootPath
-                                            metalLayer:layer
-                                             pixelSize:layer.drawableSize
-                                                 error:&error];
+        started = [MKCoreSession.sharedSession startWithBootPath:self.bootPath
+                                                      metalLayer:layer
+                                                       pixelSize:layer.drawableSize
+                                                           error:&error];
     } else {
-        [MKCoreSession.sharedSession startWithGameURL:self.gameURL
-                                       metalLayer:layer
-                                        pixelSize:layer.drawableSize
-                                            error:&error];
+        started = [MKCoreSession.sharedSession startWithGameURL:self.gameURL
+                                                     metalLayer:layer
+                                                      pixelSize:layer.drawableSize
+                                                          error:&error];
     }
+    if (started) [self applyPerGameSettings];
     // No resume prompt: auto saves rotate silently through their own
     // slots and are loaded from the menu's Load State list.
+}
+
+// Per-game settings (speed / screen swap / single screen) persist
+// per title ID and are restored on every launch of that game.
+- (uint64_t)resolveTitleID {
+    if (self.titleID) return self.titleID;
+    if (self.gameURL)
+        self.titleID = [MKCoreSession titleIDForGameURL:self.gameURL];
+    else if (self.bootPath &&
+             [NSFileManager.defaultManager fileExistsAtPath:self.bootPath])
+        self.titleID = [MKCoreSession
+            titleIDForGameURL:[NSURL fileURLWithPath:self.bootPath]];
+    if (!self.titleID) self.titleID = MKCoreSession.sharedSession.titleID;
+    return self.titleID;
+}
+
+- (void)applyPerGameSettings {
+    NSDictionary<NSString *, NSNumber *> *settings =
+        [MKPrefs perGameSettingsForTitleID:[self resolveTitleID]];
+    if (!settings) return;
+    if (settings[@"speed"]) {
+        self.speedMultiplier = settings[@"speed"].doubleValue;
+        [MKCoreSession.sharedSession setSpeedMultiplier:self.speedMultiplier];
+    }
+    if (settings[@"swap"]) {
+        self.swapScreen = settings[@"swap"].boolValue;
+        [MKCoreSession.sharedSession setSwapScreen:self.swapScreen];
+    }
+    if (settings[@"single"]) {
+        self.singleScreen = settings[@"single"].boolValue;
+        [MKCoreSession.sharedSession setSingleScreen:self.singleScreen];
+    }
+}
+
+- (void)savePerGameSettings {
+    uint64_t titleID = [self resolveTitleID];
+    if (!titleID) return;
+    [MKPrefs savePerGameSettings:@{
+        @"speed" : @(self.speedMultiplier),
+        @"swap" : @(self.swapScreen),
+        @"single" : @(self.singleScreen),
+    } forTitleID:titleID];
 }
 
 - (void)appWillResignActive {
@@ -848,6 +900,12 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 
 - (void)quit {
+    [self savePerGameSettings];
+    if (self.recording) {
+        self.recording = NO;
+        // Discard the preview; the user is leaving the game.
+        [RPScreenRecorder.sharedRecorder stopRecordingWithHandler:nil];
+    }
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [self.motionManager stopDeviceMotionUpdates];
     [MKCoreSession.sharedSession stop];
@@ -1100,6 +1158,24 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
               H - safe.bottom - 36, 74 * s, 28);
         self.menuButton.frame = CGRectMake(cx - 24, cy + 16 * s, 48, 28);
         self.menuButton.layer.cornerRadius = 14;
+    }
+    // User controller size scale (Settings > Appearance): grow or
+    // shrink every control around its own center. Frames are fully
+    // recomputed above on each layout, so this never compounds.
+    CGFloat controlScale = (CGFloat)MKPrefs.controllerScale;
+    if (fabs(controlScale - 1.0) > 0.001) {
+        NSMutableArray<UIView *> *controls =
+            [NSMutableArray arrayWithArray:self.controlsView.buttons];
+        [controls addObjectsFromArray:@[self.controlsView.dpad,
+                                        self.controlsView.circlePad,
+                                        self.controlsView.cStick]];
+        for (UIView *control in controls) {
+            CGRect frame = control.frame;
+            CGFloat w = frame.size.width * controlScale;
+            CGFloat h = frame.size.height * controlScale;
+            control.frame = CGRectMake(CGRectGetMidX(frame) - w / 2,
+                                       CGRectGetMidY(frame) - h / 2, w, h);
+        }
     }
     [self.controlsView.dpad setNeedsDisplay];
 
@@ -1371,6 +1447,14 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                                                              completion:nil];
                                                     }];
                                             }]];
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(
+                            self.recording ? @"play.recordStop"
+                                           : @"play.recordStart", nil)
+                  style:UIAlertActionStyleDefault
+                handler:^(UIAlertAction *a) {
+                    [weakSelf toggleRecording];
+                }]];
     if (MKCoreSession.sharedSession.hasSixtyFPSMod) {
         BOOL fps60 = MKCoreSession.sharedSession.sixtyFPSModEnabled;
         [menu addAction:[UIAlertAction
@@ -1404,6 +1488,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                  handler:^(UIAlertAction *a) {
                                      weakSelf.swapScreen = !weakSelf.swapScreen;
                                      [MKCoreSession.sharedSession setSwapScreen:weakSelf.swapScreen];
+                                     [weakSelf savePerGameSettings];
                                      resume();
                                  }]];
     [menu addAction:[UIAlertAction
@@ -1412,6 +1497,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                  handler:^(UIAlertAction *a) {
                                      weakSelf.singleScreen = !weakSelf.singleScreen;
                                      [MKCoreSession.sharedSession setSingleScreen:weakSelf.singleScreen];
+                                     [weakSelf savePerGameSettings];
                                      resume();
                                  }]];
     [menu addAction:[UIAlertAction
@@ -1440,12 +1526,86 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     [self presentViewController:menu animated:YES completion:nil];
 }
 
+// Screen recording via ReplayKit (system recorder; microphone off).
+// The whole screen is captured, including the touch controls.
+- (void)toggleRecording {
+    RPScreenRecorder *recorder = RPScreenRecorder.sharedRecorder;
+    __weak MKPlayViewController *weakSelf = self;
+    if (self.recording) {
+        // Stay paused while the preview/share sheet is up; the
+        // delegate resumes play when it is dismissed.
+        [recorder stopRecordingWithHandler:^(RPPreviewViewController *preview,
+                                             NSError *error) {
+          dispatch_async(dispatch_get_main_queue(), ^{
+            MKPlayViewController *self_ = weakSelf;
+            if (!self_) return;
+            self_.recording = NO;
+            if (preview) {
+                preview.previewControllerDelegate = self_;
+                preview.modalPresentationStyle = UIModalPresentationFullScreen;
+                [self_ presentViewController:preview animated:YES completion:nil];
+            } else {
+                [self_ showRecordingError:error];
+            }
+          });
+        }];
+        return;
+    }
+    if (!recorder.isAvailable) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:nil
+                             message:NSLocalizedString(@"play.recordUnavailable", nil)
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction
+            actionWithTitle:@"OK"
+                      style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *a) {
+                        [MKCoreSession.sharedSession setPaused:NO];
+                    }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    recorder.microphoneEnabled = NO;
+    [recorder startRecordingWithHandler:^(NSError *error) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        MKPlayViewController *self_ = weakSelf;
+        if (!self_) return;
+        if (error) {
+            [self_ showRecordingError:error];
+            return;
+        }
+        self_.recording = YES;
+        [MKCoreSession.sharedSession setPaused:NO];
+      });
+    }];
+}
+
+- (void)showRecordingError:(NSError *)error {
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(@"play.recordFailed", nil)
+                         message:error.localizedDescription
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction
+        actionWithTitle:@"OK"
+                  style:UIAlertActionStyleDefault
+                handler:^(__unused UIAlertAction *a) {
+                    [MKCoreSession.sharedSession setPaused:NO];
+                }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)previewControllerDidFinish:(RPPreviewViewController *)previewController {
+    [previewController dismissViewControllerAnimated:YES completion:^{
+        [MKCoreSession.sharedSession setPaused:NO];
+    }];
+}
+
 - (void)speedMenu {
     UIAlertController *menu =
         [UIAlertController alertControllerWithTitle:NSLocalizedString(@"play.speed", nil)
                                             message:nil
                                      preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSNumber *speed in @[@0.5, @1, @2, @3, @4]) {
+    for (NSNumber *speed in @[@0.5, @1, @2, @3, @4, @5]) {
         NSString *title = [NSString stringWithFormat:@"%@%@x",
                            [speed doubleValue] == self.speedMultiplier ? @"✓ " : @"　",
                            speed];
@@ -1455,6 +1615,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                                     self.speedMultiplier = [speed doubleValue];
                                                     [MKCoreSession.sharedSession
                                                         setSpeedMultiplier:self.speedMultiplier];
+                                                    [self savePerGameSettings];
                                                     [MKCoreSession.sharedSession setPaused:NO];
                                                 }]];
     }

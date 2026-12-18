@@ -1,5 +1,6 @@
 #import "MKWelcomeViewController.h"
 #import <math.h>
+#import "MKPrefs.h"
 
 @implementation MKWelcomeViewController {
     UIScrollView *_scroll;
@@ -45,7 +46,7 @@
     _pages = [UIPageControl new];
     _pages.numberOfPages = (NSInteger)self.pageData.count;
     _pages.currentPageIndicatorTintColor =
-        [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:1.0];
+        MKPrefs.accentColor;
     _pages.pageIndicatorTintColor = UIColor.systemGray4Color;
     [_pages addTarget:self action:@selector(pageControlChanged)
      forControlEvents:UIControlEventValueChanged];
@@ -100,7 +101,7 @@
                                                                 size.width, size.height)];
         UIImageView *icon = [[UIImageView alloc]
             initWithImage:[UIImage systemImageNamed:pages[i][@"icon"]]];
-        icon.tintColor = [UIColor colorWithRed:0.96 green:0.55 blue:0.10 alpha:1.0];
+        icon.tintColor = MKPrefs.accentColor;
         icon.contentMode = UIViewContentModeScaleAspectFit;
         icon.isAccessibilityElement = NO;
         icon.translatesAutoresizingMaskIntoConstraints = NO;

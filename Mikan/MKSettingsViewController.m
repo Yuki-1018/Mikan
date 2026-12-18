@@ -2,6 +2,7 @@
 #import "MKLibrary.h"
 #import "MKCore.h"
 #import "MKPlayViewController.h"
+#import "MKPrefs.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MKSettingsViewController () <UIDocumentPickerDelegate>
@@ -66,10 +67,15 @@
     self.roomErrorObserver = nil;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 6; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : (section == 1 ? 1 : (section == 3 ? 6 : (section == 4 ? 2 : 5)));
+    // 0 system files, 1 auto save, 2 room, 3 online, 4 appearance, 5 about
+    return section == 0 ? 2
+        : (section == 1 ? 1
+        : (section == 3 ? 6
+        : (section == 4 ? 3
+        : (section == 5 ? 2 : 5))));
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -77,6 +83,7 @@
              NSLocalizedString(@"settings.autoSave", nil),
              NSLocalizedString(@"settings.room", nil),
              NSLocalizedString(@"settings.online", nil),
+             NSLocalizedString(@"settings.appearance", nil),
              NSLocalizedString(@"settings.about", nil)][(NSUInteger)section];
 }
 
@@ -93,11 +100,16 @@
     if (section == 3) {
         return NSLocalizedString(@"settings.online.footer", nil);
     }
+    if (section == 4) {
+        return NSLocalizedString(@"settings.appearance.footer", nil);
+    }
     return nil;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == 4 && indexPath.row > 0)
+        return [self sliderCellForRow:indexPath.row];
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"cell"];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1
@@ -134,7 +146,14 @@
         [self configureRoomCell:cell row:indexPath.row];
     } else if (indexPath.section == 3) {
         [self configureOnlineCell:cell row:indexPath.row];
-    } else if (indexPath.section == 4 && indexPath.row == 1) {
+    } else if (indexPath.section == 4) {
+        cell.textLabel.text = NSLocalizedString(@"settings.accent", nil);
+        cell.detailTextLabel.text = NSLocalizedString(
+            MKPrefs.accentNameKeys[(NSUInteger)MKPrefs.accentIndex], nil);
+        cell.imageView.image = [UIImage systemImageNamed:@"circle.fill"];
+        cell.imageView.tintColor = MKPrefs.accentColor;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if (indexPath.section == 5 && indexPath.row == 1) {
         cell.textLabel.text = NSLocalizedString(@"settings.licenses", nil);
         cell.detailTextLabel.text = nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -144,6 +163,115 @@
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
     return cell;
+}
+
+// MARK: Appearance & controller customization (all free)
+
+- (UITableViewCell *)sliderCellForRow:(NSInteger)row {
+    // row 1 = controller opacity, row 2 = controller size.
+    UITableViewCell *cell =
+        [self.tableView dequeueReusableCellWithIdentifier:@"sliderCell"];
+    UILabel *title = nil, *value = nil;
+    UISlider *slider = nil;
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                      reuseIdentifier:@"sliderCell"];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        title = [UILabel new];
+        title.tag = 11;
+        title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        title.adjustsFontForContentSizeCategory = YES;
+        value = [UILabel new];
+        value.tag = 12;
+        value.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        value.textColor = UIColor.secondaryLabelColor;
+        value.textAlignment = NSTextAlignmentRight;
+        slider = [UISlider new];
+        slider.tag = 13;
+        for (UIView *view in @[title, value, slider]) {
+            view.translatesAutoresizingMaskIntoConstraints = NO;
+            [cell.contentView addSubview:view];
+        }
+        UILayoutGuide *margins = cell.contentView.layoutMarginsGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [title.topAnchor constraintEqualToAnchor:margins.topAnchor],
+            [title.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+            [value.topAnchor constraintEqualToAnchor:margins.topAnchor],
+            [value.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+            [value.leadingAnchor constraintGreaterThanOrEqualToAnchor:title.trailingAnchor
+                                                              constant:8],
+            [slider.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4],
+            [slider.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+            [slider.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+            [slider.bottomAnchor constraintEqualToAnchor:margins.bottomAnchor],
+        ]];
+    } else {
+        title = [cell.contentView viewWithTag:11];
+        value = [cell.contentView viewWithTag:12];
+        slider = [cell.contentView viewWithTag:13];
+    }
+    BOOL opacity = row == 1;
+    title.text = NSLocalizedString(opacity ? @"settings.controllerOpacity"
+                                           : @"settings.controllerSize", nil);
+    slider.minimumValue = opacity ? 0.3f : 0.8f;
+    slider.maximumValue = opacity ? 1.0f : 1.2f;
+    slider.value = (float)(opacity ? MKPrefs.controllerOpacity
+                                   : MKPrefs.controllerScale);
+    slider.accessibilityIdentifier = opacity ? @"opacity" : @"size";
+    value.text = [NSString stringWithFormat:@"%ld%%",
+                  (long)lround(slider.value * 100)];
+    [slider removeTarget:self action:NULL
+        forControlEvents:UIControlEventValueChanged];
+    [slider addTarget:self action:@selector(appearanceSliderChanged:)
+     forControlEvents:UIControlEventValueChanged];
+    slider.accessibilityLabel = title.text;
+    return cell;
+}
+
+- (void)appearanceSliderChanged:(UISlider *)slider {
+    if ([slider.accessibilityIdentifier isEqualToString:@"opacity"])
+        [MKPrefs setControllerOpacity:slider.value];
+    else
+        [MKPrefs setControllerScale:slider.value];
+    UIView *ancestor = slider.superview;
+    while (ancestor && ![ancestor isKindOfClass:UITableViewCell.class])
+        ancestor = ancestor.superview;
+    UITableViewCell *cell = (UITableViewCell *)ancestor;
+    UILabel *value = [cell.contentView viewWithTag:12];
+    value.text = [NSString stringWithFormat:@"%ld%%",
+                  (long)lround(slider.value * 100)];
+}
+
+- (void)accentRowSelected {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(@"settings.accent", nil)
+                         message:nil
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak MKSettingsViewController *weakSelf = self;
+    NSArray<NSString *> *keys = MKPrefs.accentNameKeys;
+    for (NSUInteger i = 0; i < keys.count; i++) {
+        NSString *title = [NSString stringWithFormat:@"%@%@",
+            (NSInteger)i == MKPrefs.accentIndex ? @"✓ " : @"　",
+            NSLocalizedString(keys[i], nil)];
+        [sheet addAction:[UIAlertAction
+            actionWithTitle:title
+                      style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *a) {
+                        [MKPrefs setAccentIndex:(NSInteger)i];
+                        [weakSelf.tableView
+                            reloadRowsAtIndexPaths:@[[NSIndexPath
+                                indexPathForRow:0 inSection:4]]
+                                  withRowAnimation:UITableViewRowAnimationNone];
+                    }]];
+    }
+    [sheet addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                  style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(CGRectGetMidX(self.view.bounds),
+                   CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)autoSaveToggled:(UISwitch *)toggle {
@@ -169,7 +297,9 @@
         [self roomRowSelected:indexPath.row];
     } else if (indexPath.section == 3) {
         [self onlineRowSelected:indexPath.row];
-    } else if (indexPath.section == 4 && indexPath.row == 1) {
+    } else if (indexPath.section == 4 && indexPath.row == 0) {
+        [self accentRowSelected];
+    } else if (indexPath.section == 5 && indexPath.row == 1) {
         UIViewController *vc = [UIViewController new];
         vc.title = NSLocalizedString(@"settings.licenses", nil);
         vc.view.backgroundColor = UIColor.systemBackgroundColor;

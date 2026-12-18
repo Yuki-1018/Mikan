@@ -1,0 +1,38 @@
+#import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// User customization shared by the library, settings and play
+/// screens: accent color, touch-controller opacity/size, and
+/// per-game play settings. Everything is free and local
+/// (NSUserDefaults); no account or sync involved.
+@interface MKPrefs : NSObject
+
+/// Accent choices, index 0 = Mikan orange (the original design).
++ (NSArray<UIColor *> *)accentColors;
+/// Localizable.strings keys matching accentColors order.
++ (NSArray<NSString *> *)accentNameKeys;
++ (NSInteger)accentIndex;
++ (void)setAccentIndex:(NSInteger)index;
++ (UIColor *)accentColor;
+/// Apply the accent to every connected window (live theme change).
++ (void)applyAccentToWindows;
+
+/// Touch-controller opacity multiplier, 0.3...1.0 (default 1.0,
+/// the original translucency).
++ (double)controllerOpacity;
++ (void)setControllerOpacity:(double)value;
+/// Touch-controller size scale, 0.8...1.2 (default 1.0).
++ (double)controllerScale;
++ (void)setControllerScale:(double)value;
+
+/// Per-game play settings keyed by title ID. Returns nil when the
+/// game was never customized; keys: speed (NSNumber), swap and
+/// single (NSNumber BOOL).
++ (nullable NSDictionary<NSString *, NSNumber *> *)perGameSettingsForTitleID:(uint64_t)titleID;
++ (void)savePerGameSettings:(NSDictionary<NSString *, NSNumber *> *)settings
+                 forTitleID:(uint64_t)titleID;
+
+@end
+
+NS_ASSUME_NONNULL_END
