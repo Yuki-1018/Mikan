@@ -228,3 +228,13 @@
 "external.topScreen" = "上画面";
 "external.bothScreens" = "両画面";
 "external.waiting" = "ゲームを開始するとこの画面に表示されます。";
+"common.ok" = "OK";
+"retro.loadFailed" = "ゲームを読み込めませんでした";
+"retro.stateFailed" = "ステートセーブに失敗しました";
+"retro.stateMissing" = "このスロットにステートがありません";
+"retro.resume" = "再開";
+"retro.saveSlot" = "ステート保存 %ld";
+"retro.loadSlot" = "ステート読込 %ld";
+"retro.speed" = "速度 %.1fx";
+"retro.reset" = "リセット";
+"retro.quit" = "ゲームを終了";

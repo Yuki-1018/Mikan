@@ -1,0 +1,531 @@
+#import "MKLibretro.h"
+#import "MKSystem.h"
+#import "MKLibrary.h"
+#include <dlfcn.h>
+#include <atomic>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <vector>
+
+// Minimal libretro ABI declarations (the API is a stable C interface;
+// only the entry points and structs this host uses are declared).
+struct retro_game_info { const char *path; const void *data; size_t size; const char *meta; };
+struct retro_system_info { const char *library_name; const char *library_version;
+                           const char *valid_extensions; bool need_fullpath; bool block_extract; };
+struct retro_game_geometry { unsigned base_width, base_height, max_width, max_height; float aspect_ratio; };
+struct retro_system_timing { double fps; double sample_rate; };
+struct retro_system_av_info { struct retro_game_geometry geometry; struct retro_system_timing timing; };
+struct retro_variable { const char *key; const char *value; };
+struct retro_log_callback { void (*log)(int level, const char *fmt, ...); };
+struct retro_input_descriptor { unsigned port, device, index, id; const char *description; };
+typedef bool (*retro_environment_t)(unsigned cmd, void *data);
+typedef void (*retro_video_refresh_t)(const void *data, unsigned width, unsigned height, size_t pitch);
+typedef void (*retro_audio_sample_t)(int16_t left, int16_t right);
+typedef size_t (*retro_audio_sample_batch_t)(const int16_t *data, size_t frames);
+typedef void (*retro_input_poll_t)(void);
+typedef int16_t (*retro_input_state_t)(unsigned port, unsigned device, unsigned index, unsigned id);
+
+enum {
+    RETRO_ENVIRONMENT_GET_OVERSCAN = 2,
+    RETRO_ENVIRONMENT_GET_CAN_DUPE = 3,
+    RETRO_ENVIRONMENT_SET_MESSAGE = 6,
+    RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY = 9,
+    RETRO_ENVIRONMENT_SET_PIXEL_FORMAT = 10,
+    RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS = 11,
+    RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK = 12,
+    RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE = 13,
+    RETRO_ENVIRONMENT_SET_HW_RENDER = 14,
+    RETRO_ENVIRONMENT_GET_VARIABLE = 15,
+    RETRO_ENVIRONMENT_SET_VARIABLES = 16,
+    RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE = 17,
+    RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME = 18,
+    RETRO_ENVIRONMENT_GET_LIBRETRO_PATH = 19,
+    RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK = 21,
+    RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK = 22,
+    RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE = 23,
+    RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES = 24,
+    RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE = 25,
+    RETRO_ENVIRONMENT_GET_CAMERA_INTERFACE = 26,
+    RETRO_ENVIRONMENT_GET_LOG_INTERFACE = 27,
+    RETRO_ENVIRONMENT_GET_PERF_INTERFACE = 28,
+    RETRO_ENVIRONMENT_GET_LOCATION_INTERFACE = 29,
+    RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY = 30,
+    RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY = 31,
+    RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO = 32,
+    RETRO_ENVIRONMENT_SET_PROC_ADDRESS_CALLBACK = 33,
+    RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO = 34,
+    RETRO_ENVIRONMENT_SET_CONTROLLER_INFO = 35,
+    RETRO_ENVIRONMENT_SET_MEMORY_MAPS = 36,
+    RETRO_ENVIRONMENT_SET_GEOMETRY = 37,
+    RETRO_ENVIRONMENT_GET_USERNAME = 38,
+    RETRO_ENVIRONMENT_GET_LANGUAGE = 39,
+    RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER = 40,
+    RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE = 41,
+    RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS = 42,
+    RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE = 43,
+    RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS = 44,
+    RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT = 44 + 1,
+    RETRO_ENVIRONMENT_GET_VFS_INTERFACE = 45,
+    RETRO_ENVIRONMENT_GET_LED_INTERFACE = 46,
+    RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE = 47,
+    RETRO_ENVIRONMENT_GET_MIDI_INTERFACE = 48,
+    RETRO_ENVIRONMENT_GET_FASTFORWARDING = 49,
+    RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE = 50,
+    RETRO_ENVIRONMENT_GET_INPUT_BITMASKS = 51,
+    RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION = 52,
+    RETRO_ENVIRONMENT_SET_CORE_OPTIONS = 53,
+    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL = 54,
+    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY = 55,
+    RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER = 56,
+    RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION = 57,
+    RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE = 58,
+    RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION = 59,
+    RETRO_ENVIRONMENT_SET_MESSAGE_EXT = 60,
+    RETRO_ENVIRONMENT_GET_INPUT_MAX_USERS = 61,
+    RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK = 62,
+    RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY = 63,
+    RETRO_ENVIRONMENT_SET_FASTFORWARDING_OVERRIDE = 64,
+    RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE = 65,
+    RETRO_ENVIRONMENT_GET_GAME_INFO_EXT = 66,
+    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2 = 67,
+    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL = 68,
+    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK = 69,
+    RETRO_ENVIRONMENT_SET_VARIABLE = 70,
+    RETRO_ENVIRONMENT_GET_THROTTLE_STATE = 71,
+    RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT = 72,
+    RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT = 73,
+    RETRO_ENVIRONMENT_GET_JIT_CAPABLE = 74,
+    RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE = 75,
+    RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE = 76,
+    RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY = 77,
+    RETRO_ENVIRONMENT_GET_FILE_BROWSER_START_DIRECTORY = 78,
+    RETRO_ENVIRONMENT_GET_TARGET_SAMPLE_RATE = 79,
+};
+enum { RETRO_PIXEL_FORMAT_0RGB1555 = 0, RETRO_PIXEL_FORMAT_XRGB8888 = 1,
+       RETRO_PIXEL_FORMAT_RGB565 = 2 };
+enum { RETRO_DEVICE_JOYPAD = 1, RETRO_DEVICE_ANALOG = 5 };
+enum { RETRO_MEMORY_SAVE_RAM = 0, RETRO_MEMORY_RTC = 1 };
+
+namespace {
+struct CoreAPI {
+    void *handle = nullptr;
+    void (*set_environment)(retro_environment_t) = nullptr;
+    void (*set_video_refresh)(retro_video_refresh_t) = nullptr;
+    void (*set_audio_sample)(retro_audio_sample_t) = nullptr;
+    void (*set_audio_sample_batch)(retro_audio_sample_batch_t) = nullptr;
+    void (*set_input_poll)(retro_input_poll_t) = nullptr;
+    void (*set_input_state)(retro_input_state_t) = nullptr;
+    void (*init)() = nullptr;
+    void (*deinit)() = nullptr;
+    unsigned (*api_version)() = nullptr;
+    void (*get_system_info)(retro_system_info *) = nullptr;
+    void (*get_system_av_info)(retro_system_av_info *) = nullptr;
+    void (*set_controller_port_device)(unsigned, unsigned) = nullptr;
+    void (*reset)() = nullptr;
+    void (*run)() = nullptr;
+    size_t (*serialize_size)() = nullptr;
+    bool (*serialize)(void *, size_t) = nullptr;
+    bool (*unserialize)(const void *, size_t) = nullptr;
+    void (*cheat_reset)() = nullptr;
+    void (*cheat_set)(unsigned, bool, const char *) = nullptr;
+    bool (*load_game)(const retro_game_info *) = nullptr;
+    void (*unload_game)() = nullptr;
+    unsigned (*get_region)() = nullptr;
+    void *(*get_memory_data)(unsigned) = nullptr;
+    size_t (*get_memory_size)(unsigned) = nullptr;
+};
+template <typename T> bool sym(void *h, const char *name, T &out) {
+    out = reinterpret_cast<T>(dlsym(h, name));
+    return out != nullptr;
+}
+} // namespace
+
+static MKLibretroSession *g_activeSession = nil;
+
+@interface MKLibretroSession () {
+    CoreAPI _api;
+    std::thread _thread;
+    std::atomic<bool> _stop{false};
+    std::atomic<bool> _paused{false};
+    std::atomic<double> _speed{1.0};
+    std::atomic<uint32_t> _buttons{0};
+    std::atomic<int16_t> _analog[4];
+    int _pixelFormat;
+    std::string _systemDir, _saveDir, _corePath;
+    NSData *_gameData;
+    NSMutableDictionary<NSString *, NSString *> *_options;
+    NSLock *_coreLock; // serializes core calls vs the run loop
+}
+- (BOOL)environment:(unsigned)cmd data:(void *)data;
+- (void)videoRefresh:(const void *)data width:(unsigned)w height:(unsigned)h pitch:(size_t)pitch;
+- (void)audioBatch:(const int16_t *)data frames:(size_t)frames;
+- (int16_t)inputStatePort:(unsigned)port device:(unsigned)device index:(unsigned)index id:(unsigned)id;
+- (NSURL *)systemDirectoryURL;
+- (NSURL *)saveRAMURL;
+- (NSURL *)stateURLForSlot:(NSInteger)slot;
+- (void)persistSaveRAM;
+- (void)restoreSaveRAM;
+@end
+
+static bool envTrampoline(unsigned cmd, void *data) {
+    return [g_activeSession environment:cmd data:data];
+}
+static void videoTrampoline(const void *d, unsigned w, unsigned h, size_t p) {
+    [g_activeSession videoRefresh:d width:w height:h pitch:p];
+}
+static void audioSampleTrampoline(int16_t l, int16_t r) {
+    int16_t frame[2] = {l, r};
+    [g_activeSession audioBatch:frame frames:1];
+}
+static size_t audioBatchTrampoline(const int16_t *d, size_t frames) {
+    [g_activeSession audioBatch:d frames:frames];
+    return frames;
+}
+static void inputPollTrampoline(void) {}
+static int16_t inputStateTrampoline(unsigned port, unsigned device, unsigned index, unsigned id) {
+    return [g_activeSession inputStatePort:port device:device index:index id:id];
+}
+static void logTrampoline(int, const char *, ...) {}
+
+@implementation MKLibretroSession
+
+- (instancetype)initWithSystem:(MKSystem *)system gameURL:(NSURL *)gameURL {
+    if (self = [super init]) {
+        _system = system;
+        _gameURL = gameURL;
+        _pixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
+        _coreLock = [NSLock new];
+        _options = [NSMutableDictionary dictionary];
+        for (int i = 0; i < 4; i++) _analog[i] = 0;
+        _framesPerSecond = 60.0;
+        _sampleRate = 48000.0;
+        _aspectRatio = 4.0 / 3.0;
+    }
+    return self;
+}
+
+- (NSURL *)systemDirectoryURL {
+    NSURL *base = [MKLibrary.sharedLibrary.documentsDirectory
+        URLByAppendingPathComponent:@"Systems" isDirectory:YES];
+    NSURL *dir = [base URLByAppendingPathComponent:self.system.identifier isDirectory:YES];
+    for (NSString *sub in @[@"", @"saves", @"states", @"system"]) {
+        NSURL *u = sub.length ? [dir URLByAppendingPathComponent:sub isDirectory:YES] : dir;
+        [NSFileManager.defaultManager createDirectoryAtURL:u
+                               withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    return dir;
+}
+- (NSString *)gameBaseName {
+    return self.gameURL.lastPathComponent.stringByDeletingPathExtension;
+}
+- (NSURL *)saveRAMURL {
+    return [[self.systemDirectoryURL URLByAppendingPathComponent:@"saves" isDirectory:YES]
+        URLByAppendingPathComponent:[self.gameBaseName stringByAppendingPathExtension:@"srm"]];
+}
+- (NSURL *)stateURLForSlot:(NSInteger)slot {
+    NSString *name = [NSString stringWithFormat:@"%@.%ld.state", self.gameBaseName, (long)slot];
+    return [[self.systemDirectoryURL URLByAppendingPathComponent:@"states" isDirectory:YES]
+        URLByAppendingPathComponent:name];
+}
+
+- (BOOL)startWithError:(NSError **)error {
+    NSString *coreName = self.system.coreFrameworkName;
+    NSURL *frameworks = [NSBundle.mainBundle.privateFrameworksURL
+        URLByAppendingPathComponent:[coreName stringByAppendingPathExtension:@"framework"]
+                        isDirectory:YES];
+    NSURL *binary = [frameworks URLByAppendingPathComponent:coreName];
+    _corePath = binary.path.UTF8String;
+    _api.handle = dlopen(binary.path.UTF8String, RTLD_NOW | RTLD_LOCAL);
+    if (!_api.handle) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:1 userInfo:@{
+            NSLocalizedDescriptionKey: [NSString stringWithUTF8String:dlerror() ?: "dlopen failed"]}];
+        return NO;
+    }
+    bool ok = true;
+    ok &= sym(_api.handle, "retro_set_environment", _api.set_environment);
+    ok &= sym(_api.handle, "retro_set_video_refresh", _api.set_video_refresh);
+    ok &= sym(_api.handle, "retro_set_audio_sample", _api.set_audio_sample);
+    ok &= sym(_api.handle, "retro_set_audio_sample_batch", _api.set_audio_sample_batch);
+    ok &= sym(_api.handle, "retro_set_input_poll", _api.set_input_poll);
+    ok &= sym(_api.handle, "retro_set_input_state", _api.set_input_state);
+    ok &= sym(_api.handle, "retro_init", _api.init);
+    ok &= sym(_api.handle, "retro_deinit", _api.deinit);
+    ok &= sym(_api.handle, "retro_api_version", _api.api_version);
+    ok &= sym(_api.handle, "retro_get_system_info", _api.get_system_info);
+    ok &= sym(_api.handle, "retro_get_system_av_info", _api.get_system_av_info);
+    ok &= sym(_api.handle, "retro_set_controller_port_device", _api.set_controller_port_device);
+    ok &= sym(_api.handle, "retro_reset", _api.reset);
+    ok &= sym(_api.handle, "retro_run", _api.run);
+    ok &= sym(_api.handle, "retro_serialize_size", _api.serialize_size);
+    ok &= sym(_api.handle, "retro_serialize", _api.serialize);
+    ok &= sym(_api.handle, "retro_unserialize", _api.unserialize);
+    ok &= sym(_api.handle, "retro_cheat_reset", _api.cheat_reset);
+    ok &= sym(_api.handle, "retro_cheat_set", _api.cheat_set);
+    ok &= sym(_api.handle, "retro_load_game", _api.load_game);
+    ok &= sym(_api.handle, "retro_unload_game", _api.unload_game);
+    ok &= sym(_api.handle, "retro_get_region", _api.get_region);
+    ok &= sym(_api.handle, "retro_get_memory_data", _api.get_memory_data);
+    ok &= sym(_api.handle, "retro_get_memory_size", _api.get_memory_size);
+    if (!ok) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:2 userInfo:@{
+            NSLocalizedDescriptionKey: @"Core is missing required libretro entry points"}];
+        return NO;
+    }
+
+    NSURL *dir = self.systemDirectoryURL;
+    _systemDir = [dir URLByAppendingPathComponent:@"system" isDirectory:YES].path.UTF8String;
+    _saveDir = [dir URLByAppendingPathComponent:@"saves" isDirectory:YES].path.UTF8String;
+
+    g_activeSession = self;
+    _api.set_environment(envTrampoline);
+    _api.set_video_refresh(videoTrampoline);
+    _api.set_audio_sample(audioSampleTrampoline);
+    _api.set_audio_sample_batch(audioBatchTrampoline);
+    _api.set_input_poll(inputPollTrampoline);
+    _api.set_input_state(inputStateTrampoline);
+    _api.init();
+    _api.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+
+    retro_system_info info{};
+    _api.get_system_info(&info);
+    retro_game_info game{};
+    game.path = self.gameURL.path.UTF8String;
+    if (!info.need_fullpath) {
+        _gameData = [NSData dataWithContentsOfURL:self.gameURL];
+        game.data = _gameData.bytes;
+        game.size = _gameData.length;
+    }
+    if (!_api.load_game(&game)) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:3 userInfo:@{
+            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.loadFailed", nil)}];
+        _api.deinit();
+        g_activeSession = nil;
+        return NO;
+    }
+    retro_system_av_info av{};
+    _api.get_system_av_info(&av);
+    if (av.timing.fps > 0) _framesPerSecond = av.timing.fps;
+    if (av.timing.sample_rate > 0) _sampleRate = av.timing.sample_rate;
+    if (av.geometry.aspect_ratio > 0) _aspectRatio = av.geometry.aspect_ratio;
+    _frameSize = CGSizeMake(av.geometry.base_width, av.geometry.base_height);
+    [self restoreSaveRAM];
+
+    _stop = false;
+    _running = YES;
+    MKLibretroSession *session = self;
+    _thread = std::thread([session] {
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+        auto next = std::chrono::steady_clock::now();
+        int saveCounter = 0;
+        while (!session->_stop.load()) {
+            if (session->_paused.load()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                next = std::chrono::steady_clock::now();
+                continue;
+            }
+            [session->_coreLock lock];
+            session->_api.run();
+            [session->_coreLock unlock];
+            if (++saveCounter >= 600) { // persist save RAM every ~10 s
+                saveCounter = 0;
+                [session persistSaveRAM];
+            }
+            double fps = session->_framesPerSecond * session->_speed.load();
+            if (fps <= 0) fps = 60;
+            next += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(1.0 / fps));
+            auto now = std::chrono::steady_clock::now();
+            if (next > now) std::this_thread::sleep_until(next);
+            else if (now - next > std::chrono::milliseconds(250)) next = now;
+        }
+    });
+    return YES;
+}
+
+- (void)stop {
+    if (!_running) return;
+    _stop = true;
+    if (_thread.joinable()) _thread.join();
+    [self persistSaveRAM];
+    [_coreLock lock];
+    _api.unload_game();
+    _api.deinit();
+    [_coreLock unlock];
+    if (g_activeSession == self) g_activeSession = nil;
+    _running = NO;
+}
+
+- (BOOL)paused { return _paused.load(); }
+- (void)setPaused:(BOOL)paused { _paused = paused; }
+- (double)speedMultiplier { return _speed.load(); }
+- (void)setSpeedMultiplier:(double)speed { _speed = MAX(0.25, MIN(5.0, speed)); }
+
+- (void)setButton:(MKRetroButton)button pressed:(BOOL)pressed {
+    uint32_t mask = 1u << (unsigned)button;
+    if (pressed) _buttons |= mask; else _buttons &= ~mask;
+}
+- (void)setAnalogX:(float)x y:(float)y rightStick:(BOOL)right {
+    int base = right ? 2 : 0;
+    _analog[base] = (int16_t)(MAX(-1.0f, MIN(1.0f, x)) * 32767);
+    _analog[base + 1] = (int16_t)(MAX(-1.0f, MIN(1.0f, y)) * 32767);
+}
+
+- (void)persistSaveRAM {
+    if (!_api.get_memory_data) return;
+    [_coreLock lock];
+    void *data = _api.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    size_t size = _api.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    NSData *copy = (data && size) ? [NSData dataWithBytes:data length:size] : nil;
+    [_coreLock unlock];
+    if (copy) [copy writeToURL:self.saveRAMURL atomically:YES];
+}
+- (void)restoreSaveRAM {
+    NSData *saved = [NSData dataWithContentsOfURL:self.saveRAMURL];
+    if (!saved.length) return;
+    void *data = _api.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    size_t size = _api.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    if (data && size) memcpy(data, saved.bytes, MIN(size, saved.length));
+}
+
+- (BOOL)saveStateToSlot:(NSInteger)slot error:(NSError **)error {
+    [_coreLock lock];
+    size_t size = _api.serialize_size();
+    NSMutableData *data = [NSMutableData dataWithLength:size];
+    BOOL ok = size && _api.serialize(data.mutableBytes, size);
+    [_coreLock unlock];
+    if (!ok) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:4 userInfo:@{
+            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.stateFailed", nil)}];
+        return NO;
+    }
+    return [data writeToURL:[self stateURLForSlot:slot] options:NSDataWritingAtomic error:error];
+}
+- (BOOL)loadStateFromSlot:(NSInteger)slot error:(NSError **)error {
+    NSData *data = [NSData dataWithContentsOfURL:[self stateURLForSlot:slot]];
+    if (!data.length) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:5 userInfo:@{
+            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.stateMissing", nil)}];
+        return NO;
+    }
+    [_coreLock lock];
+    BOOL ok = _api.unserialize(data.bytes, data.length);
+    [_coreLock unlock];
+    if (!ok && error) *error = [NSError errorWithDomain:@"MKLibretro" code:6 userInfo:@{
+        NSLocalizedDescriptionKey: NSLocalizedString(@"retro.stateFailed", nil)}];
+    return ok;
+}
+- (BOOL)stateExistsForSlot:(NSInteger)slot {
+    return [NSFileManager.defaultManager fileExistsAtPath:[self stateURLForSlot:slot].path];
+}
+- (void)applyCheatCode:(NSString *)code enabled:(BOOL)enabled index:(NSUInteger)index {
+    [_coreLock lock];
+    _api.cheat_set((unsigned)index, enabled, code.UTF8String);
+    [_coreLock unlock];
+}
+- (void)resetGame {
+    [_coreLock lock];
+    _api.reset();
+    [_coreLock unlock];
+}
+
+#pragma mark - Core callbacks
+
+- (BOOL)environment:(unsigned)cmd data:(void *)data {
+    switch (cmd) {
+        case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+            *(bool *)data = true; return YES;
+        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+        case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY:
+            *(const char **)data = _systemDir.c_str(); return YES;
+        case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+            *(const char **)data = _saveDir.c_str(); return YES;
+        case RETRO_ENVIRONMENT_GET_LIBRETRO_PATH:
+            *(const char **)data = _corePath.c_str(); return YES;
+        case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+            _pixelFormat = *(int *)data; return YES;
+        case RETRO_ENVIRONMENT_GET_VARIABLE: {
+            auto *var = (retro_variable *)data;
+            NSString *value = _options[[NSString stringWithUTF8String:var->key ?: ""]];
+            var->value = value ? value.UTF8String : nullptr;
+            return value != nil;
+        }
+        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+            *(bool *)data = false; return YES;
+        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+            ((retro_log_callback *)data)->log = logTrampoline; return YES;
+        case RETRO_ENVIRONMENT_GET_LANGUAGE:
+            *(unsigned *)data = 0; return YES; // English; cores localize via options
+        case RETRO_ENVIRONMENT_GET_JIT_CAPABLE:
+            *(bool *)data = false; return YES; // never: App Store build has no JIT
+        case RETRO_ENVIRONMENT_GET_TARGET_SAMPLE_RATE:
+            *(unsigned *)data = 48000; return YES;
+        case RETRO_ENVIRONMENT_SET_GEOMETRY: {
+            auto *geo = (retro_game_geometry *)data;
+            if (geo->aspect_ratio > 0) _aspectRatio = geo->aspect_ratio;
+            _frameSize = CGSizeMake(geo->base_width, geo->base_height);
+            return YES;
+        }
+        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+            auto *av = (retro_system_av_info *)data;
+            if (av->timing.fps > 0) _framesPerSecond = av->timing.fps;
+            if (av->timing.sample_rate > 0) _sampleRate = av->timing.sample_rate;
+            if (av->geometry.aspect_ratio > 0) _aspectRatio = av->geometry.aspect_ratio;
+            return YES;
+        }
+        default:
+            return NO; // unsupported environment commands are refused, not faked
+    }
+}
+
+- (void)videoRefresh:(const void *)data width:(unsigned)w height:(unsigned)h pitch:(size_t)pitch {
+    if (!data || !w || !h || !self.onFrame) return;
+    NSMutableData *bgra = [NSMutableData dataWithLength:(NSUInteger)w * h * 4];
+    uint8_t *dst = (uint8_t *)bgra.mutableBytes;
+    const uint8_t *src = (const uint8_t *)data;
+    for (unsigned y = 0; y < h; y++) {
+        const uint8_t *row = src + y * pitch;
+        uint8_t *out = dst + (NSUInteger)y * w * 4;
+        if (_pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888) {
+            for (unsigned x = 0; x < w; x++) {
+                out[x*4+0] = row[x*4+0]; out[x*4+1] = row[x*4+1];
+                out[x*4+2] = row[x*4+2]; out[x*4+3] = 255;
+            }
+        } else if (_pixelFormat == RETRO_PIXEL_FORMAT_RGB565) {
+            for (unsigned x = 0; x < w; x++) {
+                uint16_t p = ((const uint16_t *)row)[x];
+                out[x*4+0] = (uint8_t)((p & 0x1F) << 3);
+                out[x*4+1] = (uint8_t)(((p >> 5) & 0x3F) << 2);
+                out[x*4+2] = (uint8_t)(((p >> 11) & 0x1F) << 3);
+                out[x*4+3] = 255;
+            }
+        } else { // 0RGB1555
+            for (unsigned x = 0; x < w; x++) {
+                uint16_t p = ((const uint16_t *)row)[x];
+                out[x*4+0] = (uint8_t)((p & 0x1F) << 3);
+                out[x*4+1] = (uint8_t)(((p >> 5) & 0x1F) << 3);
+                out[x*4+2] = (uint8_t)(((p >> 10) & 0x1F) << 3);
+                out[x*4+3] = 255;
+            }
+        }
+    }
+    self.onFrame(bgra, w, h);
+}
+
+- (void)audioBatch:(const int16_t *)data frames:(size_t)frames {
+    if (!data || !frames || !self.onAudio) return;
+    self.onAudio([NSData dataWithBytes:data length:frames * 4], frames);
+}
+
+- (int16_t)inputStatePort:(unsigned)port device:(unsigned)device index:(unsigned)index id:(unsigned)id {
+    if (port != 0) return 0;
+    if (device == RETRO_DEVICE_JOYPAD) {
+        if (id == 256) return (int16_t)_buttons.load(); // RETRO_DEVICE_ID_JOYPAD_MASK
+        return (_buttons.load() >> id) & 1;
+    }
+    if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2)
+        return _analog[index * 2 + id].load();
+    return 0;
+}
+
+@end

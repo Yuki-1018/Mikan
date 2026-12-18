@@ -149,3 +149,14 @@ set_target_properties(Mikan PROPERTIES
     XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Mikan.entitlements"
 )
+
+# Embedded libretro core frameworks (GB/GBC/GBA/NES/SNES stage 1), built
+# by scripts/build-cores.sh before configure. Copied into the bundle's
+# Frameworks directory and dlopen'ed by MKLibretroSession at runtime.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Frameworks")
+    add_custom_command(TARGET Mikan POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/Frameworks"
+            "$<TARGET_BUNDLE_DIR:Mikan>/Frameworks"
+        COMMENT "Embedding libretro core frameworks")
+endif()

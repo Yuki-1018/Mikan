@@ -228,3 +228,13 @@
 "external.topScreen" = "Écran supérieur";
 "external.bothScreens" = "Les deux écrans";
 "external.waiting" = "Lancez un jeu pour jouer sur cet écran.";
+"common.ok" = "OK";
+"retro.loadFailed" = "Could not load this game";
+"retro.stateFailed" = "Save state failed";
+"retro.stateMissing" = "No save state in this slot";
+"retro.resume" = "Resume";
+"retro.saveSlot" = "Save state %ld";
+"retro.loadSlot" = "Load state %ld";
+"retro.speed" = "Speed %.1fx";
+"retro.reset" = "Reset";
+"retro.quit" = "Quit game";

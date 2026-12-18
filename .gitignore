@@ -4,3 +4,5 @@ dist/
 *.ipa
 Resources/Icon-*.png
 .DS_Store
+Frameworks/
+build-cores/

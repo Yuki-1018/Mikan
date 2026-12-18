@@ -1,0 +1,74 @@
+# Mikan multi-system expansion
+
+User directive (2026-12-18): add Wii U, Wii, DS, GBA, GC, GBC, GB, N64,
+SNES, NES, PSP, PS2 and PS1 alongside 3DS, with every feature other
+emulators charge for available free, per-hardware specifics handled
+(DLC/updates, multi-disc, memory cards, controllers, special hardware),
+debug features included, latest JIT-less research applied. No fake/stub
+cores; accuracy and completeness over speed of delivery.
+
+## Architecture
+
+- 3DS keeps its direct Azahar integration (`Bridge/MKCore.mm`).
+- Other systems run through a libretro host (`Bridge/MKLibretro.mm`).
+  Each core is fetched at build time at a pinned commit
+  (`scripts/fetch-cores.sh`), built as a separate embedded framework
+  (`scripts/build-cores.sh` -> `Frameworks/<core>.framework`), and
+  dlopen'ed at runtime. Separate frameworks avoid `retro_*` symbol
+  collisions between cores and keep each core's license boundary clear.
+  Cores are never downloaded at runtime (code signing / App Store 2.5.2).
+- JIT is excluded at compile time, never by a runtime toggle: dynarec /
+  recompiler sources are not built, and CI audits the app binary and
+  every embedded framework for JIT symbols.
+- Common frontend services for libretro systems: library import by
+  extension, save-RAM persistence, save states, cheats, touch +
+  external controllers, per-system directories under
+  `Documents/Systems/<system>/` (saves, states, system/BIOS files the
+  user supplies; nothing copyrighted is bundled).
+
+## Core selection (license + JIT-less viability, researched 2026-12-18)
+
+| System | Core | License | JIT-less on iPhone SE (A15) | Status |
+|---|---|---|---|---|
+| GB/GBC/GBA | mGBA | MPL-2.0 | full speed, interpreter only | stage 1 |
+| NES | Mesen | GPLv3 | full speed | stage 1 |
+| SNES | bsnes | GPLv3 | full speed (balanced) | stage 1 |
+| DS | melonDS DS | GPLv3 | full speed native res | stage 2 |
+| N64 | Mupen64Plus-Next (cached interpreter) | GPL-2.0-or-later | mostly full speed, GLideN64 low res | stage 2 |
+| PS1 | SwanStation (interpreter) | GPLv3 | full speed | stage 2 |
+| PSP | PPSSPP (IR interpreter) | GPL-2.0-or-later | near full speed (App Store build proves it) | stage 2 |
+| GC/Wii | Dolphin (Cached Interpreter) | GPL-2.0-or-later | ~50% in heavy titles even on flagship; experimental | stage 3 |
+| PS2 | ARMSX2/PCSX2 interpreter | GPL-3.0 | mostly too slow without JIT; experimental | stage 3 |
+| Wii U | Cemu/MeloCafe | MPL-2.0 | interpreter extremely slow; experimental | stage 3 |
+
+Rejected on license grounds: Snes9x (non-commercial), DuckStation
+(CC BY-NC-ND), Gambatte/FCEUmm (GPL-2.0-only, cannot combine with
+GPLv3), Play! (no usable interpreter; crashes without JIT).
+
+Honest performance note: GC/Wii/PS2/Wii U cannot reach full speed
+JIT-less on current iPhones. They will be labelled experimental in-app
+rather than promised as full-speed. Everything up to PSP/DS/3DS is
+realistically full speed with cached/IR interpreters (Azahar
+FastInterp, PPSSPP IR interpreter are the proof points).
+
+## Per-hardware specifics to handle
+
+- DS: dual screen layout, touchscreen, microphone, Slot-2, DSi NAND
+  (user-supplied), no states in DSi mode.
+- PSP: Memory Stick savedata layout, DLC under PSP/GAME, native ini
+  cheats (libretro cheat API unsupported by core).
+- PS1/PS2/GC: memory cards as files, multi-disc via m3u + disc swap.
+- GC/Wii: memory card/GCI, Wii NAND/WAD/DLC (standalone Dolphin
+  features beyond libretro subset), Wii Remote IR/shake/Nunchuk/Classic.
+- Wii U: keys.txt (user-supplied), WUA (base+update+DLC), mlc01 saves,
+  GamePad second screen/touch/gyro, no save states in Cemu.
+- N64: Controller Pak/Rumble/Transfer Pak, 64DD IPL (user-supplied).
+- NES/SNES/GB: FDS disk swap, special chips, mouse/Super Scope/Zapper,
+  GB Camera/sensors where cores expose them.
+
+## Stages
+
+1. libretro host + mGBA + Mesen + bsnes (this change).
+2. melonDS DS, Mupen64Plus-Next, SwanStation, PPSSPP (HW-render cores
+   need Metal/MoltenVK host work).
+3. Dolphin, ARMSX2, Cemu as clearly-labelled experimental systems.
