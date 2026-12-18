@@ -45,10 +45,16 @@ apply_patches() {
         cd "$1"
         for patch in "$ROOT"/patches/"$2"/*.patch; do
             [ -e "$patch" ] || continue
-            if git apply --check "$patch" 2>/dev/null; then
+            if err=$(git apply --check "$patch" 2>&1); then
                 git apply "$patch"
-            elif ! git apply --reverse --check "$patch" 2>/dev/null; then
+            elif git apply --reverse --check "$patch" 2>/dev/null; then
+                echo "$2: patch $(basename "$patch") already applied"
+            else
+                # Surface git's own error (which file/hunk failed);
+                # suppressing it made cache-poisoned trees and real
+                # context drift indistinguishable in CI annotations.
                 echo "$2: patch $(basename "$patch") does not apply" >&2
+                echo "$err" >&2
                 exit 1
             fi
         done

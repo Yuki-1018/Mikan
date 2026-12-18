@@ -11,7 +11,15 @@ fetch() {
     name="$1" repo="$2" pin="$3"
     dir="ThirdParty/Cores/$name"
     if [ -d "$dir/.git" ] && [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$pin" ]; then
-        echo "$name already at $pin"
+        # A cache-restored tree may already carry Mikan's patches (or a
+        # half-finished state from a cancelled run whose cache was still
+        # saved). Reset to the pristine pin so apply_patches in
+        # build-cores.sh always starts from a known tree; built
+        # frameworks live in Frameworks/, outside these trees, and
+        # submodule directories are not removed by clean without -ff.
+        git -C "$dir" checkout -- .
+        git -C "$dir" clean -fd
+        echo "$name already at $pin (tree reset to pristine)"
         return
     fi
     rm -rf "$dir"
