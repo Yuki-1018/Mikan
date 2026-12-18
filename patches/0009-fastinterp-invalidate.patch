@@ -1,0 +1,60 @@
+diff --git a/src/core/arm/fastinterp/fastinterp_cache.h b/src/core/arm/fastinterp/fastinterp_cache.h
+index de26f90..ef3257d 100644
+--- a/src/core/arm/fastinterp/fastinterp_cache.h
++++ b/src/core/arm/fastinterp/fastinterp_cache.h
+@@ -48,19 +48,50 @@ public:
+ 
+     /// Invalidate cache entries whose decoded range intersects [start_addr, start_addr+length)
+     void InvalidateRange(u32 start_addr, u32 length) {
+-        // Set indices are hashed, so an address range does not map to a set
+-        // range: walk every entry and match on the block's own address range.
+         // inst_count is zeroed so surviving pointers to the entry (chain
+         // targets) fizzle instead of executing the stale decode.
+         const u64 end_addr = static_cast<u64>(start_addr) + length;
++        auto invalidate = [this](size_t i) {
++            tags_[i] = INVALID_TAG;
++            blocks_[i].inst_count = 0;
++            blocks_[i].chain_target = nullptr;
++        };
++        // Mikan: small ranges are invalidated per relocation by the RO
++        // service (one 4-byte InvalidateCacheRange per CRO relocation,
++        // thousands per module load). Walking all CACHE_SIZE entries for
++        // each made LoadCRO dominate frame time on FastInterp (measured
++        // ldr:ro at 80% of wall time during a USUM battle transition);
++        // Dynarmic's range invalidate is cheap, so upstream never noticed.
++        // A block holds at most MAX_BLOCK_SIZE instruction slots; the
++        // widest span is 30 slots of 4 bytes plus a 12-byte fused
++        // sequence (132 bytes), so any block intersecting the range
++        // starts within 256 bytes before it. Probe only the sets those
++        // candidate start PCs (2-byte aligned: Thumb) hash to.
++        if (length <= 4096) {
++            constexpr u32 MAX_BLOCK_BYTES = 256;
++            const u32 first_candidate =
++                (start_addr > MAX_BLOCK_BYTES ? start_addr - MAX_BLOCK_BYTES : 0) & ~1u;
++            for (u64 pc = first_candidate; pc < end_addr; pc += 2) {
++                const u32 candidate = static_cast<u32>(pc);
++                const size_t base = static_cast<size_t>(GetSetIndex(candidate)) * CACHE_WAYS;
++                for (size_t way = 0; way < CACHE_WAYS; ++way) {
++                    const size_t i = base + way;
++                    if (tags_[i] == candidate && blocks_[i].end_pc > start_addr) {
++                        invalidate(i);
++                    }
++                }
++            }
++            return;
++        }
++        // Large ranges: set indices are hashed, so an address range does
++        // not map to a set range: walk every entry and match on the
++        // block's own address range.
+         for (size_t i = 0; i < CACHE_SIZE; ++i) {
+             if (tags_[i] == INVALID_TAG) {
+                 continue;
+             }
+             if (blocks_[i].start_pc < end_addr && blocks_[i].end_pc > start_addr) {
+-                tags_[i] = INVALID_TAG;
+-                blocks_[i].inst_count = 0;
+-                blocks_[i].chain_target = nullptr;
++                invalidate(i);
+             }
+         }
+     }

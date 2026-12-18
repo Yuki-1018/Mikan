@@ -38,8 +38,8 @@ index de26f90..9a99d44 100644
 +/// 8192 sets * 4 ways * ~660 bytes per block = ~20MB cache.
 +/// Mikan: doubled from upstream 4096; large titles (e.g. Pokemon USUM)
 +/// thrash 16K blocks and re-decode on scene changes. 32K blocks keeps
-+/// the working set resident; cost is ~10MB RAM and a longer (rare)
-+/// InvalidateRange walk.
++/// the working set resident; cost is ~10MB RAM. (Small-range
++/// InvalidateRange probing is in patch 0009.)
 +constexpr size_t CACHE_SETS = 8192;
  
  /// Number of ways per set (associativity)
