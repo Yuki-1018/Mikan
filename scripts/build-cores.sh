@@ -79,4 +79,56 @@ if [ ! -f Frameworks/melonds.framework/melonds ]; then
     package melonds "$(find build-cores/melonds -name '*_libretro*.dylib' | head -1)"
 fi
 
+# --- Mupen64Plus-Next (N64), libretro Makefile ios-arm64 (no dynarec) ---
+if [ ! -f Frameworks/mupen64.framework/mupen64 ]; then
+    make -C ThirdParty/Cores/mupen64 platform=ios-arm64 -j"$JOBS"
+    package mupen64 "$(find ThirdParty/Cores/mupen64 -maxdepth 1 -name '*_libretro_ios.dylib' | head -1)"
+fi
+
+# --- SwanStation (PS1), CMake iOS ---
+if [ ! -f Frameworks/swanstation.framework/swanstation ]; then
+    cmake -S ThirdParty/Cores/swanstation -B build-cores/swanstation -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+        -DCMAKE_OSX_SYSROOT="$SDK" \
+        -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
+    cmake --build build-cores/swanstation --parallel "$JOBS"
+    package swanstation "$(find build-cores/swanstation -name '*_libretro*.dylib' | head -1)"
+fi
+
+# --- PPSSPP (PSP), CMake libretro iOS, IR interpreter at runtime ---
+if [ ! -f Frameworks/ppsspp.framework/ppsspp ]; then
+    cmake -S ThirdParty/Cores/ppsspp -B build-cores/ppsspp -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSTEM_NAME=iOS -DIOS=ON \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+        -DCMAKE_OSX_SYSROOT="$SDK" \
+        -DLIBRETRO=ON -DUSE_DISCORD=OFF -DUNITTEST=OFF -DSIMULATOR=OFF
+    cmake --build build-cores/ppsspp --parallel "$JOBS"
+    package ppsspp "$(find build-cores/ppsspp -name '*_libretro*.dylib' | head -1)"
+fi
+
+# --- Dolphin (GC/Wii) EXPERIMENTAL, optional ---
+# No upstream iOS core build exists. Attempt a generic JIT-less build;
+# failure is non-fatal and GC/Wii simply do not appear in the app
+# (MKSystemRegistry hides systems whose framework is absent).
+if [ ! -f Frameworks/dolphin.framework/dolphin ] && [ -d ThirdParty/Cores/dolphin ]; then
+    if cmake -S ThirdParty/Cores/dolphin -B build-cores/dolphin -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSTEM_NAME=iOS -DIOS=ON \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+        -DCMAKE_OSX_SYSROOT="$SDK" \
+        -DLIBRETRO=ON -DENABLE_GENERIC=ON -DENABLE_QT=OFF \
+        -DENABLE_VULKAN=OFF -DENABLE_OPENGL=ON -DUSE_DISCORD_PRESENCE=OFF \
+        && cmake --build build-cores/dolphin --parallel "$JOBS"; then
+        dylib="$(find build-cores/dolphin -name '*_libretro*.dylib' | head -1)"
+        [ -n "$dylib" ] && package dolphin "$dylib" || echo "dolphin: no dylib produced"
+    else
+        echo "::warning::Dolphin experimental core failed to build; GC/Wii omitted"
+    fi
+fi
+
 ls -lh Frameworks/*/ | head -40

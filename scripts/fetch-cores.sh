@@ -29,3 +29,17 @@ fetch bsnes https://github.com/libretro/bsnes-libretro f9344df74b3a6de49996cd484
 
 # DS: melonDS DS (GPLv3), JIT disabled at compile time for iOS.
 fetch melonds https://github.com/JesseTG/melonds-ds f394adbacb5722ee97c1b37c8064da9a25818310
+
+# N64: Mupen64Plus-Next (GPL-2.0-or-later). ios-arm64 target builds
+# with WITH_DYNAREC empty (cached interpreter) and GLES3 GLideN64.
+fetch mupen64 https://github.com/libretro/mupen64plus-libretro-nx 8623e490a8773fcb6c10f424cebbdb0ac44e88ea
+# PS1: SwanStation (GPLv3), interpreter execution mode.
+fetch swanstation https://github.com/libretro/swanstation c79458aa0b1ec2b19705e4d1f2a9971db9b2590e
+# PSP: PPSSPP (GPL-2.0-or-later), IR interpreter (no JIT).
+fetch ppsspp https://github.com/libretro/ppsspp 7b4ddb426bbe9e287bb7f19b0cfaebb4ea0d41d8
+git -C ThirdParty/Cores/ppsspp submodule update --init --depth 1 \
+    ext/glslang ext/SPIRV-Cross ext/rapidjson assets/lang ffmpeg || true
+# GC/Wii experimental: Dolphin libretro (GPLv2), Cached Interpreter.
+# Optional: no iOS build is published upstream; if the build fails the
+# app ships without GC/Wii rather than with a fake core.
+fetch dolphin https://github.com/libretro/dolphin 255dd775a7b32dd3f92fb6f82a82d2bcf93f8bc0 || true

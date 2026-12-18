@@ -889,7 +889,7 @@ static void logTrampoline(int, const char *, ...) {}
         @"psx": @{@"swanstation_CPU_ExecutionMode": @"Interpreter",
                   @"swanstation_GPU_Renderer": @"Software",
                   @"swanstation_GPU_ResolutionScale": @"1"},
-        @"psp": @{@"ppsspp_cpu_core": @"IR JIT",
+        @"psp": @{@"ppsspp_cpu_core": @"IR jit",
                   @"ppsspp_backend": @"opengl",
                   @"ppsspp_internal_resolution": @"960x544"},
         @"gc": @{@"dolphin_cpu_core": @"Cached Interpreter",

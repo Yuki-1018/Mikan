@@ -31,7 +31,7 @@
     static NSArray<MKSystem *> *systems;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        systems = @[
+        NSArray *all = @[
             [[MKSystem alloc] initWithIdentifier:@"3ds" displayName:@"Nintendo 3DS"
                 extensions:@[@"3ds", @"cci", @"cxi", @"3dsx", @"app", @"bcxi",
                              @"bcci", @"bcia", @"cia", @"zcci", @"zcxi",
@@ -48,10 +48,35 @@
                 coreFrameworkName:@"mesen" experimental:NO],
             [[MKSystem alloc] initWithIdentifier:@"nds" displayName:@"Nintendo DS"
                 extensions:@[@"nds", @"dsi", @"ids"] coreFrameworkName:@"melonds" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"n64" displayName:@"Nintendo 64"
+                extensions:@[@"n64", @"z64", @"v64", @"ndd"]
+                coreFrameworkName:@"mupen64" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"psx" displayName:@"PlayStation"
+                extensions:@[@"cue", @"chd", @"m3u"]
+                coreFrameworkName:@"swanstation" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"psp" displayName:@"PlayStation Portable"
+                extensions:@[@"iso", @"cso", @"pbp"]
+                coreFrameworkName:@"ppsspp" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"gc" displayName:@"GameCube"
+                extensions:@[@"gcm", @"gcz", @"rvz", @"wbfs"]
+                coreFrameworkName:@"dolphin" experimental:YES],
+            [[MKSystem alloc] initWithIdentifier:@"wii" displayName:@"Wii"
+                extensions:@[@"wbfs", @"wad", @"rvz"]
+                coreFrameworkName:@"dolphin" experimental:YES],
             [[MKSystem alloc] initWithIdentifier:@"snes" displayName:@"Super Nintendo"
                 extensions:@[@"sfc", @"smc", @"swc", @"fig", @"bs", @"st"]
                 coreFrameworkName:@"bsnes" experimental:NO],
         ];
+        NSMutableArray *available = [NSMutableArray array];
+        for (MKSystem *system in all) {
+            if (!system.coreFrameworkName) { [available addObject:system]; continue; }
+            NSURL *fw = [NSBundle.mainBundle.privateFrameworksURL
+                URLByAppendingPathComponent:
+                    [system.coreFrameworkName stringByAppendingPathExtension:@"framework"]];
+            if ([NSFileManager.defaultManager fileExistsAtPath:fw.path])
+                [available addObject:system];
+        }
+        systems = available;
     });
     return systems;
 }
