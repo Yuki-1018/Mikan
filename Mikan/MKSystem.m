@@ -61,7 +61,7 @@
                 extensions:@[@"iso", @"cso", @"pbp"]
                 coreFrameworkName:@"ppsspp" experimental:NO backend:MKSystemBackendLibretro],
             [[MKSystem alloc] initWithIdentifier:@"gc" displayName:@"GameCube"
-                extensions:@[@"gcm", @"gcz", @"rvz", @"wbfs"]
+                extensions:@[@"gcm", @"gcz", @"rvz", @"wbfs", @"ciso", @"tgc"]
                 coreFrameworkName:@"dolphin" experimental:YES backend:MKSystemBackendLibretro],
             [[MKSystem alloc] initWithIdentifier:@"wii" displayName:@"Wii"
                 extensions:@[@"wbfs", @"wad", @"rvz"]

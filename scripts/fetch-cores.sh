@@ -38,10 +38,13 @@ fetch swanstation https://github.com/libretro/swanstation c79458aa0b1ec2b19705e4
 # PSP: PPSSPP (GPL-2.0-or-later), IR interpreter (no JIT).
 fetch ppsspp https://github.com/hrydgard/ppsspp cff8ff8fc30f6402ce731dc8cd92848865925974
 git -C ThirdParty/Cores/ppsspp submodule update --init --depth 1 --recursive
-# GC/Wii experimental: Dolphin libretro (GPLv2), Cached Interpreter.
-# Optional: no iOS build is published upstream; if the build fails the
-# app ships without GC/Wii rather than with a fake core.
-fetch dolphin https://github.com/libretro/dolphin 255dd775a7b32dd3f92fb6f82a82d2bcf93f8bc0 || true
+# GC/Wii experimental: Dolphin libretro core (GPL-2.0-or-later) from
+# libretro/parallel-gx1, which ships a static Makefile with an
+# ios-arm64 target and the CachedInterpreter CPU core. Required (not
+# optional): GC and Wii must actually appear, so a fetch/build failure
+# fails CI instead of silently omitting them. Mikan patches out
+# JitArm64 (patches/dolphin/); see docs/JITLESS.md.
+fetch dolphin https://github.com/libretro/parallel-gx1 694f9c5b1ebc1fc92205cf883da1832a9167ea78
 
 # Wii U experimental: MeloCafe (stossy11's Cemu fork, MPL-2.0), direct
 # core (not libretro), interpreter only. OPT-IN: only fetched when
@@ -51,4 +54,15 @@ fetch dolphin https://github.com/libretro/dolphin 255dd775a7b32dd3f92fb6f82a82d2
 if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ]; then
     fetch melocafe https://github.com/stossy11/MeloCafe 37ef752d78127ebd67f2ca1c89db9e2f79fac485
     git -C ThirdParty/Cores/melocafe submodule update --init --depth 1 --recursive
+fi
+
+# PS2 experimental: ARMSX2 (GPL-3.0, PCSX2 ARM64) interpreter fallback.
+# OPT-IN (MIKAN_BUILD_PS2=1): upstream is a full iOS app (SwiftUI +
+# ObjC bridge), not an embeddable framework core, so there is no
+# framework to dlopen yet; this fetch only enables core-build
+# experiments. PS2 is not registered in-app until a real embeddable
+# interpreter-only core exists. Play! is rejected (JIT-only playable).
+if [ "${MIKAN_BUILD_PS2:-0}" = "1" ]; then
+    fetch armsx2 https://github.com/ARMSX2/ARMSX2 82ebc6e67e0362784e031b786cef1c755de454fb
+    git -C ThirdParty/Cores/armsx2 submodule update --init --depth 1 --recursive || true
 fi

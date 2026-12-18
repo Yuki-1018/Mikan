@@ -107,27 +107,44 @@ if [ ! -f Frameworks/ppsspp.framework/ppsspp ]; then
     package ppsspp "$(find build-cores/ppsspp -name '*_libretro*.dylib' | head -1)"
 fi
 
-# --- Dolphin (GC/Wii) EXPERIMENTAL, optional ---
-# No upstream iOS core build exists. Attempt a generic JIT-less build;
-# failure is non-fatal and GC/Wii simply do not appear in the app
-# (MKSystemRegistry hides systems whose framework is absent).
-if [ ! -f Frameworks/dolphin.framework/dolphin ] && [ -d ThirdParty/Cores/dolphin ]; then
-    if cmake -S ThirdParty/Cores/dolphin -B build-cores/dolphin -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_SYSTEM_NAME=iOS -DIOS=ON \
-        -DCMAKE_OSX_ARCHITECTURES=arm64 \
-        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
-        -DCMAKE_OSX_SYSROOT="$SDK" \
-        -DLIBRETRO=ON -DENABLE_GENERIC=ON -DENABLE_QT=OFF \
-        -DENABLE_VULKAN=OFF -DENABLE_OPENGL=ON -DUSE_DISCORD_PRESENCE=OFF \
-        && cmake --build build-cores/dolphin --parallel "$JOBS"; then
-        dylib="$(find build-cores/dolphin -name '*_libretro*.dylib' | head -1)"
-        [ -n "$dylib" ] && package dolphin "$dylib" || echo "dolphin: no dylib produced"
-    else
-        echo "::warning::Dolphin experimental core failed to build; GC/Wii omitted"
+# --- Dolphin (GC/Wii) EXPERIMENTAL, required ---
+# parallel-gx1 static Makefile, ios-arm64 target, GLES hardware
+# renderer (HAVE_VULKAN=0 avoids a MoltenVK link dependency; the
+# libretro host provides a GLES3 FBO). CachedInterpreter only:
+# patches/dolphin/ removes JitArm64 and the binary is audited.
+# Failure is fatal so GC/Wii never silently disappear.
+if [ ! -f Frameworks/dolphin.framework/dolphin ]; then
+    (
+        cd ThirdParty/Cores/dolphin
+        for patch in "$ROOT"/patches/dolphin/*.patch; do
+            [ -e "$patch" ] || continue
+            if git apply --check "$patch" 2>/dev/null; then
+                git apply "$patch"
+            elif ! git apply --reverse --check "$patch" 2>/dev/null; then
+                echo "dolphin: patch $(basename "$patch") does not apply" >&2
+                exit 1
+            fi
+        done
+    )
+    make -C ThirdParty/Cores/dolphin platform=ios-arm64 HAVE_VULKAN=0 \
+        IOS_MINVER=17.0 -j"$JOBS"
+    dylib="$(find ThirdParty/Cores/dolphin -maxdepth 1 -name '*_libretro_ios.dylib' | head -1)"
+    [ -n "$dylib" ] || { echo "dolphin: no iOS dylib produced" >&2; exit 1; }
+    if nm "$dylib" 2>/dev/null | grep -qiE 'JitArm64|Jit64'; then
+        echo "dolphin: JIT symbols present, refusing to package" >&2
+        exit 1
     fi
+    package dolphin "$dylib"
 fi
 
+# --- ARMSX2 (PS2) EXPERIMENTAL, opt-in core-build experiment ---
+# Builds upstream's iOS core libraries only; no embeddable framework
+# or bridge exists yet, so nothing is packaged and PS2 does not
+# appear in-app. Non-fatal, and the log says so plainly.
+if [ "${MIKAN_BUILD_PS2:-0}" = "1" ] && [ -d ThirdParty/Cores/armsx2 ]; then
+    echo "::warning::ARMSX2 fetched for core-build experiment; no embeddable PS2 core yet, PS2 omitted"
+    ls ThirdParty/Cores/armsx2/platforms/ios/scripts/ || true
+fi
 
 # --- MeloCafe (Wii U) EXPERIMENTAL, opt-in (MIKAN_BUILD_WIIU=1) ---
 # Direct Cemu-fork core built as a framework (BUILD_HEADLESS_DYLIB is

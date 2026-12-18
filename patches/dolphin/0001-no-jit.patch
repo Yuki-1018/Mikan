@@ -1,0 +1,90 @@
+Mikan: interpreter-only Dolphin (CachedInterpreter, no JitArm64)
+
+Removes JitArm64 sources from the arm64 build, makes CachedInterpreter
+the only/default CPU core on ARM64, disables DSP JIT by default, and
+drops the JIT cases from JitInterface. CI audits for JitArm64/Jit64.
+
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -1021,22 +1021,7 @@
+ 	$(CORE_DIR)/Source/Core/Common/Arm64Emitter.cpp \
+ 	$(CORE_DIR)/Source/Core/Common/ArmCPUDetect.cpp \
+ 	$(CORE_DIR)/Source/Core/VideoCommon/VertexLoaderARM64.cpp \
+-	$(CORE_DIR)/Source/Core/VideoCommon/TextureDecoder_Generic.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/Jit.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitAsm.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64Cache.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_BackPatch.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_Branch.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_FloatingPoint.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_Integer.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_LoadStore.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_LoadStoreFloating.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_LoadStorePaired.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_Paired.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_RegCache.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_SystemRegisters.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/Jit_Util.cpp \
+-	$(CORE_DIR)/Source/Core/Core/PowerPC/JitArm64/JitArm64_Tables.cpp
++	$(CORE_DIR)/Source/Core/VideoCommon/TextureDecoder_Generic.cpp
+ endif
+ ifeq ($(OS_ANDROID),1)
+    DOLPHIN_SOURCES_C += \
+--- a/Source/Core/DolphinLibretro/Common/Options.cpp
++++ b/Source/Core/DolphinLibretro/Common/Options.cpp
+@@ -56,8 +56,8 @@
+   #define CPU_CORE_JIT_ENTRY
+ //  #define CPU_CORE_JIT_ENTRY { "3", "JITARM (Recommended)" }, // PowerPC::CPUCore::JITARM
+ #elif defined(_M_ARM_64)
+-  #define CPU_CORE_DEFAULT "4" // PowerPC::CPUCore::JITARM64
+-  #define CPU_CORE_JIT_ENTRY { "4", "JITARM64 (Recommended)" },
++  #define CPU_CORE_DEFAULT "5" // Mikan: CachedInterpreter only, no JIT
++  #define CPU_CORE_JIT_ENTRY
+ #else
+   #define CPU_CORE_DEFAULT "5" // PowerPC::CPUCore::CachedInterpreter
+   #define CPU_CORE_JIT_ENTRY
+@@ -341,7 +341,7 @@
+      nullptr,
+      CATEGORY_AUDIO,
+      {{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}},
+-     "enabled"},
++     "disabled"}, // Mikan: no JIT
+ 
+     // ========== SYSCONF (GC) ==========
+     {
+--- a/Source/Core/Core/PowerPC/JitInterface.cpp
++++ b/Source/Core/Core/PowerPC/JitInterface.cpp
+@@ -22,9 +22,6 @@
+ #include "Core/PowerPC/Jit64/Jit.h"
+ #endif
+ 
+-#ifdef _M_ARM_64
+-#include "Core/PowerPC/JitArm64/Jit.h"
+-#endif
+ 
+ static void jiti_destroy_jit(jit_interface_t* jiti);
+ 
+@@ -61,11 +58,6 @@
+     jiti->jit = new Jit64(*jiti->system);
+     break;
+ #endif
+-#ifdef _M_ARM_64
+-  case PowerPC::CPUCore::JITARM64:
+-    jiti->jit = new JitArm64(*jiti->system);
+-    break;
+-#endif
+   case PowerPC::CPUCore::CachedInterpreter:
+     jiti->jit = new CachedInterpreter(*jiti->system);
+     break;
+@@ -93,11 +85,6 @@
+ #ifdef _M_X86_64
+   case CPU_CORE_JIT64:
+     delete static_cast<Jit64*>(jiti->jit);
+-    break;
+-#endif
+-#ifdef _M_ARM_64
+-  case CPU_CORE_JITARM64:
+-    delete static_cast<JitArm64*>(jiti->jit);
+     break;
+ #endif
+   case CPU_CORE_CACHED_INTERPRETER:

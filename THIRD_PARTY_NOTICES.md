@@ -102,6 +102,15 @@ their own files.
   Mikan's interpreter-only modifications are in `patches/melocafe/`.
   Only present in builds made with `MIKAN_BUILD_WIIU=1`.)
 
+- Dolphin (GameCube / Wii) — GPL-2.0-or-later.
+  https://github.com/libretro/parallel-gx1
+  (pinned commit `694f9c5b1ebc1fc92205cf883da1832a9167ea78`;
+  Mikan's interpreter-only modifications are in `patches/dolphin/`.)
+- ARMSX2 (PlayStation 2, experimental, opt-in fetch only) — GPL-3.0.
+  https://github.com/ARMSX2/ARMSX2
+  (pinned commit `82ebc6e67e0362784e031b786cef1c755de454fb`;
+  not present in default builds.)
+
 Pins are in `scripts/fetch-cores.sh`. Each core ships as a separate
 embedded framework; their license texts are collected into
 `ThirdPartyLicenses.txt` at build time when the core trees are

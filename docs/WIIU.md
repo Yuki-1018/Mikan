@@ -99,7 +99,14 @@ the same rule as Dolphin GC/Wii. No fake core claims to run games.
    device gyro motion for the virtual GamePad, external-display TV
    output, per-title settings. Save states do not exist upstream.
 
-## PS2 (ARMSX2) assessment — not integrated
+## PS2 (ARMSX2) assessment — selected, not yet integrated
+
+Update 2026-12-18 (ZETA/Provenance findings): ZETA (closed source)
+ships PS2/GC/Wii/Wii U no-JIT on the App Store and Provenance ships
+GC/Wii Dolphin there, while its PS2 core (Play!) is JIT-only
+playable. So ARMSX2 is the PS2 core selection for Mikan and a pinned
+opt-in fetch (`MIKAN_BUILD_PS2=1`) is wired; embedding it as an
+interpreter-only framework is the remaining work. See docs/JITLESS.md.
 
 ARMSX2 (GPL-3.0, PCSX2 ARM64 fork) does have a no-JIT interpreter
 fallback (EE ~30.55 ms/frame on their test workload after

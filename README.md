@@ -5,7 +5,8 @@ JITを一切使わない、App Store配布を前提としたiOS向けマルチ�
 対応し、GC/Wiiは実験的対応（JITなしでは実速度に届かない場合がある）。
 Wii UはMeloCafe（Cemuフォーク）のインタプリタのみを実験的に配線済みだが、
 既定ビルドには同梱しない（オプトインビルド・未検証。docs/WIIU.md参照）。
-PS2はJITなしでは実用速度に届かないため同梱しない。
+PS2はARMSX2のインタプリタを実験的対象として選定済みだが、埋め込み可能な
+コア形態がまだ無いため同梱しない（docs/JITLESS.md参照）。
 
 - 3DS: AzaharのFastInterp（JITなし環境向けインタプリタ）。Dynarmic JITと
   シェーダJITはビルドから完全に除外

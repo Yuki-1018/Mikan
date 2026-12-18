@@ -22,6 +22,10 @@ on:
         description: "Build experimental Wii U core (MeloCafe, interpreter only)"
         type: boolean
         default: false
+      build_ps2:
+        description: "Fetch ARMSX2 for PS2 core-build experiment (no in-app PS2 yet)"
+        type: boolean
+        default: false
 
 concurrency:
   group: build-ios-${{ github.ref }}
@@ -46,6 +50,7 @@ jobs:
       CCACHE_COMPRESS: "true"
       # Wii U core is opt-in (large vcpkg build, unverified); see docs/WIIU.md
       MIKAN_BUILD_WIIU: ${{ inputs.build_wiiu && '1' || '0' }}
+      MIKAN_BUILD_PS2: ${{ inputs.build_ps2 && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -80,6 +85,12 @@ jobs:
           grep -E "error:|Error" cores.log | tail -n 40 | while IFS= read -r line; do
             echo "::error::${line}"
           done
+
+      - name: Verify GC/Wii core framework exists
+        run: |
+          test -f Frameworks/dolphin.framework/dolphin || {
+            echo "::error::dolphin.framework missing; GC/Wii would not appear"; exit 1; }
+          ls -lh Frameworks/
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -146,7 +157,7 @@ jobs:
         run: |
           APP=$(find build -name 'Mikan.app' -type d | head -1)
           echo "app: $APP"
-          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec|PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak'; then
+          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec|PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak|JitArm64|Jit64'; then
             echo "ERROR: JIT symbols found in app binary" >&2
             exit 1
           fi

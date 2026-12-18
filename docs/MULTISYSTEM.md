@@ -37,8 +37,8 @@ cores; accuracy and completeness over speed of delivery.
 | N64 | Mupen64Plus-Next (cached interpreter) | GPL-2.0-or-later | mostly full speed, GLideN64 low res | stage 2, bundled |
 | PS1 | SwanStation (interpreter) | GPLv3 | full speed | stage 2, bundled |
 | PSP | PPSSPP (IR interpreter) | GPL-2.0-or-later | near full speed (App Store build proves it) | stage 2, bundled |
-| GC/Wii | Dolphin (Cached Interpreter) | GPL-2.0-or-later | ~50% in heavy titles even on flagship; experimental | stage 3 |
-| PS2 | ARMSX2/PCSX2 interpreter | GPL-3.0 | mostly too slow without JIT; experimental | not bundled (see WIIU.md) |
+| GC/Wii | Dolphin parallel-gx1 (CachedInterpreter, JitArm64 patched out) | GPL-2.0-or-later | ~50% in heavy titles even on flagship; experimental | bundled, required build (see JITLESS.md) |
+| PS2 | ARMSX2 interpreter fallback | GPL-3.0 | EE 30.55ms/frame, mostly too slow; experimental | selected, opt-in fetch, not yet embeddable (see JITLESS.md) |
 | Wii U | MeloCafe (Cemu fork), direct core | MPL-2.0 | cached threaded interpreter; experimental | wired, opt-in build, unverified (see WIIU.md) |
 
 Rejected on license grounds: Snes9x (non-commercial), DuckStation
