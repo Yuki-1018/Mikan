@@ -1,5 +1,7 @@
 // Mikan core bridge: Azahar (FastInterp, no JIT) + Vulkan/MoltenVK on iOS.
 #import "MKCore.h"
+
+NSString *const MKCoreDidStopNotification = @"MKCoreDidStopNotification";
 #import "MKLibrary.h"
 #import "MKSaveArchive.h"
 #import <AVFoundation/AVFoundation.h>
@@ -1107,7 +1109,11 @@ void PrepareUserDirectory() {
             });
         }
         self_->_loaded = false;
-        dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.running = NO; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            weakSelf.running = NO;
+            [NSNotificationCenter.defaultCenter
+                postNotificationName:MKCoreDidStopNotification object:nil];
+        });
     });
 
     // No present thread: Vulkan TryPresent is a no-op in the core (it
@@ -1131,6 +1137,10 @@ void PrepareUserDirectory() {
     _window.reset();
     self.running = NO;
     for (auto& button : State().buttons) button = false;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter
+            postNotificationName:MKCoreDidStopNotification object:nil];
+    });
 }
 
 - (void)setPaused:(BOOL)paused { _paused = paused; }

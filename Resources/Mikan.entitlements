@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- iCloud sync entitlements (save data / save states / settings).
+
+     These only take effect in a build signed with a provisioning
+     profile that includes the iCloud capability for the container
+     iCloud.com.yuki1018.mikan (App Store / TestFlight / development
+     signing with the capability enabled on the App ID).
+
+     The CI unsigned IPA and sideload/LiveContainer resigns do not
+     carry them; MKCloudSync detects that (no ubiquity identity /
+     container) and reports Unavailable instead of failing. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudDocuments</string>
+	</array>
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.yuki1018.mikan</string>
+	</array>
+	<key>com.apple.developer.ubiquity-container-identifiers</key>
+	<array>
+		<string>iCloud.com.yuki1018.mikan</string>
+	</array>
+	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
+	<string>$(TeamIdentifierPrefix)com.yuki1018.mikan</string>
+</dict>
+</plist>

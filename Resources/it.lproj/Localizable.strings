@@ -184,3 +184,16 @@
 "library.setCover" = "Imposta copertina";
 "library.removeCover" = "Rimuovi copertina";
 "cover.failed" = "Impossibile impostare la copertina";
+"settings.cloud" = "Sincronizzazione iCloud";
+"settings.cloud.footer" = "Sincronizza dati di salvataggio, stati di salvataggio e impostazioni con gli altri dispositivi tramite iCloud. I file si sincronizzano dopo aver chiuso un gioco. Eliminare un file su un dispositivo non lo elimina sugli altri; se entrambe le parti sono cambiate, vince il file più recente e quello precedente viene conservato in Backups. Richiede una build firmata con la capacità iCloud; nelle build non firmate o installate tramite sideload resta non disponibile e tutto continua a funzionare localmente.";
+"settings.cloud.status" = "Stato";
+"settings.cloud.syncNow" = "Sincronizza ora";
+"settings.cloud.status.off" = "Disattivato";
+"settings.cloud.status.unavailable" = "Non disponibile (accesso iCloud assente o questa build non ha il diritto iCloud)";
+"settings.cloud.status.syncing" = "Sincronizzazione…";
+"settings.cloud.status.waiting" = "Download da iCloud…";
+"settings.cloud.status.never" = "Non ancora sincronizzato";
+"settings.cloud.status.idle" = "Sincronizzato %@";
+"settings.cloud.status.error" = "Errore: %@";
+"settings.cloud.error.quota" = "Quota di archiviazione iCloud superata.";
+"settings.cloud.error.generic" = "Sincronizzazione non riuscita. Controlla lo spazio iCloud e la connessione.";

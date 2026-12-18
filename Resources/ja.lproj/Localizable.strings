@@ -184,3 +184,16 @@
 "library.setCover" = "カバーアートを設定";
 "library.removeCover" = "カバーアートを削除";
 "cover.failed" = "カバーアートを設定できませんでした";
+"settings.cloud" = "iCloud同期";
+"settings.cloud.footer" = "セーブデータ、ステートセーブ、設定をiCloud経由で他の端末と同期します。ファイルの同期はゲーム終了後に行われます。片方の端末で削除しても他の端末からは削除されません。両方で変更されていた場合は新しい方が優先され、古い方はBackupsに保持されます。iCloud機能付きで署名されたビルドが必要です。未署名・サイドロード版では利用できず、ローカル動作には影響しません。";
+"settings.cloud.status" = "状態";
+"settings.cloud.syncNow" = "今すぐ同期";
+"settings.cloud.status.off" = "オフ";
+"settings.cloud.status.unavailable" = "利用できません（iCloud未サインイン、またはこのビルドにiCloud権限がありません）";
+"settings.cloud.status.syncing" = "同期中…";
+"settings.cloud.status.waiting" = "iCloudからダウンロード中…";
+"settings.cloud.status.never" = "未同期";
+"settings.cloud.status.idle" = "同期済み %@";
+"settings.cloud.status.error" = "エラー: %@";
+"settings.cloud.error.quota" = "iCloudストレージの容量を超えています。";
+"settings.cloud.error.generic" = "同期に失敗しました。iCloudの空き容量と接続を確認してください。";

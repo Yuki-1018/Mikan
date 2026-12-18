@@ -1,5 +1,6 @@
 #import "MKSettingsViewController.h"
 #import "MKLibrary.h"
+#import "MKCloudSync.h"
 #import "MKCore.h"
 #import "MKPlayViewController.h"
 #import "MKPrefs.h"
@@ -10,6 +11,8 @@
 @property (nonatomic, strong) id roomErrorObserver;
 @property (nonatomic, strong) NSString *lastRoomStatusText;
 @property (nonatomic, assign) MKRoomState lastRoomState;
+@property (nonatomic, strong) id cloudStatusObserver;
+@property (nonatomic, strong) id cloudSettingsObserver;
 - (NSString *)roomStatusText;
 - (void)refreshRoomSection;
 - (void)refreshRoomSectionIfChanged;
@@ -43,6 +46,25 @@
                         [weakSelf showAlertWithTitle:NSLocalizedString(@"settings.room", nil)
                                              message:note.userInfo[@"message"]];
                 }];
+    // iCloud status changes asynchronously; refresh its section.
+    self.cloudStatusObserver = [NSNotificationCenter.defaultCenter
+        addObserverForName:MKCloudSyncStatusDidChangeNotification
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(__unused NSNotification *note) {
+                    if (weakSelf.view.window)
+                        [weakSelf.tableView
+                            reloadSections:[NSIndexSet indexSetWithIndex:5]
+                          withRowAnimation:UITableViewRowAnimationNone];
+                }];
+    self.cloudSettingsObserver = [NSNotificationCenter.defaultCenter
+        addObserverForName:MKCloudSyncSettingsDidChangeNotification
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(__unused NSNotification *note) {
+                    if (weakSelf.view.window)
+                        [weakSelf.tableView reloadData];
+                }];
     self.lastRoomStatusText = [self roomStatusText];
     self.lastRoomState = MKCoreSession.sharedSession.roomState;
     // Refresh only the room section, and only when something actually
@@ -65,17 +87,25 @@
     if (self.roomErrorObserver)
         [NSNotificationCenter.defaultCenter removeObserver:self.roomErrorObserver];
     self.roomErrorObserver = nil;
+    if (self.cloudStatusObserver)
+        [NSNotificationCenter.defaultCenter removeObserver:self.cloudStatusObserver];
+    self.cloudStatusObserver = nil;
+    if (self.cloudSettingsObserver)
+        [NSNotificationCenter.defaultCenter removeObserver:self.cloudSettingsObserver];
+    self.cloudSettingsObserver = nil;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 6; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 7; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    // 0 system files, 1 auto save, 2 room, 3 online, 4 appearance, 5 about
+    // 0 system files, 1 auto save, 2 room, 3 online, 4 appearance,
+    // 5 iCloud sync, 6 about
     return section == 0 ? 2
         : (section == 1 ? 1
         : (section == 3 ? 6
         : (section == 4 ? 3
-        : (section == 5 ? 2 : 5))));
+        : (section == 5 ? 3
+        : (section == 6 ? 2 : 5)))));
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -84,6 +114,7 @@
              NSLocalizedString(@"settings.room", nil),
              NSLocalizedString(@"settings.online", nil),
              NSLocalizedString(@"settings.appearance", nil),
+             NSLocalizedString(@"settings.cloud", nil),
              NSLocalizedString(@"settings.about", nil)][(NSUInteger)section];
 }
 
@@ -102,6 +133,9 @@
     }
     if (section == 4) {
         return NSLocalizedString(@"settings.appearance.footer", nil);
+    }
+    if (section == 5) {
+        return NSLocalizedString(@"settings.cloud.footer", nil);
     }
     return nil;
 }
@@ -153,7 +187,9 @@
         cell.imageView.image = [UIImage systemImageNamed:@"circle.fill"];
         cell.imageView.tintColor = MKPrefs.accentColor;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else if (indexPath.section == 5 && indexPath.row == 1) {
+    } else if (indexPath.section == 5) {
+        [self configureCloudCell:cell row:indexPath.row];
+    } else if (indexPath.section == 6 && indexPath.row == 1) {
         cell.textLabel.text = NSLocalizedString(@"settings.licenses", nil);
         cell.detailTextLabel.text = nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -278,6 +314,69 @@
     [NSUserDefaults.standardUserDefaults setBool:toggle.on forKey:@"MKAutoStateSave"];
 }
 
+// MARK: iCloud sync
+
+- (NSString *)cloudStatusText {
+    MKCloudSync *sync = MKCloudSync.sharedSync;
+    switch (sync.status) {
+    case MKCloudSyncStatusUnavailable:
+        return NSLocalizedString(@"settings.cloud.status.unavailable", nil);
+    case MKCloudSyncStatusSyncing:
+        return NSLocalizedString(@"settings.cloud.status.syncing", nil);
+    case MKCloudSyncStatusWaiting:
+        return NSLocalizedString(@"settings.cloud.status.waiting", nil);
+    case MKCloudSyncStatusError:
+        return [NSString stringWithFormat:
+                    NSLocalizedString(@"settings.cloud.status.error", nil),
+                    sync.lastErrorMessage ?: @""];
+    case MKCloudSyncStatusIdle:
+        if (!sync.lastSyncDate)
+            return NSLocalizedString(@"settings.cloud.status.never", nil);
+        return [NSString stringWithFormat:
+                    NSLocalizedString(@"settings.cloud.status.idle", nil),
+                    [NSDateFormatter localizedStringFromDate:sync.lastSyncDate
+                                                   dateStyle:NSDateFormatterMediumStyle
+                                                   timeStyle:NSDateFormatterShortStyle]];
+    default:
+        return NSLocalizedString(@"settings.cloud.status.off", nil);
+    }
+}
+
+- (void)configureCloudCell:(UITableViewCell *)cell row:(NSInteger)row {
+    MKCloudSync *sync = MKCloudSync.sharedSync;
+    if (row == 0) {
+        cell.textLabel.text = NSLocalizedString(@"settings.cloud", nil);
+        cell.detailTextLabel.text = nil;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *toggle = [UISwitch new];
+        toggle.on = sync.enabled;
+        [toggle addTarget:self action:@selector(cloudSyncToggled:)
+         forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+    } else if (row == 1) {
+        cell.textLabel.text =
+            NSLocalizedString(@"settings.cloud.status", nil);
+        cell.detailTextLabel.text = [self cloudStatusText];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    } else {
+        BOOL canSync = sync.enabled &&
+                       sync.status != MKCloudSyncStatusSyncing;
+        cell.textLabel.text =
+            NSLocalizedString(@"settings.cloud.syncNow", nil);
+        cell.detailTextLabel.text = nil;
+        cell.textLabel.enabled = canSync;
+        cell.selectionStyle = canSync
+            ? UITableViewCellSelectionStyleDefault
+            : UITableViewCellSelectionStyleNone;
+    }
+}
+
+- (void)cloudSyncToggled:(UISwitch *)toggle {
+    [MKCloudSync.sharedSync setEnabled:toggle.on];
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:5]
+                  withRowAnimation:UITableViewRowAnimationNone];
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 0 && indexPath.row == 0) {
@@ -299,7 +398,9 @@
         [self onlineRowSelected:indexPath.row];
     } else if (indexPath.section == 4 && indexPath.row == 0) {
         [self accentRowSelected];
-    } else if (indexPath.section == 5 && indexPath.row == 1) {
+    } else if (indexPath.section == 5 && indexPath.row == 2) {
+        [MKCloudSync.sharedSync syncNow];
+    } else if (indexPath.section == 6 && indexPath.row == 1) {
         UIViewController *vc = [UIViewController new];
         vc.title = NSLocalizedString(@"settings.licenses", nil);
         vc.view.backgroundColor = UIColor.systemBackgroundColor;

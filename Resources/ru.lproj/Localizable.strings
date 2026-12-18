@@ -184,3 +184,16 @@
 "library.setCover" = "Установить обложку";
 "library.removeCover" = "Убрать обложку";
 "cover.failed" = "Не удалось установить обложку";
+"settings.cloud" = "Синхронизация iCloud";
+"settings.cloud.footer" = "Синхронизирует сохранения, состояния сохранения и настройки с другими устройствами через iCloud. Файлы синхронизируются после выхода из игры. Удаление файла на одном устройстве не удаляет его на других; если обе стороны изменились, побеждает более новый файл, а старый сохраняется в Backups. Требуется сборка, подписанная с возможностью iCloud; в неподписанных или установленных через sideload сборках это недоступно, а локальная работа не затрагивается.";
+"settings.cloud.status" = "Состояние";
+"settings.cloud.syncNow" = "Синхронизировать";
+"settings.cloud.status.off" = "Выкл.";
+"settings.cloud.status.unavailable" = "Недоступно (нет входа в iCloud или у этой сборки нет права iCloud)";
+"settings.cloud.status.syncing" = "Синхронизация…";
+"settings.cloud.status.waiting" = "Загрузка из iCloud…";
+"settings.cloud.status.never" = "Ещё не синхронизировалось";
+"settings.cloud.status.idle" = "Синхронизировано %@";
+"settings.cloud.status.error" = "Ошибка: %@";
+"settings.cloud.error.quota" = "Превышена квота хранилища iCloud.";
+"settings.cloud.error.generic" = "Синхронизация не удалась. Проверьте хранилище iCloud и соединение.";

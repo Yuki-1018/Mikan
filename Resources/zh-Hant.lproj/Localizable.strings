@@ -184,3 +184,16 @@
 "library.setCover" = "設定封面";
 "library.removeCover" = "移除封面";
 "cover.failed" = "無法設定封面";
+"settings.cloud" = "iCloud 同步";
+"settings.cloud.footer" = "透過 iCloud 在你的其他裝置間同步存檔資料、即時存檔和設定。檔案在結束遊戲後同步。在一台裝置上刪除檔案不會在其他裝置上刪除；如果兩邊都修改過，較新的檔案優先，較舊的會保留在 Backups 中。需要使用帶有 iCloud 功能簽署的版本；未簽署或側載版本中此功能無法使用，本機使用不受影響。";
+"settings.cloud.status" = "狀態";
+"settings.cloud.syncNow" = "立即同步";
+"settings.cloud.status.off" = "關";
+"settings.cloud.status.unavailable" = "無法使用（未登入 iCloud，或此版本沒有 iCloud 權限）";
+"settings.cloud.status.syncing" = "同步中…";
+"settings.cloud.status.waiting" = "正在從 iCloud 下載…";
+"settings.cloud.status.never" = "尚未同步";
+"settings.cloud.status.idle" = "已同步 %@";
+"settings.cloud.status.error" = "錯誤：%@";
+"settings.cloud.error.quota" = "iCloud 儲存空間已滿。";
+"settings.cloud.error.generic" = "同步失敗。請檢查 iCloud 儲存空間和網路連線。";

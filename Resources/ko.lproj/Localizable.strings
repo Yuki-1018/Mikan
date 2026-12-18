@@ -184,3 +184,16 @@
 "library.setCover" = "커버 아트 설정";
 "library.removeCover" = "커버 아트 제거";
 "cover.failed" = "커버 아트를 설정할 수 없습니다";
+"settings.cloud" = "iCloud 동기화";
+"settings.cloud.footer" = "세이브 데이터, 스테이트 세이브, 설정을 iCloud를 통해 다른 기기와 동기화합니다. 파일은 게임을 종료한 뒤 동기화됩니다. 한 기기에서 삭제해도 다른 기기에서는 삭제되지 않습니다. 양쪽 모두 변경된 경우 새 파일이 우선하고 이전 파일은 Backups에 보관됩니다. iCloud 기능으로 서명된 빌드가 필요합니다. 서명되지 않았거나 사이드로드된 빌드에서는 사용할 수 없으며 로컬 동작에는 영향이 없습니다.";
+"settings.cloud.status" = "상태";
+"settings.cloud.syncNow" = "지금 동기화";
+"settings.cloud.status.off" = "끔";
+"settings.cloud.status.unavailable" = "사용할 수 없음(iCloud에 로그인되지 않았거나 이 빌드에 iCloud 권한이 없음)";
+"settings.cloud.status.syncing" = "동기화 중…";
+"settings.cloud.status.waiting" = "iCloud에서 다운로드 중…";
+"settings.cloud.status.never" = "아직 동기화되지 않음";
+"settings.cloud.status.idle" = "동기화됨 %@";
+"settings.cloud.status.error" = "오류: %@";
+"settings.cloud.error.quota" = "iCloud 저장 공간이 부족합니다.";
+"settings.cloud.error.generic" = "동기화에 실패했습니다. iCloud 저장 공간과 연결을 확인하세요.";

@@ -184,3 +184,16 @@
 "library.setCover" = "Definir capa";
 "library.removeCover" = "Remover capa";
 "cover.failed" = "Não foi possível definir a capa";
+"settings.cloud" = "Sincronização do iCloud";
+"settings.cloud.footer" = "Sincroniza dados salvos, estados salvos e ajustes com seus outros dispositivos pelo iCloud. Os arquivos são sincronizados depois de sair de um jogo. Apagar um arquivo em um dispositivo não o apaga nos outros; se os dois lados mudaram, o arquivo mais novo vence e o anterior fica guardado em Backups. Requer uma versão assinada com o recurso iCloud; em versões não assinadas ou instaladas por sideload, fica indisponível e tudo continua funcionando localmente.";
+"settings.cloud.status" = "Status";
+"settings.cloud.syncNow" = "Sincronizar agora";
+"settings.cloud.status.off" = "Desligado";
+"settings.cloud.status.unavailable" = "Indisponível (sem login no iCloud ou esta versão não tem o direito do iCloud)";
+"settings.cloud.status.syncing" = "Sincronizando…";
+"settings.cloud.status.waiting" = "Baixando do iCloud…";
+"settings.cloud.status.never" = "Ainda não sincronizado";
+"settings.cloud.status.idle" = "Sincronizado %@";
+"settings.cloud.status.error" = "Erro: %@";
+"settings.cloud.error.quota" = "Cota de armazenamento do iCloud excedida.";
+"settings.cloud.error.generic" = "A sincronização falhou. Verifique seu armazenamento do iCloud e a conexão.";

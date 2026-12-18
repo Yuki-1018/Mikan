@@ -184,3 +184,16 @@
 "library.setCover" = "Cover festlegen";
 "library.removeCover" = "Cover entfernen";
 "cover.failed" = "Cover konnte nicht festgelegt werden";
+"settings.cloud" = "iCloud-Sync";
+"settings.cloud.footer" = "Synchronisiert Spielstände, Save States und Einstellungen über iCloud mit deinen anderen Geräten. Dateien werden nach dem Beenden eines Spiels synchronisiert. Das Löschen einer Datei auf einem Gerät löscht sie nicht auf den anderen; wenn beide Seiten geändert wurden, gewinnt die neuere Datei und die ältere bleibt in Backups erhalten. Erfordert einen Build, der mit der iCloud-Fähigkeit signiert ist; in unsignierten oder per Sideload installierten Builds bleibt dies nicht verfügbar und alles funktioniert weiterhin lokal.";
+"settings.cloud.status" = "Status";
+"settings.cloud.syncNow" = "Jetzt synchronisieren";
+"settings.cloud.status.off" = "Aus";
+"settings.cloud.status.unavailable" = "Nicht verfügbar (nicht bei iCloud angemeldet oder dieser Build hat keine iCloud-Berechtigung)";
+"settings.cloud.status.syncing" = "Synchronisieren…";
+"settings.cloud.status.waiting" = "Laden aus iCloud…";
+"settings.cloud.status.never" = "Noch nicht synchronisiert";
+"settings.cloud.status.idle" = "Synchronisiert %@";
+"settings.cloud.status.error" = "Fehler: %@";
+"settings.cloud.error.quota" = "iCloud-Speicherkontingent überschritten.";
+"settings.cloud.error.generic" = "Synchronisierung fehlgeschlagen. Prüfe deinen iCloud-Speicher und die Verbindung.";

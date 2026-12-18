@@ -184,3 +184,14 @@
 "library.setCover" = "Establecer portada";
 "library.removeCover" = "Quitar portada";
 "cover.failed" = "No se pudo establecer la portada";
+"play.editLayout" = "Editar distribución del mando";
+"layout.hint" = "Arrastra los controles para moverlos. Vertical y horizontal se guardan por separado. Un borde rojo indica que el control cubre una pantalla del juego.";
+"layout.reset" = "Restablecer";
+"layout.resetAll" = "Restablecer distribución del mando";
+"layout.done" = "Listo";
+"mapping.touch.title" = "Asignación de botones táctiles";
+"mapping.touch.footer" = "Elige qué botón de 3DS envía cada control en pantalla. Las flechas son las direcciones de la cruceta.";
+"mapping.reset" = "Restablecer valores predeterminados";
+"mapping.none" = "Ninguno";
+"settings.controls" = "Controles";
+"settings.controls.footer" = "La distribución y la asignación se aplican de inmediato y se guardan en este dispositivo.";

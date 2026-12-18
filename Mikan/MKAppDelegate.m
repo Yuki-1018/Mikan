@@ -1,4 +1,5 @@
 #import "MKAppDelegate.h"
+#import "MKCloudSync.h"
 #import "MKLibrary.h"
 #import "MKLibraryViewController.h"
 #import "MKSettingsViewController.h"
@@ -8,6 +9,9 @@
 - (BOOL)application:(UIApplication *)application
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     [MKLibrary.sharedLibrary prepareDirectories];
+    // iCloud sync (opt-in toggle in Settings). No-op when disabled
+    // or when this build has no iCloud entitlement.
+    [MKCloudSync.sharedSync start];
 
     // Window creation lives in MKSceneDelegate (UIScene lifecycle for
     // iPad free window resizing). This path is only a fallback.

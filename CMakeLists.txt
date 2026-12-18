@@ -141,4 +141,11 @@ set_target_properties(Mikan PROPERTIES
     XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "17.0"
     XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
     XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED "NO"
+    # iCloud sync (MKCloudSync). Inert in the unsigned CI build
+    # (signing disabled above); a signed build additionally needs a
+    # provisioning profile with the iCloud capability for container
+    # iCloud.com.yuki1018.mikan. Without it the app runs normally
+    # and sync reports Unavailable.
+    XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
+        "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Mikan.entitlements"
 )

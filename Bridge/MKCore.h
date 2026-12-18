@@ -4,6 +4,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Posted on the main queue after a session fully stops (quit or
+/// error). iCloud file sync defers while a game runs and uses this
+/// to run once save files are quiescent.
+extern NSString *const MKCoreDidStopNotification;
+
 /// Button indices match Azahar's Settings::NativeButton order.
 typedef NS_ENUM(NSInteger, MKButton) {
     MKButtonA = 0, MKButtonB, MKButtonX, MKButtonY,
