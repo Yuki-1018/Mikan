@@ -1,0 +1,15 @@
+Mikan: declare strlcpy/strlcat on Apple (hidden in strict C modes)
+
+--- a/Externals/libretro-common/include/compat/strl.h
++++ b/Externals/libretro-common/include/compat/strl.h
+@@ -48,6 +48,10 @@
+ #ifndef HAVE_STRL
+ #define HAVE_STRL
+ #endif
++/* Mikan: strict C modes hide strlcpy/strlcat in <string.h> on Apple
++ * SDKs; declare the libc functions explicitly. */
++size_t strlcpy(char *s, const char *source, size_t len);
++size_t strlcat(char *s, const char *source, size_t len);
+ #endif
+ 
+ #ifndef HAVE_STRL
