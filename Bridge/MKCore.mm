@@ -652,6 +652,7 @@ void PrepareUserDirectory() {
 - (void)saveNextAutoState;
 - (void)serviceRewindOnEmuThread;
 - (BOOL)rewindBlocked;
+- (void)applyExternalDisplaySettings;
 @end
 
 @implementation MKCoreSession {
