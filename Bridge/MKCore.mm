@@ -658,6 +658,15 @@ void PrepareUserDirectory() {
     std::atomic<double> _perfSpeed, _perfGameFps, _perfFrametimeMs;
     std::atomic<double> _perfGpuMs, _perfSwapMs;
     std::atomic<int> _perfFactor;
+    // Perf stats are sampled by the emu thread itself (see RunLoop loop):
+    // it holds _coreAccessMutex across each slice including the frame
+    // limiter sleep, and reacquires it immediately, so a try-locking
+    // governor thread (lower QoS) starves and stats stayed zero.
+    std::mutex _perfStatsMutex;
+    PerfStats::Results _latestStats{};
+    u64 _statsSequence = 0;
+    std::atomic<int> _currentFactor;
+    std::atomic<int> _pendingFactor; // governor -> emu thread, 0 = none
     CGSize _pixelSize;
     BOOL _portrait;
 }
@@ -760,6 +769,13 @@ void PrepareUserDirectory() {
             return;
         }
         self_->_loaded = true;
+        {
+            u32 f = system.GPU().Renderer().GetResolutionScaleFactor();
+            if (f == 0) f = 1;
+            self_->_currentFactor = (int)f;
+            self_->_perfFactor = (int)f;
+            self_->_pendingFactor = 0;
+        }
         u64 pid = 0;
         if (system.GetAppLoader().ReadProgramId(pid) == Loader::ResultStatus::Success) {
             dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.titleID = pid; });
@@ -784,12 +800,8 @@ void PrepareUserDirectory() {
         // and back up when there is headroom. No user settings.
         std::thread([self_] {
             pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-            u32 factor;
-            {
-                std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
-                factor = Core::System::GetInstance().GPU().Renderer().GetResolutionScaleFactor();
-            }
-            if (factor == 0) factor = 2;
+            u32 factor = (u32)self_->_currentFactor.load();
+            if (factor == 0) factor = 1;
             // Cap by drawable: 3DS top screen is 240px tall; beyond the
             // drawable height there is no visible gain, only GPU cost.
             double shortEdge = std::min(self_->_pixelSize.width, self_->_pixelSize.height);
@@ -810,20 +822,10 @@ void PrepareUserDirectory() {
             while (!self_->_stop.load()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 if (!self_->_loaded.load() || self_->_paused.load()) continue;
-                // Never touch core objects while the emu thread is in
-                // RunLoop: LoadState destroys/recreates them there.
-                // Wait briefly for a slice boundary, else skip the tick.
-                std::unique_lock<std::mutex> coreLock(self_->_coreAccessMutex,
-                                                      std::try_to_lock);
-                for (int i = 0; i < 5 && !coreLock.owns_lock() &&
-                                !self_->_stop.load();
-                     ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                    coreLock.try_lock();
-                }
-                if (!coreLock.owns_lock() || !self_->_loaded.load() ||
-                    self_->_paused.load())
-                    continue;
+                // Stats come from the emu thread (single consumer of
+                // GetAndResetPerfStats); never touch core objects here.
+                factor = (u32)self_->_currentFactor.load();
+                if (factor == 0) factor = 1;
                 // Auto state save every ~60s, rotating through the auto
                 // slots (6-10, oldest overwritten) so a crash loses at
                 // most a minute and older points stay loadable. Manual
@@ -831,13 +833,11 @@ void PrepareUserDirectory() {
                 // toggle. Goes through saveStateSlot: so the thumbnail
                 // is captured and a manual operation is never collided
                 // with (the core rejects overlapping save/load).
-                auto stats = Core::System::GetInstance().GetAndResetPerfStats();
-                self_->_perfSpeed = stats.emulation_speed;
-                self_->_perfGameFps = stats.game_fps;
-                self_->_perfFrametimeMs = stats.time_vblank_interval * 1000.0;
-                self_->_perfGpuMs = stats.time_gpu * 1000.0;
-                self_->_perfSwapMs = stats.time_swap * 1000.0;
-                self_->_perfFactor = (int)factor;
+                PerfStats::Results stats;
+                {
+                    std::lock_guard<std::mutex> lock(self_->_perfStatsMutex);
+                    stats = self_->_latestStats;
+                }
                 if (++autoSaveTicks >= 120) {
                     // Saving serializes on the emu thread and hitches;
                     // defer while the game is already struggling (movie /
@@ -928,19 +928,15 @@ void PrepareUserDirectory() {
                 }
                 if (next != factor && self_->_loaded.load() &&
                     !self_->_stop.load()) {
+                    // Applied by the emu thread at a slice boundary:
+                    // ApplySettings from here would race LoadState's
+                    // renderer teardown inside RunLoop.
+                    self_->_pendingFactor = (int)next;
                     factor = next;
-                    Settings::values.resolution_factor.SetValue(factor);
-                    Core::System::GetInstance().ApplySettings();
-                    // ApplySettings recomputes layout with portrait=false
-                    // (core default arg); restore the real layout.
-                    if (self_->_window)
-                        self_->_window->UpdateCurrentFramebufferLayout(
-                            (unsigned)self_->_pixelSize.width,
-                            (unsigned)self_->_pixelSize.height,
-                            self_->_portrait);
                 }
             }
         }).detach();
+        auto lastStatsSample = std::chrono::steady_clock::now();
         while (!self_->_stop.load()) {
             if (self_->_paused.load()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -952,6 +948,42 @@ void PrepareUserDirectory() {
                 // touches gpu/dsp/kernel while they are destroyed.
                 std::lock_guard<std::mutex> lock(self_->_coreAccessMutex);
                 result = system.RunLoop();
+                if (result == Core::System::ResultStatus::Success) {
+                    // Governor-requested resolution change, applied
+                    // here where core access is safe.
+                    int pending = self_->_pendingFactor.exchange(0);
+                    if (pending > 0 && pending != self_->_currentFactor.load()) {
+                        Settings::values.resolution_factor.SetValue((u32)pending);
+                        system.ApplySettings();
+                        // ApplySettings recomputes layout with
+                        // portrait=false (core default); restore ours.
+                        if (self_->_window)
+                            self_->_window->UpdateCurrentFramebufferLayout(
+                                (unsigned)self_->_pixelSize.width,
+                                (unsigned)self_->_pixelSize.height,
+                                self_->_portrait);
+                        self_->_currentFactor = pending;
+                        self_->_perfFactor = pending;
+                    }
+                    // Perf sampling on the emu thread ~2Hz: the sole
+                    // consumer of GetAndResetPerfStats, feeding both
+                    // the overlay atomics and the governor.
+                    auto now = std::chrono::steady_clock::now();
+                    if (now - lastStatsSample >= std::chrono::milliseconds(500)) {
+                        lastStatsSample = now;
+                        auto stats = system.GetAndResetPerfStats();
+                        self_->_perfSpeed = stats.emulation_speed;
+                        self_->_perfGameFps = stats.game_fps;
+                        self_->_perfFrametimeMs = stats.time_vblank_interval * 1000.0;
+                        self_->_perfGpuMs = stats.time_gpu * 1000.0;
+                        self_->_perfSwapMs = stats.time_swap * 1000.0;
+                        if (self_->_perfFactor.load() == 0)
+                            self_->_perfFactor = self_->_currentFactor.load();
+                        std::lock_guard<std::mutex> statsLock(self_->_perfStatsMutex);
+                        self_->_latestStats = stats;
+                        ++self_->_statsSequence;
+                    }
+                }
             }
             if (result == Core::System::ResultStatus::ShutdownRequested) break;
             if (result == Core::System::ResultStatus::ErrorSavestate ||
