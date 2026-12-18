@@ -1,4 +1,5 @@
 #import "MKLibrary.h"
+#import "MKKeysParser.h"
 #import "MKSystem.h"
 
 @implementation MKLibrary
@@ -215,31 +216,20 @@
 
 - (NSInteger)validateAESKeysAtURL:(NSURL *)url {
     BOOL scoped = [url startAccessingSecurityScopedResource];
-    NSString *text = [NSString stringWithContentsOfURL:url
-                                              encoding:NSUTF8StringEncoding
-                                                 error:nil];
+    NSData *data = [NSData dataWithContentsOfURL:url];
     if (scoped) [url stopAccessingSecurityScopedResource];
-    if (!text) return -1;
-    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"];
-    NSInteger count = 0;
-    for (NSString *rawLine in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
-        NSString *line = [rawLine stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        if (line.length == 0 || [line hasPrefix:@"#"] || [line hasPrefix:@";"]) continue;
-        NSRange eq = [line rangeOfString:@"="];
-        if (eq.location == NSNotFound) return -1;
-        NSString *name = [[line substringToIndex:eq.location]
-            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        NSString *value = [[line substringFromIndex:eq.location + 1]
-            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        if (name.length == 0 || value.length == 0 || (value.length % 2) != 0) return -1;
-        if ([value rangeOfCharacterFromSet:hex.invertedSet].location != NSNotFound) return -1;
-        count++;
-    }
-    return count > 0 ? count : -1;
+    if (!data) return -1;
+    return MKParseKeysFile(data.bytes, data.length, NULL);
 }
 
 - (BOOL)importAESKeysAtURL:(NSURL *)url error:(NSError **)error {
-    if ([self validateAESKeysAtURL:url] < 0) {
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    char *normalized = NULL;
+    NSInteger count = data ? MKParseKeysFile(data.bytes, data.length, &normalized) : -1;
+    if (count < 0 || !normalized) {
+        free(normalized);
         if (error) {
             *error = [NSError errorWithDomain:@"MKLibrary" code:1 userInfo:@{
                 NSLocalizedDescriptionKey: NSLocalizedString(@"error.keys.invalidFormat", nil)
@@ -247,12 +237,16 @@
         }
         return NO;
     }
-    BOOL scoped = [url startAccessingSecurityScopedResource];
-    if ([NSFileManager.defaultManager fileExistsAtPath:self.aesKeysURL.path]) {
-        [NSFileManager.defaultManager removeItemAtURL:self.aesKeysURL error:nil];
-    }
-    BOOL ok = [NSFileManager.defaultManager copyItemAtURL:url toURL:self.aesKeysURL error:error];
-    if (scoped) [url stopAccessingSecurityScopedResource];
+    // Store the canonical form (UTF-8, ":AES" header, trimmed
+    // name=hex) so BOM/UTF-16/spacing variants the core would
+    // misparse still work after import.
+    NSData *out = [NSData dataWithBytes:normalized length:strlen(normalized)];
+    free(normalized);
+    [NSFileManager.defaultManager createDirectoryAtURL:self.systemDirectory
+                           withIntermediateDirectories:YES
+                                            attributes:nil
+                                                 error:nil];
+    BOOL ok = [out writeToURL:self.aesKeysURL options:NSDataWritingAtomic error:error];
     if (ok) [self invalidateSystemFileCache];
     return ok;
 }
