@@ -663,7 +663,7 @@ void PrepareUserDirectory() {
     // limiter sleep, and reacquires it immediately, so a try-locking
     // governor thread (lower QoS) starves and stats stayed zero.
     std::mutex _perfStatsMutex;
-    PerfStats::Results _latestStats{};
+    Core::PerfStats::Results _latestStats{};
     u64 _statsSequence = 0;
     std::atomic<int> _currentFactor;
     std::atomic<int> _pendingFactor; // governor -> emu thread, 0 = none
@@ -833,7 +833,7 @@ void PrepareUserDirectory() {
                 // toggle. Goes through saveStateSlot: so the thumbnail
                 // is captured and a manual operation is never collided
                 // with (the core rejects overlapping save/load).
-                PerfStats::Results stats;
+                Core::PerfStats::Results stats;
                 {
                     std::lock_guard<std::mutex> lock(self_->_perfStatsMutex);
                     stats = self_->_latestStats;
