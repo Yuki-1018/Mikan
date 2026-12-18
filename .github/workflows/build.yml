@@ -67,12 +67,13 @@ jobs:
         run: sh ./scripts/fetch-azahar.sh
 
       - name: Cache libretro cores
+        id: cores-cache
         uses: actions/cache@v4
         with:
           path: |
             ThirdParty/Cores
             Frameworks
-          key: cores-${{ hashFiles('scripts/fetch-cores.sh', 'scripts/build-cores.sh') }}
+          key: cores-${{ hashFiles('scripts/fetch-cores.sh', 'scripts/build-cores.sh', 'patches/**/*.patch') }}
 
       - name: Fetch and build libretro cores (no JIT)
         run: |
@@ -80,10 +81,19 @@ jobs:
           sh ./scripts/fetch-cores.sh
           sh ./scripts/build-cores.sh 2>&1 | tee cores.log
 
+      - name: Save libretro cores cache (even on failure, for incremental rebuilds)
+        if: always() && steps.cores-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ThirdParty/Cores
+            Frameworks
+          key: ${{ steps.cores-cache.outputs.cache-primary-key }}
+
       - name: Show core build errors on failure
         if: failure()
         run: |
-          grep -E "error:|Error|Undefined symbols|undefined|ld: |symbol" cores.log | tail -n 60 | while IFS= read -r line; do
+          { grep -E "error:|Error" cores.log | tail -n 20; grep -A 40 "Undefined symbols" cores.log | head -n 80; } | while IFS= read -r line; do
             echo "::error::${line}"
           done
 
