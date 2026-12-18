@@ -45,7 +45,7 @@ apply_patches() {
         cd "$1"
         for patch in "$ROOT"/patches/"$2"/*.patch; do
             [ -e "$patch" ] || continue
-            if err=$(git apply --check "$patch" 2>&1); then
+            if err=$(git apply --check -v "$patch" 2>&1); then
                 git apply "$patch"
             elif git apply --reverse --check "$patch" 2>/dev/null; then
                 echo "$2: patch $(basename "$patch") already applied"
@@ -55,11 +55,30 @@ apply_patches() {
                 # context drift indistinguishable in CI annotations.
                 echo "$2: patch $(basename "$patch") does not apply" >&2
                 echo "$err" >&2
+                # ::error:: puts git's error in the CI annotations
+                # verbatim (flattened); the workflow grep tail is
+                # flooded by compiler "Error.cpp" false positives.
+                echo "::error::$2: patch $(basename "$patch") does not apply: $(printf %s "$err" | sed 's/%/%25/g' | tr '\n' ' ')"
                 exit 1
             fi
         done
     )
 }
+
+# Patch preflight: apply patches for mupen64/dolphin/melocafe before
+# any long build. apply_patches is idempotent (reverse-check), so the
+# per-core sections below re-check harmlessly. Without this, a
+# melocafe patch failure only surfaced after ~26 minutes of other
+# core builds (runs 144/147), because MeloCafe builds last.
+[ -f Frameworks/mupen64.framework/mupen64 ] || apply_patches ThirdParty/Cores/mupen64 mupen64
+[ -f Frameworks/dolphin.framework/dolphin ] || apply_patches ThirdParty/Cores/dolphin dolphin
+if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/melocafe ]; then
+    [ -d ThirdParty/Cores/melocafe ] || {
+        echo "melocafe: tree missing; run scripts/fetch-cores.sh with MIKAN_BUILD_WIIU=1" >&2
+        exit 1
+    }
+    apply_patches ThirdParty/Cores/melocafe melocafe
+fi
 
 # --- mGBA (GB/GBC/GBA), CMake libretro target ---
 if [ ! -f Frameworks/mgba.framework/mgba ]; then

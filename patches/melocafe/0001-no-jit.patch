@@ -7,9 +7,26 @@ surface other core files still reference. Attempt-enter falls back to
 the interpreter. CI audits the binary for PPCRecompiler/CemuInitJIT/
 BackendAArch64/xbyak symbols.
 
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7ce72ac..d325070 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -331,9 +331,7 @@ if (CMAKE_OSX_ARCHITECTURES)
+ else()
+ 	set(CEMU_ARCHITECTURE ${CMAKE_SYSTEM_PROCESSOR})
+ endif()
+-if(CEMU_ARCHITECTURE MATCHES "(aarch64)|(AARCH64)|(arm64)|(ARM64)")
+-	add_subdirectory("dependencies/xbyak_aarch64" EXCLUDE_FROM_ALL)
+-endif()
++# Mikan: xbyak_aarch64 (JIT code generator) excluded.
+ 
+ find_package(ZArchive QUIET)
+ if (NOT ZArchive_FOUND)
+diff --git a/src/Cafe/CMakeLists.txt b/src/Cafe/CMakeLists.txt
+index cf20b35..7fc843c 100644
 --- a/src/Cafe/CMakeLists.txt
 +++ b/src/Cafe/CMakeLists.txt
-@@ -64,35 +64,7 @@
+@@ -64,35 +64,7 @@ add_library(CemuCafe
    HW/Espresso/PPCSchedulerLLE.cpp
    HW/Espresso/PPCState.h
    HW/Espresso/PPCTimer.cpp
@@ -46,7 +63,9 @@ BackendAArch64/xbyak symbols.
    HW/Latte/Common/RegisterSerializer.cpp
    HW/Latte/Common/RegisterSerializer.h
    HW/Latte/Common/ShaderSerializer.cpp
-@@ -626,8 +598,2 @@
+@@ -624,13 +596,7 @@ if(ENABLE_METAL)
+     )
+ endif()
  
 -if(CEMU_ARCHITECTURE MATCHES "(aarch64)|(AARCH64)|(arm64)|(ARM64)")
 -  target_sources(CemuCafe PRIVATE
@@ -56,42 +75,11 @@ BackendAArch64/xbyak symbols.
 -  target_link_libraries(CemuCafe PRIVATE xbyak_aarch64)
 -endif()
 +# Mikan: AArch64 recompiler backend and xbyak_aarch64 excluded (no JIT).
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -331,9 +331,7 @@
- else()
- 	set(CEMU_ARCHITECTURE ${CMAKE_SYSTEM_PROCESSOR})
- endif()
--if(CEMU_ARCHITECTURE MATCHES "(aarch64)|(AARCH64)|(arm64)|(ARM64)")
--	add_subdirectory("dependencies/xbyak_aarch64" EXCLUDE_FROM_ALL)
--endif()
-+# Mikan: xbyak_aarch64 (JIT code generator) excluded.
  
- find_package(ZArchive QUIET)
- if (NOT ZArchive_FOUND)
---- a/src/config/LaunchSettings.h
-+++ b/src/config/LaunchSettings.h
-@@ -31,8 +31,10 @@
- 	static bool ForceMultiCoreInterpreter() { return s_force_multicore_interpreter; }
+ set_property(TARGET CemuCafe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
  
-     static bool SetInterpreter(bool interpreter) {
-+        // Mikan: interpreter only, always (no recompiler in the build).
-+        s_force_interpreter = true;
-         s_force_multicore_interpreter = interpreter;
--        return s_force_multicore_interpreter;
-+        return true;
-     }
- 
- 	static std::optional<uint32> GetPersistentId() { return s_persistent_id; }
-@@ -53,7 +55,7 @@
- 	inline static bool s_enable_gdbstub = false;
- 	inline static bool s_nsight_mode = false;
- 
--	inline static bool s_force_interpreter = false;
-+	inline static bool s_force_interpreter = true; // Mikan: no JIT
- 	inline static bool s_force_multicore_interpreter = false;
- 
- 	inline static std::optional<uint32> s_persistent_id{};
+diff --git a/src/Cafe/HW/Espresso/PPCScheduler.cpp b/src/Cafe/HW/Espresso/PPCScheduler.cpp
+index 4cf1e6d..c65d0b3 100644
 --- a/src/Cafe/HW/Espresso/PPCScheduler.cpp
 +++ b/src/Cafe/HW/Espresso/PPCScheduler.cpp
 @@ -4,7 +4,6 @@
@@ -102,7 +90,7 @@ BackendAArch64/xbyak symbols.
  #include "Cafe/CafeSystem.h"
  
  uint32 ppcThreadQuantum = 45000; // execute 45000 instructions before thread reschedule happens, this value can be overwritten by game profiles
-@@ -58,28 +57,6 @@
+@@ -58,28 +57,6 @@ void _PPCCore_callbackExit(PPCInterpreter_t* hCPU)
      hCPU->instructionPointer = 0;
  }
  
@@ -131,7 +119,7 @@ BackendAArch64/xbyak symbols.
  static void PPCCore_executeInterpreter(PPCInterpreter_t* hCPU)
  {
      PPCInterpreterSlim_executeTimeslice(hCPU);
-@@ -97,20 +74,12 @@
+@@ -97,20 +74,12 @@ void PPCCore_attemptToEnterAddr(PPCInterpreter_t* hCPU, uint32 enterAddress)
  }
  
  
@@ -157,65 +145,9 @@ BackendAArch64/xbyak symbols.
  }
  
  PPCInterpreter_t* PPCCore_executeCallbackInternal(uint32 functionMPTR)
---- a/src/main.cpp
-+++ b/src/main.cpp
-@@ -31,7 +31,6 @@
- #include "Cafe/HW/Latte/Renderer/Metal/MetalRenderer.h"
- #endif
- 
--#include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
- 
- #include "Cafe/IOSU/legacy/iosu_crypto.h"
- #include "Cafe/OS/libs/vpad/vpad.h"
-@@ -581,10 +580,7 @@
- }
- 
- 
--bool CemuInitJIT() {
--    PPCRecompiler_Init26();
--}
--
-+// Mikan: JIT entry point removed (interpreter only).
- 
- void CemuShutdown()
- {
---- a/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h
-+++ b/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h
-@@ -1,4 +1,34 @@
- #pragma once
-+// Mikan: recompiler API renamed to no-op stubs; no JIT code is built.
-+#define PPCRecompiler_suspendSingleMapExecution MikanNoJIT_suspendSingleMapExecution
-+#define PPCRecompiler_resumeSingleMapExecution MikanNoJIT_resumeSingleMapExecution
-+#define PPCRecompilerInstanceData_t MikanNoJIT_InstanceData_t
-+#define ppcRecompilerInstanceData MikanNoJIT_ppcRecompilerInstanceData
-+#define PPCRecompiler_init MikanNoJIT_init
-+#define PPCRecompiler_Shutdown MikanNoJIT_Shutdown
-+#define PPCRecompiler_Enable MikanNoJIT_Enable
-+#define PPCRecompiler_Disable MikanNoJIT_Disable
-+#define PPCRecompiler_allocateRange MikanNoJIT_allocateRange
-+#define PPCRecompiler_invalidateRange MikanNoJIT_invalidateRange
-+#define PPCRecompiler_invalidateRangeFromICBI MikanNoJIT_invalidateRangeFromICBI
-+#define PPCRecompiler_isDualMapJITEnabled MikanNoJIT_isDualMapJITEnabled
-+#define PPCRecompiler_Init26 MikanNoJIT_Init26
-+#define PPCRecompiler_allocateDualMap MikanNoJIT_allocateDualMap
-+#define PPCRecompiler_freeDualMap MikanNoJIT_freeDualMap
-+#define PPCRecompiler_allocateJitArena MikanNoJIT_allocateJitArena
-+#define PPCRecompiler_releaseJitArena MikanNoJIT_releaseJitArena
-+#define PPCRecompiler_flushInstructionCache MikanNoJIT_flushInstructionCache
-+#define PPCRecompiler_enterRecompilerCode MikanNoJIT_enterRecompilerCode
-+#define PPCRecompiler_leaveRecompilerCode_visited MikanNoJIT_leaveRecompilerCode_visited
-+#define PPCRecompiler_leaveRecompilerCode_unvisited MikanNoJIT_leaveRecompilerCode_unvisited
-+#define PPCRecompiler_recompileIfUnvisited MikanNoJIT_recompileIfUnvisited
-+#define PPCRecompiler_attemptEnter MikanNoJIT_attemptEnter
-+#define PPCRecompiler_attemptEnterWithoutRecompile MikanNoJIT_attemptEnterWithoutRecompile
-+#define PPCRecompiler_enabled MikanNoJIT_enabled
-+#define PPCRecompiler_notifyWorkers MikanNoJIT_notifyWorkers
-+#define PPCRecompilerImlGen_generateNewEmptyInstruction MikanNoJIT_ImlGen_generateNewEmptyInstruction
-+#define PPCRecFunction_t MikanNoJIT_PPCRecFunction_t
-+#define ppcRecRange_t MikanNoJIT_ppcRecRange_t
- #include <boost/container/small_vector.hpp>
- 
- #define PPC_REC_CODE_AREA_START		(0x00000000) // lower bound of executable memory area. Recompiler expects this address to be 0
+diff --git a/src/Cafe/HW/Espresso/Recompiler/PPCNoJITStubs.cpp b/src/Cafe/HW/Espresso/Recompiler/PPCNoJITStubs.cpp
+new file mode 100644
+index 0000000..208793c
 --- /dev/null
 +++ b/src/Cafe/HW/Espresso/Recompiler/PPCNoJITStubs.cpp
 @@ -0,0 +1,46 @@
@@ -265,3 +197,91 @@ BackendAArch64/xbyak symbols.
 +{
 +    return nullptr;
 +}
+diff --git a/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h b/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h
+index 388d796..90af069 100644
+--- a/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h
++++ b/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h
+@@ -1,4 +1,34 @@
+ #pragma once
++// Mikan: recompiler API renamed to no-op stubs; no JIT code is built.
++#define PPCRecompiler_suspendSingleMapExecution MikanNoJIT_suspendSingleMapExecution
++#define PPCRecompiler_resumeSingleMapExecution MikanNoJIT_resumeSingleMapExecution
++#define PPCRecompilerInstanceData_t MikanNoJIT_InstanceData_t
++#define ppcRecompilerInstanceData MikanNoJIT_ppcRecompilerInstanceData
++#define PPCRecompiler_init MikanNoJIT_init
++#define PPCRecompiler_Shutdown MikanNoJIT_Shutdown
++#define PPCRecompiler_Enable MikanNoJIT_Enable
++#define PPCRecompiler_Disable MikanNoJIT_Disable
++#define PPCRecompiler_allocateRange MikanNoJIT_allocateRange
++#define PPCRecompiler_invalidateRange MikanNoJIT_invalidateRange
++#define PPCRecompiler_invalidateRangeFromICBI MikanNoJIT_invalidateRangeFromICBI
++#define PPCRecompiler_isDualMapJITEnabled MikanNoJIT_isDualMapJITEnabled
++#define PPCRecompiler_Init26 MikanNoJIT_Init26
++#define PPCRecompiler_allocateDualMap MikanNoJIT_allocateDualMap
++#define PPCRecompiler_freeDualMap MikanNoJIT_freeDualMap
++#define PPCRecompiler_allocateJitArena MikanNoJIT_allocateJitArena
++#define PPCRecompiler_releaseJitArena MikanNoJIT_releaseJitArena
++#define PPCRecompiler_flushInstructionCache MikanNoJIT_flushInstructionCache
++#define PPCRecompiler_enterRecompilerCode MikanNoJIT_enterRecompilerCode
++#define PPCRecompiler_leaveRecompilerCode_visited MikanNoJIT_leaveRecompilerCode_visited
++#define PPCRecompiler_leaveRecompilerCode_unvisited MikanNoJIT_leaveRecompilerCode_unvisited
++#define PPCRecompiler_recompileIfUnvisited MikanNoJIT_recompileIfUnvisited
++#define PPCRecompiler_attemptEnter MikanNoJIT_attemptEnter
++#define PPCRecompiler_attemptEnterWithoutRecompile MikanNoJIT_attemptEnterWithoutRecompile
++#define PPCRecompiler_enabled MikanNoJIT_enabled
++#define PPCRecompiler_notifyWorkers MikanNoJIT_notifyWorkers
++#define PPCRecompilerImlGen_generateNewEmptyInstruction MikanNoJIT_ImlGen_generateNewEmptyInstruction
++#define PPCRecFunction_t MikanNoJIT_PPCRecFunction_t
++#define ppcRecRange_t MikanNoJIT_ppcRecRange_t
+ #include <boost/container/small_vector.hpp>
+ 
+ #define PPC_REC_CODE_AREA_START		(0x00000000) // lower bound of executable memory area. Recompiler expects this address to be 0
+diff --git a/src/config/LaunchSettings.h b/src/config/LaunchSettings.h
+index 368aea7..20d1f2e 100644
+--- a/src/config/LaunchSettings.h
++++ b/src/config/LaunchSettings.h
+@@ -31,8 +31,10 @@ public:
+ 	static bool ForceMultiCoreInterpreter() { return s_force_multicore_interpreter; }
+ 
+     static bool SetInterpreter(bool interpreter) {
++        // Mikan: interpreter only, always (no recompiler in the build).
++        s_force_interpreter = true;
+         s_force_multicore_interpreter = interpreter;
+-        return s_force_multicore_interpreter;
++        return true;
+     }
+ 
+ 	static std::optional<uint32> GetPersistentId() { return s_persistent_id; }
+@@ -53,7 +55,7 @@ private:
+ 	inline static bool s_enable_gdbstub = false;
+ 	inline static bool s_nsight_mode = false;
+ 
+-	inline static bool s_force_interpreter = false;
++	inline static bool s_force_interpreter = true; // Mikan: no JIT
+ 	inline static bool s_force_multicore_interpreter = false;
+ 
+ 	inline static std::optional<uint32> s_persistent_id{};
+diff --git a/src/main.cpp b/src/main.cpp
+index 7fcada9..ceec5f1 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -31,7 +31,6 @@
+ #include "Cafe/HW/Latte/Renderer/Metal/MetalRenderer.h"
+ #endif
+ 
+-#include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
+ 
+ #include "Cafe/IOSU/legacy/iosu_crypto.h"
+ #include "Cafe/OS/libs/vpad/vpad.h"
+@@ -581,10 +580,7 @@ void CemuRun()
+ }
+ 
+ 
+-bool CemuInitJIT() {
+-    PPCRecompiler_Init26();
+-}
+-
++// Mikan: JIT entry point removed (interpreter only).
+ 
+ void CemuShutdown()
+ {
