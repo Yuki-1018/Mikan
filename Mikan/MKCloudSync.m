@@ -223,7 +223,8 @@ static const unsigned long long MKCloudMaxFileSize = 1024ULL * 1024 * 1024;
     return @[
         @"MKAccentIndex", @"MKControllerOpacity", @"MKControllerScale",
         @"MKPerGameSettings", @"MKAutoStateSave", @"MKPerfOverlay",
-        @"MKRoomUsername",
+        @"MKRoomUsername", @"MKRewindEnabled",
+        @"MKRewindIntervalSeconds", @"MKRewindLengthSeconds",
     ];
 }
 

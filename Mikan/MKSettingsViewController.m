@@ -95,17 +95,18 @@
     self.cloudSettingsObserver = nil;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 7; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 8; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     // 0 system files, 1 auto save, 2 room, 3 online, 4 appearance,
-    // 5 iCloud sync, 6 about
+    // 5 iCloud sync, 6 rewind, 7 about
     return section == 0 ? 2
         : (section == 1 ? 1
         : (section == 3 ? 6
         : (section == 4 ? 3
         : (section == 5 ? 3
-        : (section == 6 ? 2 : 5)))));
+        : (section == 6 ? 3
+        : (section == 7 ? 2 : 5))))));
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -115,6 +116,7 @@
              NSLocalizedString(@"settings.online", nil),
              NSLocalizedString(@"settings.appearance", nil),
              NSLocalizedString(@"settings.cloud", nil),
+             NSLocalizedString(@"settings.rewind", nil),
              NSLocalizedString(@"settings.about", nil)][(NSUInteger)section];
 }
 
@@ -136,6 +138,9 @@
     }
     if (section == 5) {
         return NSLocalizedString(@"settings.cloud.footer", nil);
+    }
+    if (section == 6) {
+        return NSLocalizedString(@"settings.rewind.footer", nil);
     }
     return nil;
 }
@@ -189,7 +194,9 @@
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (indexPath.section == 5) {
         [self configureCloudCell:cell row:indexPath.row];
-    } else if (indexPath.section == 6 && indexPath.row == 1) {
+    } else if (indexPath.section == 6) {
+        [self configureRewindCell:cell row:indexPath.row];
+    } else if (indexPath.section == 7 && indexPath.row == 1) {
         cell.textLabel.text = NSLocalizedString(@"settings.licenses", nil);
         cell.detailTextLabel.text = nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -377,6 +384,80 @@
                   withRowAnimation:UITableViewRowAnimationNone];
 }
 
+// MARK: Rewind
+
+- (void)configureRewindCell:(UITableViewCell *)cell row:(NSInteger)row {
+    if (row == 0) {
+        cell.textLabel.text = NSLocalizedString(@"settings.rewind", nil);
+        cell.detailTextLabel.text = nil;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *toggle = [UISwitch new];
+        toggle.on = MKPrefs.rewindEnabled;
+        [toggle addTarget:self action:@selector(rewindToggled:)
+         forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+        return;
+    }
+    BOOL interval = row == 1;
+    cell.textLabel.text = NSLocalizedString(
+        interval ? @"settings.rewind.interval" : @"settings.rewind.length",
+        nil);
+    cell.detailTextLabel.text = [NSString
+        stringWithFormat:NSLocalizedString(@"settings.seconds", nil),
+                         (long)(interval ? MKPrefs.rewindIntervalSeconds
+                                         : MKPrefs.rewindLengthSeconds)];
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+}
+
+- (void)rewindToggled:(UISwitch *)toggle {
+    [MKPrefs setRewindEnabled:toggle.on];
+    if (!toggle.on) [MKCoreSession.sharedSession clearRewindBuffer];
+}
+
+- (void)rewindRowSelected:(NSInteger)row {
+    BOOL interval = row == 1;
+    NSArray<NSNumber *> *choices =
+        interval ? @[ @1, @2, @5, @10 ] : @[ @15, @30, @60, @120 ];
+    NSInteger current = interval ? MKPrefs.rewindIntervalSeconds
+                                 : MKPrefs.rewindLengthSeconds;
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(
+                                     interval ? @"settings.rewind.interval"
+                                              : @"settings.rewind.length",
+                                     nil)
+                         message:nil
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak MKSettingsViewController *weakSelf = self;
+    for (NSNumber *choice in choices) {
+        NSString *title = [NSString
+            stringWithFormat:@"%@%@",
+                choice.integerValue == current ? @"✓ " : @"　",
+                [NSString stringWithFormat:
+                              NSLocalizedString(@"settings.seconds", nil),
+                              (long)choice.integerValue]];
+        [sheet addAction:[UIAlertAction
+            actionWithTitle:title
+                      style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *a) {
+                        if (interval)
+                            [MKPrefs setRewindIntervalSeconds:choice.integerValue];
+                        else
+                            [MKPrefs setRewindLengthSeconds:choice.integerValue];
+                        [weakSelf.tableView
+                            reloadSections:[NSIndexSet indexSetWithIndex:6]
+                          withRowAnimation:UITableViewRowAnimationNone];
+                    }]];
+    }
+    [sheet addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                  style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(CGRectGetMidX(self.view.bounds),
+                   CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 0 && indexPath.row == 0) {
@@ -400,7 +481,9 @@
         [self accentRowSelected];
     } else if (indexPath.section == 5 && indexPath.row == 2) {
         [MKCloudSync.sharedSync syncNow];
-    } else if (indexPath.section == 6 && indexPath.row == 1) {
+    } else if (indexPath.section == 6 && indexPath.row > 0) {
+        [self rewindRowSelected:indexPath.row];
+    } else if (indexPath.section == 7 && indexPath.row == 1) {
         UIViewController *vc = [UIViewController new];
         vc.title = NSLocalizedString(@"settings.licenses", nil);
         vc.view.backgroundColor = UIColor.systemBackgroundColor;

@@ -4,6 +4,9 @@ static NSString *const MKAccentIndexKey = @"MKAccentIndex";
 static NSString *const MKControllerOpacityKey = @"MKControllerOpacity";
 static NSString *const MKControllerScaleKey = @"MKControllerScale";
 static NSString *const MKPerGameSettingsKey = @"MKPerGameSettings";
+static NSString *const MKRewindEnabledKey = @"MKRewindEnabled";
+static NSString *const MKRewindIntervalKey = @"MKRewindIntervalSeconds";
+static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
 
 @implementation MKPrefs
 
@@ -71,6 +74,37 @@ static NSString *const MKPerGameSettingsKey = @"MKPerGameSettings";
 + (void)setControllerScale:(double)value {
     [NSUserDefaults.standardUserDefaults
         setDouble:MIN(1.2, MAX(0.8, value)) forKey:MKControllerScaleKey];
+}
+
++ (BOOL)rewindEnabled {
+    return [NSUserDefaults.standardUserDefaults boolForKey:MKRewindEnabledKey];
+}
+
++ (void)setRewindEnabled:(BOOL)enabled {
+    [NSUserDefaults.standardUserDefaults setBool:enabled
+                                          forKey:MKRewindEnabledKey];
+}
+
++ (NSInteger)rewindIntervalSeconds {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (![defaults objectForKey:MKRewindIntervalKey]) return 2;
+    return MIN(10, MAX(1, [defaults integerForKey:MKRewindIntervalKey]));
+}
+
++ (void)setRewindIntervalSeconds:(NSInteger)seconds {
+    [NSUserDefaults.standardUserDefaults
+        setInteger:MIN(10, MAX(1, seconds)) forKey:MKRewindIntervalKey];
+}
+
++ (NSInteger)rewindLengthSeconds {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (![defaults objectForKey:MKRewindLengthKey]) return 60;
+    return MIN(120, MAX(15, [defaults integerForKey:MKRewindLengthKey]));
+}
+
++ (void)setRewindLengthSeconds:(NSInteger)seconds {
+    [NSUserDefaults.standardUserDefaults
+        setInteger:MIN(120, MAX(15, seconds)) forKey:MKRewindLengthKey];
 }
 
 + (NSString *)perGameKeyForTitleID:(uint64_t)titleID {

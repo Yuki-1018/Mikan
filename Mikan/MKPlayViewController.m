@@ -605,6 +605,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 @property (nonatomic, assign) BOOL perfOverlay;
 @property (nonatomic, assign) uint64_t titleID;
 @property (nonatomic, assign) BOOL recording;
+@property (nonatomic, strong) NSTimer *rewindTimer;
+@property (nonatomic, strong) UILabel *rewindLabel;
 @end
 
 @implementation MKPlayViewController
@@ -713,6 +715,29 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     threeFingerTap.numberOfTouchesRequired = 3;
     threeFingerTap.cancelsTouchesInView = NO;
     [self.view addGestureRecognizer:threeFingerTap];
+
+    // Rewind: two-finger long-press and hold steps back through the
+    // snapshot buffer (Settings > Rewind). Also in the pause menu,
+    // on the R key, and on an external controller's Home button.
+    UILongPressGestureRecognizer *rewindHold =
+        [[UILongPressGestureRecognizer alloc]
+            initWithTarget:self action:@selector(rewindHoldChanged:)];
+    rewindHold.numberOfTouchesRequired = 2;
+    rewindHold.minimumPressDuration = 0.25;
+    rewindHold.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:rewindHold];
+
+    _rewindLabel = [UILabel new];
+    _rewindLabel.font = [UIFont monospacedDigitSystemFontOfSize:13
+                                                         weight:UIFontWeightSemibold];
+    _rewindLabel.textColor = UIColor.whiteColor;
+    _rewindLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+    _rewindLabel.textAlignment = NSTextAlignmentCenter;
+    _rewindLabel.layer.cornerRadius = 8;
+    _rewindLabel.layer.masksToBounds = YES;
+    _rewindLabel.hidden = YES;
+    _rewindLabel.userInteractionEnabled = NO;
+    [self.view addSubview:_rewindLabel];
 
     __weak MKPlayViewController *weakSelf = self;
     MKCoreSession.sharedSession.onError = ^(NSString *message) {
@@ -900,6 +925,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
 }
 
 - (void)quit {
+    [self stopRewindHold];
     [self savePerGameSettings];
     if (self.recording) {
         self.recording = NO;
@@ -1277,6 +1303,15 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
         bind(pad.buttonMenu, MKButtonStart);
         bind(pad.buttonOptions, MKButtonSelect);
     }
+    // Hold Home to rewind (no 3DS button is mapped to it).
+    __weak MKPlayViewController *weakSelf = self;
+    pad.buttonHome.pressedChangedHandler =
+        ^(GCControllerButtonInput *b, float value, BOOL pressed) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (pressed) [weakSelf startRewindHold];
+                else [weakSelf stopRewindHold];
+            });
+        };
     pad.leftThumbstick.valueChangedHandler =
         ^(GCControllerDirectionPad *dpad, float x, float y) {
             [MKCoreSession.sharedSession setAnalog:0 x:x y:y];
@@ -1309,9 +1344,16 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                                 modifierFlags:0
                                                        action:@selector(keyDown:)]];
     }
+    [commands addObject:[UIKeyCommand keyCommandWithInput:@"r"
+                                            modifierFlags:0
+                                                   action:@selector(keyDown:)]];
     return commands;
 }
 - (void)keyDown:(UIKeyCommand *)command {
+    if ([command.input isEqualToString:@"r"]) {
+        [self rewindStepAndShow];
+        return;
+    }
     // UIKeyCommand has no key-up; pulse the button.
     static NSDictionary<NSString *, NSNumber *> *map;
     static dispatch_once_t once;
@@ -1424,6 +1466,23 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
                                             handler:^(UIAlertAction *a) {
                                                 [weakSelf stateMenuSaving:NO];
                                             }]];
+    if (MKPrefs.rewindEnabled) {
+        MKCoreSession *session = MKCoreSession.sharedSession;
+        NSString *title = session.rewindSnapshotCount > 0
+            ? [NSString stringWithFormat:
+                  NSLocalizedString(@"play.rewindWithSeconds", nil),
+                  (long)lround(session.rewindBufferedSeconds)]
+            : NSLocalizedString(@"play.rewind", nil);
+        UIAlertAction *rewindAction = [UIAlertAction
+            actionWithTitle:title
+                      style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *a) {
+                        resume();
+                        [weakSelf rewindStepAndShow];
+                    }];
+        rewindAction.enabled = session.rewindAvailable;
+        [menu addAction:rewindAction];
+    }
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.speed", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) {
@@ -1667,6 +1726,76 @@ enum { MKTouchNone = -1, MKTouchDpad = 100, MKTouchStick0 = 200, MKTouchStick1 =
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     nav.presentationController.delegate = slots;
     [self presentViewController:nav animated:YES completion:nil];
+}
+
+// MARK: Rewind
+
+- (void)rewindHoldChanged:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan)
+        [self startRewindHold];
+    else if (gesture.state == UIGestureRecognizerStateEnded ||
+             gesture.state == UIGestureRecognizerStateCancelled ||
+             gesture.state == UIGestureRecognizerStateFailed)
+        [self stopRewindHold];
+}
+
+- (void)startRewindHold {
+    if (self.rewindTimer) return;
+    if (![self rewindStepAndShow]) return;
+    __weak MKPlayViewController *weakSelf = self;
+    self.rewindTimer = [NSTimer
+        scheduledTimerWithTimeInterval:0.35
+                               repeats:YES
+                                 block:^(__unused NSTimer *timer) {
+                                     MKPlayViewController *self_ = weakSelf;
+                                     if (!self_) return;
+                                     if (![self_ rewindStepAndShow] &&
+                                         MKCoreSession.sharedSession
+                                                 .rewindSnapshotCount == 0)
+                                         [self_ stopRewindHold];
+                                 }];
+}
+
+- (void)stopRewindHold {
+    [self.rewindTimer invalidate];
+    self.rewindTimer = nil;
+    __weak MKPlayViewController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                 (int64_t)(0.6 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       if (!weakSelf.rewindTimer)
+                           weakSelf.rewindLabel.hidden = YES;
+                   });
+}
+
+/// One step back; shows how much buffer remains. NO when rewind is
+/// off/unavailable (online LLE, Room, Artic) or the buffer is empty.
+- (BOOL)rewindStepAndShow {
+    MKCoreSession *session = MKCoreSession.sharedSession;
+    if (![session rewindStep]) return NO;
+    self.rewindLabel.text = [NSString
+        stringWithFormat:@" %@ ",
+            [NSString stringWithFormat:
+                          NSLocalizedString(@"play.rewindRemaining", nil),
+                          (long)lround(session.rewindBufferedSeconds)]];
+    [self.rewindLabel sizeToFit];
+    CGRect safe = self.view.safeAreaLayoutGuide.layoutFrame;
+    CGSize size = self.rewindLabel.bounds.size;
+    self.rewindLabel.frame = CGRectMake(
+        safe.origin.x + (safe.size.width - size.width) / 2,
+        safe.origin.y + 8, size.width, size.height + 6);
+    self.rewindLabel.hidden = NO;
+    [self.view bringSubviewToFront:self.rewindLabel];
+    if (!self.rewindTimer) {
+        __weak MKPlayViewController *weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                     (int64_t)(1.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+                           if (!weakSelf.rewindTimer)
+                               weakSelf.rewindLabel.hidden = YES;
+                       });
+    }
+    return YES;
 }
 
 - (void)cheatMenu {

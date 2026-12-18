@@ -26,6 +26,19 @@ NS_ASSUME_NONNULL_BEGIN
 + (double)controllerScale;
 + (void)setControllerScale:(double)value;
 
+/// Rewind: periodic in-memory save-state snapshots the player can
+/// step back through. Default off (each snapshot serializes the
+/// whole machine on the emulation thread, a brief hitch, and the
+/// buffer holds up to ~256 MB). Interval 1-10 s (default 2),
+/// buffered length 15-120 s (default 60); the byte cap may shorten
+/// the effective length for games with large states.
++ (BOOL)rewindEnabled;
++ (void)setRewindEnabled:(BOOL)enabled;
++ (NSInteger)rewindIntervalSeconds;
++ (void)setRewindIntervalSeconds:(NSInteger)seconds;
++ (NSInteger)rewindLengthSeconds;
++ (void)setRewindLengthSeconds:(NSInteger)seconds;
+
 /// Per-game play settings keyed by title ID. Returns nil when the
 /// game was never customized; keys: speed (NSNumber), swap and
 /// single (NSNumber BOOL).

@@ -197,3 +197,11 @@
 "settings.cloud.status.error" = "Fehler: %@";
 "settings.cloud.error.quota" = "iCloud-Speicherkontingent überschritten.";
 "settings.cloud.error.generic" = "Synchronisierung fehlgeschlagen. Prüfe deinen iCloud-Speicher und die Verbindung.";
+"settings.rewind" = "Zurückspulen";
+"settings.rewind.footer" = "Hält Save-State-Snapshots im Speicher, während du spielst. Halte zwei Finger (oder Home auf einem Controller, drücke R oder nutze das Pausenmenü), um zurückzugehen. Jeder Snapshot verursacht einen kurzen Ruckler und der Puffer nutzt bis zu etwa 256 MB. Nicht verfügbar mit Online-LLE, in einem Raum oder während der Artic-Einrichtung.";
+"settings.rewind.interval" = "Snapshot-Intervall";
+"settings.rewind.length" = "Pufferlänge";
+"settings.seconds" = "%ld s";
+"play.rewind" = "Zurückspulen";
+"play.rewindWithSeconds" = "Zurückspulen (%ld s)";
+"play.rewindRemaining" = "Zurückspulen: noch %ld s";

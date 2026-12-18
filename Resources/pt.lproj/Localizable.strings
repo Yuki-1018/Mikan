@@ -197,3 +197,11 @@
 "settings.cloud.status.error" = "Erro: %@";
 "settings.cloud.error.quota" = "Cota de armazenamento do iCloud excedida.";
 "settings.cloud.error.generic" = "A sincronização falhou. Verifique seu armazenamento do iCloud e a conexão.";
+"settings.rewind" = "Retroceder";
+"settings.rewind.footer" = "Mantém instantâneos de estado na memória enquanto você joga. Segure com dois dedos (ou segure Home em um controle, pressione R ou use o menu de pausa) para voltar. Cada instantâneo causa uma breve travada e o buffer usa até cerca de 256 MB. Indisponível com LLE online, em uma sala ou durante a configuração Artic.";
+"settings.rewind.interval" = "Intervalo dos instantâneos";
+"settings.rewind.length" = "Duração do buffer";
+"settings.seconds" = "%ld s";
+"play.rewind" = "Retroceder";
+"play.rewindWithSeconds" = "Retroceder (%ld s)";
+"play.rewindRemaining" = "Retroceder: restam %ld s";

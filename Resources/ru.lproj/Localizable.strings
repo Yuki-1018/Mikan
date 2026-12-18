@@ -197,3 +197,11 @@
 "settings.cloud.status.error" = "Ошибка: %@";
 "settings.cloud.error.quota" = "Превышена квота хранилища iCloud.";
 "settings.cloud.error.generic" = "Синхронизация не удалась. Проверьте хранилище iCloud и соединение.";
+"settings.rewind" = "Перемотка назад";
+"settings.rewind.footer" = "Хранит снимки состояния в памяти во время игры. Удерживайте два пальца (или Home на контроллере, нажмите R или используйте меню паузы), чтобы вернуться назад. Каждый снимок вызывает краткую задержку, а буфер использует до примерно 256 МБ. Недоступно при онлайн-LLE, в комнате или во время настройки Artic.";
+"settings.rewind.interval" = "Интервал снимков";
+"settings.rewind.length" = "Длина буфера";
+"settings.seconds" = "%ld с";
+"play.rewind" = "Перемотка назад";
+"play.rewindWithSeconds" = "Перемотка назад (%ld с)";
+"play.rewindRemaining" = "Перемотка: осталось %ld с";

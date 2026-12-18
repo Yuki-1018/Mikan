@@ -197,3 +197,11 @@
 "settings.cloud.status.error" = "错误：%@";
 "settings.cloud.error.quota" = "iCloud 存储空间已满。";
 "settings.cloud.error.generic" = "同步失败。请检查 iCloud 存储空间和网络连接。";
+"settings.rewind" = "倒带";
+"settings.rewind.footer" = "游玩时在内存中保留即时存档快照。双指长按（或长按手柄的 Home 键、按 R 键、使用暂停菜单）即可后退。每张快照会造成短暂卡顿，缓冲区最多使用约 256 MB。启用在线 LLE、加入房间或 Artic 设置期间不可用。";
+"settings.rewind.interval" = "快照间隔";
+"settings.rewind.length" = "缓冲区长度";
+"settings.seconds" = "%ld 秒";
+"play.rewind" = "倒带";
+"play.rewindWithSeconds" = "倒带（%ld 秒）";
+"play.rewindRemaining" = "倒带：剩余 %ld 秒";

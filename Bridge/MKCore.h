@@ -124,6 +124,23 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 - (MKStateSlotStatus)stateSlotStatus:(NSInteger)slot;
 - (nullable NSDate *)stateDateForSlot:(NSInteger)slot;
 - (nullable UIImage *)stateThumbnailForSlot:(NSInteger)slot;
+/// Rewind: while enabled in Settings, the emulation thread keeps a
+/// ring buffer of save-state snapshots (core SaveStateBuffer) taken
+/// every MKPrefs.rewindIntervalSeconds, covering up to
+/// MKPrefs.rewindLengthSeconds and at most ~256 MB; oldest snapshots
+/// drop first. rewindStep loads the newest snapshot and discards it
+/// (and anything newer), so holding the rewind control steps further
+/// back each time; new snapshots then record the new timeline.
+/// Unavailable while online LLE is enabled, in a Room, or under the
+/// Artic loader — save states do not work there, so none are taken.
+@property (nonatomic, readonly) BOOL rewindSupported;
+@property (nonatomic, readonly) BOOL rewindAvailable;
+@property (nonatomic, readonly) NSInteger rewindSnapshotCount;
+@property (nonatomic, readonly) NSTimeInterval rewindBufferedSeconds;
+/// Step back one snapshot. NO when unavailable or another state
+/// operation is in flight.
+- (BOOL)rewindStep;
+- (void)clearRewindBuffer;
 /// Latest perf snapshot (updated ~2x/s): speed (1=full), gameFps,
 /// frametimeMs, gpuMs, swapMs, factor (resolution multiplier).
 @property (nonatomic, readonly) NSDictionary<NSString *, id> *perfStats;

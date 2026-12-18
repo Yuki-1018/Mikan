@@ -3,6 +3,7 @@
 
 NSString *const MKCoreDidStopNotification = @"MKCoreDidStopNotification";
 #import "MKLibrary.h"
+#import "MKPrefs.h"
 #import "MKSaveArchive.h"
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
@@ -11,6 +12,7 @@ NSString *const MKCoreDidStopNotification = @"MKCoreDidStopNotification";
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -643,6 +645,8 @@ void PrepareUserDirectory() {
 @property (nonatomic, assign) BOOL running;
 @property (nonatomic, assign) uint64_t titleID;
 - (void)saveNextAutoState;
+- (void)serviceRewindOnEmuThread;
+- (BOOL)rewindBlocked;
 @end
 
 @implementation MKCoreSession {
@@ -685,6 +689,19 @@ void PrepareUserDirectory() {
     std::atomic<int> _pendingFactor; // governor -> emu thread, 0 = none
     CGSize _pixelSize;
     BOOL _portrait;
+    // Rewind ring buffer (see MKCore.h). Snapshots are whole-machine
+    // CST buffers from Core::System::SaveStateBuffer, taken and
+    // loaded only on the emulation thread at RunLoop slice
+    // boundaries; the mutex only guards the container itself so the
+    // UI can read counts from the main thread.
+    std::mutex _rewindMutex;
+    std::deque<NSData*> _rewindSnapshots;
+    std::deque<double> _rewindTimes; // steady-clock seconds
+    size_t _rewindBytes;
+    std::atomic<bool> _rewindLoadPending;
+    std::atomic<bool> _rewindCaptureFailed;
+    std::atomic<bool> _rewindArtic;
+    double _nextRewindCapture; // emu thread only; 0 = unset
 }
 
 - (instancetype)init {
@@ -714,6 +731,19 @@ void PrepareUserDirectory() {
         _perfFactor = 0;
         _currentFactor = 0;
         _pendingFactor = 0;
+        _rewindBytes = 0;
+        _rewindLoadPending = false;
+        _rewindCaptureFailed = false;
+        _rewindArtic = false;
+        _nextRewindCapture = 0;
+        // The buffer is the largest discretionary allocation in the
+        // app; under memory pressure drop the oldest half instead of
+        // letting the system kill the process.
+        [NSNotificationCenter.defaultCenter
+            addObserver:self
+               selector:@selector(rewindMemoryWarning)
+                   name:UIApplicationDidReceiveMemoryWarningNotification
+                 object:nil];
     }
     return self;
 }
@@ -767,6 +797,12 @@ void PrepareUserDirectory() {
     _loaded = false;
     _stateOpPending = false;
     _screenshotPending = false;
+    [self clearRewindBuffer];
+    _rewindLoadPending = false;
+    _rewindCaptureFailed = false;
+    // Artic loader: SupportsSaveStates() is false, so no snapshots.
+    _rewindArtic = [bootPath hasPrefix:@"articin"];
+    _nextRewindCapture = 0;
     self.running = YES;
     self.titleID = [MKCoreSession titleIDForGameURL:[NSURL fileURLWithPath:bootPath]];
 
@@ -1009,6 +1045,11 @@ void PrepareUserDirectory() {
                         self_->_currentFactor = pending;
                         self_->_perfFactor = pending;
                     }
+                    // Rewind snapshot capture / step-back load, on
+                    // the emu thread at a slice boundary under the
+                    // core mutex (LoadStateBuffer destroys/recreates
+                    // gpu/dsp/kernel like LoadState does).
+                    [self_ serviceRewindOnEmuThread];
                     // Perf sampling on the emu thread ~2Hz: the sole
                     // consumer of GetAndResetPerfStats, feeding both
                     // the overlay atomics and the governor.
@@ -1136,6 +1177,8 @@ void PrepareUserDirectory() {
     if (_emuThread.joinable()) _emuThread.join();
     _window.reset();
     self.running = NO;
+    [self clearRewindBuffer];
+    _rewindLoadPending = false;
     for (auto& button : State().buttons) button = false;
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter
@@ -1398,6 +1441,7 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
         _stateOpPending = false;
         return fail(@"state.error.busy");
     }
+    [self clearRewindBuffer]; // recorded future no longer follows
     // LoadState runs synchronously inside RunLoop once async ops drain;
     // clear the guard when the core reports no pending operation (the
     // emu loop also clears it on ErrorSavestate).
@@ -1420,6 +1464,191 @@ static MKStateSlotStatus StateSlotStatus(uint64_t titleID, NSInteger slot,
         if (s) s->_stateOpPending = false;
     });
     return YES;
+}
+
+// ---------------------------------------------------------------- rewind
+// Ring buffer of in-memory CST snapshots. Capture and load run on
+// the emulation thread (serviceRewindOnEmuThread, called at RunLoop
+// slice boundaries under _coreAccessMutex); everything else only
+// touches the container under _rewindMutex.
+static double RewindNow() {
+    return std::chrono::duration<double>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+// Hard memory bound regardless of configured length: a 3DS state is
+// typically 5-40 MB compressed, so this still holds minutes of
+// snapshots for most games and never grows without limit.
+static const size_t kRewindMaxBytes = 256 * 1024 * 1024;
+
+- (BOOL)rewindBlocked {
+    // Save states do not work with online LLE (Settings > Online
+    // footer says so), in a Room (core LoadState throws while
+    // connected), or under the Artic loader. Take no snapshots then,
+    // rather than recording states that cannot be loaded.
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults boolForKey:@"MKLLEApplets"] ||
+        [defaults boolForKey:@"MKOnlineLLEModules"])
+        return YES;
+    if (_rewindArtic.load()) return YES;
+    if (self.roomState != MKRoomStateIdle) return YES;
+    return NO;
+}
+
+- (BOOL)rewindSupported {
+    return _loaded.load() && !self.rewindBlocked;
+}
+
+- (NSInteger)rewindSnapshotCount {
+    std::lock_guard<std::mutex> lock(_rewindMutex);
+    return (NSInteger)_rewindSnapshots.size();
+}
+
+- (NSTimeInterval)rewindBufferedSeconds {
+    std::lock_guard<std::mutex> lock(_rewindMutex);
+    if (_rewindTimes.empty()) return 0;
+    double span = _rewindTimes.back() - _rewindTimes.front();
+    return span + (double)MKPrefs.rewindIntervalSeconds;
+}
+
+- (BOOL)rewindAvailable {
+    return MKPrefs.rewindEnabled && self.rewindSupported &&
+           self.rewindSnapshotCount > 0;
+}
+
+- (void)clearRewindBuffer {
+    std::lock_guard<std::mutex> lock(_rewindMutex);
+    _rewindSnapshots.clear();
+    _rewindTimes.clear();
+    _rewindBytes = 0;
+}
+
+- (void)rewindMemoryWarning {
+    std::lock_guard<std::mutex> lock(_rewindMutex);
+    while (_rewindSnapshots.size() > 1 &&
+           _rewindBytes > kRewindMaxBytes / 2) {
+        _rewindBytes -= _rewindSnapshots.front().length;
+        _rewindSnapshots.pop_front();
+        _rewindTimes.pop_front();
+    }
+}
+
+- (BOOL)rewindStep {
+    if (!self.rewindAvailable) return NO;
+    bool expected = false;
+    if (!_stateOpPending.compare_exchange_strong(expected, true))
+        return NO;
+    _screenshotPending = false;
+    _rewindLoadPending = true;
+    return YES;
+}
+
+/// Emulation thread only, _coreAccessMutex held, game loaded.
+- (void)serviceRewindOnEmuThread {
+    if (_rewindLoadPending.exchange(false)) {
+        if (self.rewindBlocked) {
+            // Joined a Room / enabled online LLE since the request:
+            // loading now would desync multiplayer. Drop the buffer.
+            [self clearRewindBuffer];
+            _stateOpPending = false;
+            return;
+        }
+        NSData* snapshot = nil;
+        {
+            std::lock_guard<std::mutex> lock(_rewindMutex);
+            if (!_rewindSnapshots.empty()) {
+                snapshot = _rewindSnapshots.back();
+                _rewindBytes -= snapshot.length;
+                _rewindSnapshots.pop_back();
+                _rewindTimes.pop_back();
+            }
+        }
+        BOOL loaded = NO;
+        NSString* failure = nil;
+        if (snapshot) {
+            try {
+                std::vector<u8> buffer((const u8*)snapshot.bytes,
+                                       (const u8*)snapshot.bytes +
+                                           snapshot.length);
+                loaded = Core::System::GetInstance().LoadStateBuffer(
+                    std::move(buffer));
+                if (!loaded)
+                    failure = NSLocalizedString(@"state.error.failed", nil);
+            } catch (const std::exception& e) {
+                failure = [NSString stringWithUTF8String:e.what()];
+            } catch (...) {
+                failure = NSLocalizedString(@"state.error.failed", nil);
+            }
+        }
+        _stateOpPending = false;
+        // Next snapshot one interval after the rewound moment, so
+        // the buffer records the new timeline from here.
+        _nextRewindCapture =
+            RewindNow() + (double)MKPrefs.rewindIntervalSeconds;
+        if (failure) {
+            __weak MKCoreSession* weakSelf = self;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                MKCoreSession* session = weakSelf;
+                if (session && session.onStateError)
+                    session.onStateError(failure);
+            });
+        }
+        return;
+    }
+
+    double now = RewindNow();
+    // Fast path: most slices are not due. Config/blocked checks
+    // (NSUserDefaults, room state) run at most once per interval,
+    // or 1 Hz while disabled/blocked.
+    if (_nextRewindCapture != 0 && now < _nextRewindCapture) return;
+    double interval = (double)MKPrefs.rewindIntervalSeconds;
+    if (_nextRewindCapture == 0) {
+        _nextRewindCapture = now + interval;
+        return;
+    }
+    if (!MKPrefs.rewindEnabled || _rewindCaptureFailed.load() ||
+        _stateOpPending.load() || self.rewindBlocked) {
+        _nextRewindCapture = now + 1.0;
+        return;
+    }
+    _nextRewindCapture = now + interval;
+    auto& system = Core::System::GetInstance();
+    if (!system.GetAppLoader().SupportsSaveStates()) {
+        _rewindCaptureFailed = true; // e.g. Artic; never retry
+        return;
+    }
+    std::vector<u8> buffer;
+    try {
+        buffer = system.SaveStateBuffer();
+    } catch (const std::exception& e) {
+        // One failure (loader without states, serialization error)
+        // disables capture for this session instead of hitching
+        // every interval; the game itself keeps running.
+        NSLog(@"Mikan3D rewind: snapshot failed, disabling capture: %s",
+              e.what());
+        _rewindCaptureFailed = true;
+        return;
+    } catch (...) {
+        _rewindCaptureFailed = true;
+        return;
+    }
+    if (buffer.empty()) return;
+    NSData* snapshot = [NSData dataWithBytes:buffer.data()
+                                      length:buffer.size()];
+    double length = (double)MKPrefs.rewindLengthSeconds;
+    size_t maxCount = (size_t)std::max(1.0, std::ceil(length / interval)) + 1;
+    std::lock_guard<std::mutex> lock(_rewindMutex);
+    _rewindSnapshots.push_back(snapshot);
+    _rewindTimes.push_back(now);
+    _rewindBytes += snapshot.length;
+    while (_rewindSnapshots.size() > 1 &&
+           (_rewindSnapshots.size() > maxCount ||
+            _rewindBytes > kRewindMaxBytes ||
+            now - _rewindTimes.front() > length + interval)) {
+        _rewindBytes -= _rewindSnapshots.front().length;
+        _rewindSnapshots.pop_front();
+        _rewindTimes.pop_front();
+    }
 }
 
 - (void)setSpeedMultiplier:(double)multiplier {

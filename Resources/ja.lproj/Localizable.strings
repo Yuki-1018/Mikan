@@ -197,3 +197,11 @@
 "settings.cloud.status.error" = "エラー: %@";
 "settings.cloud.error.quota" = "iCloudストレージの容量を超えています。";
 "settings.cloud.error.generic" = "同期に失敗しました。iCloudの空き容量と接続を確認してください。";
+"settings.rewind" = "巻き戻し";
+"settings.rewind.footer" = "プレイ中にステートセーブのスナップショットをメモリに保持します。2本指で長押し（またはコントローラーのHome長押し、Rキー、ポーズメニュー）で巻き戻せます。スナップショットごとに一瞬の引っかかりがあり、バッファは最大約256MB使います。オンラインLLE使用中、ルーム接続中、Articセットアップ中は利用できません。";
+"settings.rewind.interval" = "スナップショット間隔";
+"settings.rewind.length" = "バッファの長さ";
+"settings.seconds" = "%ld秒";
+"play.rewind" = "巻き戻し";
+"play.rewindWithSeconds" = "巻き戻し（%ld秒）";
+"play.rewindRemaining" = "巻き戻し: 残り%ld秒";

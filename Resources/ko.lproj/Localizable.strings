@@ -197,3 +197,11 @@
 "settings.cloud.status.error" = "오류: %@";
 "settings.cloud.error.quota" = "iCloud 저장 공간이 부족합니다.";
 "settings.cloud.error.generic" = "동기화에 실패했습니다. iCloud 저장 공간과 연결을 확인하세요.";
+"settings.rewind" = "되감기";
+"settings.rewind.footer" = "플레이 중 스테이트 세이브 스냅샷을 메모리에 보관합니다. 두 손가락으로 길게 누르거나(컨트롤러 Home 길게 누르기, R 키, 일시정지 메뉴) 뒤로 이동할 수 있습니다. 스냅샷마다 짧은 끊김이 있으며 버퍼는 최대 약 256MB를 사용합니다. 온라인 LLE 사용 중, 룸 접속 중, Artic 설정 중에는 사용할 수 없습니다.";
+"settings.rewind.interval" = "스냅샷 간격";
+"settings.rewind.length" = "버퍼 길이";
+"settings.seconds" = "%ld초";
+"play.rewind" = "되감기";
+"play.rewindWithSeconds" = "되감기(%ld초)";
+"play.rewindRemaining" = "되감기: %ld초 남음";

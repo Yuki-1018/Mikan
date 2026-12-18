@@ -197,3 +197,11 @@
 "settings.cloud.status.error" = "錯誤：%@";
 "settings.cloud.error.quota" = "iCloud 儲存空間已滿。";
 "settings.cloud.error.generic" = "同步失敗。請檢查 iCloud 儲存空間和網路連線。";
+"settings.rewind" = "倒帶";
+"settings.rewind.footer" = "遊玩時在記憶體中保留即時存檔快照。雙指長按（或長按控制器 Home 鍵、按 R 鍵、使用暫停選單）即可後退。每張快照會造成短暫卡頓，緩衝區最多使用約 256 MB。啟用線上 LLE、加入房間或 Artic 設定期間無法使用。";
+"settings.rewind.interval" = "快照間隔";
+"settings.rewind.length" = "緩衝區長度";
+"settings.seconds" = "%ld 秒";
+"play.rewind" = "倒帶";
+"play.rewindWithSeconds" = "倒帶（%ld 秒）";
+"play.rewindRemaining" = "倒帶：剩餘 %ld 秒";
