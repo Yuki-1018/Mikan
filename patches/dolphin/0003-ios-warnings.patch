@@ -1,13 +1,15 @@
-Mikan: do not fail Dolphin iOS build on format/deprecation warnings
+Mikan: do not fail Dolphin build on format/deprecation warnings
 
 --- a/Makefile
 +++ b/Makefile
-@@ -152,7 +152,7 @@
-    endif
-    CC      = cc -arch arm64 -isysroot $(IOSSDK)
-    CXX     = c++ -arch arm64 -isysroot $(IOSSDK)
--   FLAGS   += $(MINVER_FLAG) -DIPHONEOS
-+   FLAGS   += $(MINVER_FLAG) -DIPHONEOS -Wno-error=format -Wno-error=deprecated-declarations
-    LDFLAGS += $(MINVER_FLAG)
-    LIBS += -framework CoreFoundation -framework Foundation -framework IOKit -lobjc -lresolv
+@@ -267,8 +267,8 @@
+    LDFLAGS += -fsanitize=$(SANITIZER)
+ endif
  
+-CFLAGS   := $(FLAGS) $(CFLAGS)
+-CXXFLAGS := $(FLAGS) $(CXXFLAGS)
++CFLAGS   := $(FLAGS) $(CFLAGS) -Wno-error=format -Wno-error=deprecated-declarations
++CXXFLAGS := $(FLAGS) $(CXXFLAGS) -Wno-error=format -Wno-error=deprecated-declarations
+ LDFLAGS  += $(fpic) $(SHARED)
+ 
+ # ----------------------------------------------------------------------------
