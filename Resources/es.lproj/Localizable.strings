@@ -269,3 +269,7 @@
 "retro.cheats" = "Cheats";
 "retro.cheatImport" = "Import cheat file (.cht)";
 "retro.swapAB" = "Swap A/B (JP/US)";
+"retro.netplayHost" = "Host netplay (Player 1)";
+"retro.netplayJoin" = "Join netplay (Player 2)";
+"retro.netplayAddress" = "Enter the host IP address. Both players need the same game.";
+"retro.netplayFailed" = "Netplay connection failed";

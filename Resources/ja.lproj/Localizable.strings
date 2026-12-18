@@ -269,3 +269,7 @@
 "retro.cheats" = "チート";
 "retro.cheatImport" = "チートファイルを取り込む (.cht)";
 "retro.swapAB" = "A/B入れ替え（日本/海外仕様）";
+"retro.netplayHost" = "ネットプレイをホスト（1P）";
+"retro.netplayJoin" = "ネットプレイに参加（2P）";
+"retro.netplayAddress" = "ホストのIPアドレスを入力してください。同じゲームが必要です。";
+"retro.netplayFailed" = "ネットプレイ接続に失敗しました";

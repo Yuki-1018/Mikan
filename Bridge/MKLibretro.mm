@@ -7,6 +7,12 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
 
 // Minimal libretro ABI declarations (the API is a stable C interface;
 // only the entry points and structs this host uses are declared).
@@ -156,6 +162,9 @@ static MKLibretroSession *g_activeSession = nil;
     NSData *_gameData;
     NSMutableDictionary<NSString *, NSString *> *_options;
     NSLock *_coreLock; // serializes core calls vs the run loop
+    int _netSocket;
+    BOOL _netplayHost;
+    std::atomic<uint32_t> _remoteButtons;
 }
 - (BOOL)environment:(unsigned)cmd data:(void *)data;
 - (void)videoRefresh:(const void *)data width:(unsigned)w height:(unsigned)h pitch:(size_t)pitch;
@@ -198,6 +207,7 @@ static void logTrampoline(int, const char *, ...) {}
         _coreLock = [NSLock new];
         _options = [NSMutableDictionary dictionary];
         _stop = false; _paused = false; _speed = 1.0; _buttons = 0;
+        _netSocket = -1; _remoteButtons = 0;
         for (int i = 0; i < 4; i++) _analog[i] = 0;
         _framesPerSecond = 60.0;
         _sampleRate = 48000.0;
@@ -287,6 +297,7 @@ static void logTrampoline(int, const char *, ...) {}
     _api.set_input_state(inputStateTrampoline);
     _api.init();
     _api.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+    _api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
 
     retro_system_info info{};
     _api.get_system_info(&info);
@@ -325,6 +336,19 @@ static void logTrampoline(int, const char *, ...) {}
                 next = std::chrono::steady_clock::now();
                 continue;
             }
+            if (session->_netSocket >= 0) {
+                // Lockstep: send local mask, wait for the peer's mask.
+                // Both sides advance one frame per exchange, keeping
+                // deterministic cores in sync without state transfer.
+                uint32_t local = htonl(session->_buttons.load());
+                uint32_t remote = 0;
+                if (send(session->_netSocket, &local, 4, 0) != 4 ||
+                    recv(session->_netSocket, &remote, 4, MSG_WAITALL) != 4) {
+                    session->_netSocket = -1; // peer left; continue solo
+                } else {
+                    session->_remoteButtons = ntohl(remote);
+                }
+            }
             [session->_coreLock lock];
             session->_api.run();
             [session->_coreLock unlock];
@@ -345,6 +369,7 @@ static void logTrampoline(int, const char *, ...) {}
 }
 
 - (void)stop {
+    if (_netSocket >= 0) { shutdown(_netSocket, SHUT_RDWR); close(_netSocket); _netSocket = -1; }
     if (!_running) return;
     _stop = true;
     if (_thread.joinable()) _thread.join();
@@ -519,14 +544,81 @@ static void logTrampoline(int, const char *, ...) {}
 }
 
 - (int16_t)inputStatePort:(unsigned)port device:(unsigned)device index:(unsigned)index id:(unsigned)id {
-    if (port != 0) return 0;
     if (device == RETRO_DEVICE_JOYPAD) {
-        if (id == 256) return (int16_t)_buttons.load(); // RETRO_DEVICE_ID_JOYPAD_MASK
-        return (_buttons.load() >> id) & 1;
+        uint32_t mask;
+        if (_netSocket >= 0) {
+            BOOL localIsPlayer1 = _netplayHost;
+            mask = ((port == 0) == localIsPlayer1) ? _buttons.load() : _remoteButtons.load();
+        } else {
+            if (port != 0) return 0;
+            mask = _buttons.load();
+        }
+        if (id == 256) return (int16_t)mask; // RETRO_DEVICE_ID_JOYPAD_MASK
+        return (mask >> id) & 1;
     }
+    if (port != 0) return 0;
     if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2)
         return _analog[index * 2 + id].load();
     return 0;
+}
+
+
+- (BOOL)netplayActive { return _netSocket >= 0; }
+
+- (BOOL)hostNetplayOnPort:(uint16_t)port error:(NSError **)error {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    int yes = 1;
+    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = INADDR_ANY;
+    addr.sin_port = htons(port);
+    if (bind(listener, (sockaddr *)&addr, sizeof(addr)) != 0 ||
+        listen(listener, 1) != 0) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:10 userInfo:@{
+            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
+        close(listener);
+        return NO;
+    }
+    _netSocket = accept(listener, nullptr, nullptr);
+    close(listener);
+    if (_netSocket < 0) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:11 userInfo:@{
+            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
+        return NO;
+    }
+    int noDelay = 1;
+    setsockopt(_netSocket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
+    _netplayHost = YES;
+    return YES;
+}
+
+- (BOOL)joinNetplayAtHost:(NSString *)host port:(uint16_t)port error:(NSError **)error {
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *result = nullptr;
+    NSString *portString = [NSString stringWithFormat:@"%u", port];
+    if (getaddrinfo(host.UTF8String, portString.UTF8String, &hints, &result) != 0) {
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:12 userInfo:@{
+            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
+        return NO;
+    }
+    _netSocket = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
+    BOOL ok = _netSocket >= 0 &&
+        connect(_netSocket, result->ai_addr, result->ai_addrlen) == 0;
+    freeaddrinfo(result);
+    if (!ok) {
+        if (_netSocket >= 0) close(_netSocket);
+        _netSocket = -1;
+        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:13 userInfo:@{
+            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
+        return NO;
+    }
+    int noDelay = 1;
+    setsockopt(_netSocket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
+    _netplayHost = NO;
+    return YES;
 }
 
 @end

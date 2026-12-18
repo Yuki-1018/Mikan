@@ -51,6 +51,14 @@ typedef NS_ENUM(NSInteger, MKRetroButton) {
 - (void)applyCheatCode:(NSString *)code enabled:(BOOL)enabled index:(NSUInteger)index;
 - (void)resetGame;
 
+/// Lockstep netplay (RetroArch-style input exchange): both sides run the
+/// same game locally and exchange joypad masks every frame, so Player 2+
+/// can join online. Host is Player 1, joiner is Player 2. Call before
+/// startWithError. Returns NO with an error if the connection fails.
+- (BOOL)hostNetplayOnPort:(uint16_t)port error:(NSError **)error;
+- (BOOL)joinNetplayAtHost:(NSString *)host port:(uint16_t)port error:(NSError **)error;
+@property (nonatomic, readonly) BOOL netplayActive;
+
 @end
 
 NS_ASSUME_NONNULL_END

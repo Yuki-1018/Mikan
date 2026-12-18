@@ -376,6 +376,31 @@
             [d setBool:![d boolForKey:@"MKRetroSwapAB"] forKey:@"MKRetroSwapAB"];
             weakSelf.session.paused = NO;
         }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.netplayHost", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf restartWithNetplayHost:YES address:nil];
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.netplayJoin", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            UIAlertController *prompt = [UIAlertController
+                alertControllerWithTitle:NSLocalizedString(@"retro.netplayJoin", nil)
+                message:NSLocalizedString(@"retro.netplayAddress", nil)
+                preferredStyle:UIAlertControllerStyleAlert];
+            [prompt addTextFieldWithConfigurationHandler:^(UITextField *field) {
+                field.placeholder = @"192.168.1.10";
+                field.keyboardType = UIKeyboardTypeDecimalPad;
+            }];
+            [prompt addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.ok", nil)
+                style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *act) {
+                    [weakSelf restartWithNetplayHost:NO
+                        address:prompt.textFields.firstObject.text];
+                }]];
+            [prompt addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *act) {
+                    weakSelf.session.paused = NO;
+                }]];
+            [weakSelf presentViewController:prompt animated:YES completion:nil];
+        }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.reset", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [weakSelf.session resetGame];
@@ -571,6 +596,36 @@
         [NSUserDefaults.standardUserDefaults setObject:
             NSStringFromCGPoint(button.center) forKey:key];
     }
+}
+
+
+- (void)restartWithNetplayHost:(BOOL)host address:(NSString *)address {
+    // Netplay is lockstep from frame 0, so the game restarts with the
+    // connection established before the core loads.
+    [self.session stop];
+    self.session = [[MKLibretroSession alloc] initWithSystem:self.system gameURL:self.gameURL];
+    __weak typeof(self) weakSelf = self;
+    self.session.onFrame = ^(NSData *bgra, NSUInteger w, NSUInteger h) {
+        [weakSelf presentFrame:bgra width:w height:h];
+    };
+    self.session.onAudio = ^(NSData *pcm, NSUInteger frames) {
+        [weakSelf enqueueAudio:pcm];
+    };
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error = nil;
+        BOOL connected = host
+            ? [weakSelf.session hostNetplayOnPort:55435 error:&error]
+            : [weakSelf.session joinNetplayAtHost:address port:55435 error:&error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!connected) {
+                [weakSelf startSession];
+                return;
+            }
+            NSError *startError = nil;
+            if ([weakSelf.session startWithError:&startError])
+                [weakSelf loadCheats];
+        });
+    });
 }
 
 - (void)quit {

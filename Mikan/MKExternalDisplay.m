@@ -3,6 +3,10 @@
 #import "MKPrefs.h"
 #import <QuartzCore/QuartzCore.h>
 
+@interface MKExternalDisplay ()
+- (void)externalViewDidLayout:(UIView *)view;
+@end
+
 @interface MKExternalViewController : UIViewController
 @property (nonatomic, strong) UILabel *placeholderLabel;
 @end
