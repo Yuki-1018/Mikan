@@ -2,9 +2,12 @@
 
 Researched and partially integrated 2026-12-18. Honest status first:
 **Wii U is wired up but not yet built or device-verified in Mikan.**
-The core build is opt-in (`MIKAN_BUILD_WIIU=1`) and the system only
-appears in-app if the `melocafe` framework was actually produced —
-the same rule as Dolphin GC/Wii. No fake core claims to run games.
+CI now builds the core on every push (`MIKAN_BUILD_WIIU=1`, user
+approved; `workflow_dispatch` input `build_wiiu` defaults on too),
+and a build failure is fatal — the same rule as Dolphin GC/Wii — so
+Wii U cannot silently disappear from an IPA that should contain it.
+The system only appears in-app if the `melocafe` framework was
+actually produced. No fake core claims to run games.
 
 ## MeloCafe findings (stossy11/MeloCafe @ 37ef752d78127ebd67f2ca1c89db9e2f79fac485)
 
@@ -61,36 +64,79 @@ the same rule as Dolphin GC/Wii. No fake core claims to run games.
   stacked, landscape primary + secondary), swap TV/GamePad, GamePad
   touch layout (dpad, ABXY, L/R/ZL/ZR, -/+, two sticks), menu with
   quit and the no-save-states note. Strings in all 11 languages.
-- `scripts/fetch-cores.sh` / `build-cores.sh`: pinned fetch + build,
-  opt-in via `MIKAN_BUILD_WIIU=1` (CI: workflow_dispatch input
-  `build_wiiu`). Applies `patches/melocafe/0001-no-jit.patch`, builds
-  with `ENABLE_APPSTORE=ON`, audits the binary for
-  PPCRecompiler/CemuInitJIT/BackendAArch64/xbyak symbols and discards
-  it if any appear; failure is non-fatal (Wii U omitted).
+- `scripts/fetch-cores.sh` / `build-cores.sh`: pinned fetch + build
+  (`MIKAN_BUILD_WIIU=1`; CI enables it on push). Fetch pulls only the
+  submodules the core uses (not xbyak_aarch64; vcpkg in full, never
+  shallow, so manifest baseline resolution does not unshallow
+  mid-configure) and drops upstream's bundled MoltenVK.xcframework.
+  Build applies `patches/melocafe/*.patch`, builds with
+  `ENABLE_APPSTORE=ON` and code signing disabled (a CMake-generated
+  framework otherwise requires a development team in CI), and audits
+  the binary for PPCRecompiler/CemuInitJIT/BackendAArch64/xbyak
+  symbols, non-system dylib dependencies, and the bridge symbols
+  MKCemu resolves; any failure is fatal. vcpkg ports are
+  binary-cached in CI (`.vcpkg-binary-cache`, saved even on failure)
+  and vcpkg buildtrees/packages/downloads are kept out of the cached
+  core tree.
 - `patches/melocafe/0001-no-jit.patch`: removes all Espresso
-  recompiler sources + AArch64 backend + xbyak from the build, forces
-  interpreter in LaunchSettings and the scheduler, deletes the JIT
-  entry point, and stubs the recompiler API surface as renamed
-  `MikanNoJIT_*` no-ops (attempt-enter falls back to the interpreter).
+  recompiler sources + AArch64 backend + xbyak from the build
+  (including the `xbyak_aarch64` link, which would otherwise fail
+  once the subdirectory is gone), forces interpreter in
+  LaunchSettings and the scheduler, deletes the JIT entry point,
+  and stubs the recompiler API surface as renamed `MikanNoJIT_*`
+  no-ops (attempt-enter falls back to the interpreter).
+- `patches/melocafe/0002-ios-build.patch`: LTO off (upstream forces
+  monolithic LTO; too slow/memory-heavy for CI), vcpkg arm64-ios
+  triplet Release-only, explicit Apple frameworks for the statically
+  linked SDL3, and MoltenVK from the host app: upstream would
+  otherwise `find_library` a macOS Homebrew `libMoltenVK.dylib` into
+  the iOS core, and its loader only dlopens bare
+  `libMoltenVK.dylib`/`MoltenVK.framework/MoltenVK`. Mikan statically
+  links MoltenVK and exports `vkGetInstanceProcAddr`, so the loader
+  falls back to `RTLD_DEFAULT` and fetches the remaining global
+  Vulkan commands through it.
 - CI JIT audit extended with the Wii U patterns.
-- `Resources/WiiU.entitlements`: memory entitlements to merge for a
-  Wii U-enabled signed build (not in the default entitlements;
-  signing without the capability would fail).
+- Memory entitlements merged into `Resources/Mikan.entitlements`
+  (`increased-memory-limit` + `extended-virtual-addressing`, kept as
+  reference in `Resources/WiiU.entitlements`). A signed build needs
+  both capabilities on the App ID / provisioning profile, like
+  iCloud; resign tools that cannot grant them strip them.
+- File-backed guest RAM (upstream GuestSwap) in `Bridge/MKCemu.mm`:
+  a preallocated 4 GiB `MAP_SHARED` temp-file mapping offered via
+  `offer_donated_memory` before `CemuInitialize`, opt-in via the
+  `guestSwapEnabled` user default (upstream's key), default off.
 
 ## Blockers / not done (in order)
 
 1. **Core build unverified.** The MeloCafe tree was inspected as text
-   only in this pass; it has not been compiled in Mikan CI yet.
-   Expected friction: vcpkg build time/size in CI (60 min timeout),
-   MoltenVK linkage for the forced Vulkan renderer, SDL3 packaging,
-   and link errors from core files referencing recompiler internals
-   beyond the stubbed API. First step: run CI with `build_wiiu=true`
-   and iterate on the log. (The patch was generated against the
-   pinned tree's file contents but not compile-tested.)
-2. **RAM donor extension not ported** (needs an app-extension target
-   in the build + signing). Without it, rely on the memory
-   entitlement + upstream file-backed guest memory.
-3. **Memory entitlement not in default signing** (see above).
+   only in this pass; it has not been compiled in Mikan CI yet. The
+   known likely failures are preemptively fixed (xbyak link, code
+   signing, LTO, vcpkg shallow/baseline + Debug+Release double
+   build + binary cache + cache-key flag separation, 120 min
+   timeout on Wii U builds, macOS MoltenVK linkage, SDL3
+   frameworks), but compile/link errors from core files referencing
+   recompiler internals beyond the stubbed API, or vcpkg port
+   failures on the arm64-ios triplet, can only be found by the
+   first CI run. Iterate on that log; vcpkg per-port log tails are
+   printed on failure.
+2. **RAM donor extension not ported.** Upstream's donor is an
+   ExtensionKit appex (`MeloCafeMemoryHelper`, deployment target
+   iOS 26.0, empty entitlements) bound to a host-specific extension
+   point (`com.stossy11.MeloCafe` / `RamDonor`, EnhancedSecurity);
+   the app side spawns it repeatedly, takes 256 MiB purgeable
+   chunks over XPC shmem, remaps them into a 4 GiB region, and
+   offers it via `offer_donated_memory`. Porting is feasible but
+   not a drop-in: Mikan's app is a CMake/Ninja build with no app
+   extension target, so it needs a Swift ExtensionKit target
+   (Xcode project generation or manual appex bundle assembly in
+   CI), host identifier changed to Mikan's bundle id, embedding
+   under `PlugIns/`, and signing/resign handling (sideload tools
+   often strip or reject appexes, and it only helps on iOS 26+).
+   Until then: memory entitlement + opt-in file-backed guest RAM
+   (above) + upstream's sparse-reservation fallback.
+3. **Signed-build capabilities** (see above): Increased Memory
+   Limit + Extended Virtual Addressing must be enabled on the App
+   ID before a signed/TestFlight build will sign.
 4. Device verification: rendering, GamePad touch coordinate space,
    controller bridge, audio, quit/restart (Cemu may not restart
    in-process; the load error covers it), performance on A15.

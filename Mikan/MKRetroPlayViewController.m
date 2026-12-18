@@ -420,6 +420,13 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
         [self stickAtCenter:CGPointMake(96, base + 196) rightStick:NO];
         if (![sys isEqualToString:@"psp"])
             [self stickAtCenter:CGPointMake(W - 96, base + 196) rightStick:YES];
+        if ([sys isEqualToString:@"ps2"]) {
+            // DualShock 2 stick clicks (L3/R3), beside each stick.
+            [self buttonWithTitle:@"L3" retroButton:MKRetroButtonL3
+                            frame:CGRectMake(18, base + 150, 48, 36)];
+            [self buttonWithTitle:@"R3" retroButton:MKRetroButtonR3
+                            frame:CGRectMake(W - 66, base + 150, 48, 36)];
+        }
     } else if (n64) {
         // N64: analog stick left-center, A/B, C-button diamond, Z trigger.
         [self stickAtCenter:CGPointMake(96, base + 120) rightStick:NO];
@@ -595,6 +602,9 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
         [s setButton:MKRetroButtonRight pressed:gamepad.dpad.right.pressed];
         [s setButton:MKRetroButtonStart pressed:gamepad.buttonMenu.pressed];
         [s setButton:MKRetroButtonSelect pressed:gamepad.buttonOptions.pressed];
+        // Stick clicks (DualShock 2 L3/R3 on PS2; harmless elsewhere).
+        [s setButton:MKRetroButtonL3 pressed:gamepad.leftThumbstickButton.pressed];
+        [s setButton:MKRetroButtonR3 pressed:gamepad.rightThumbstickButton.pressed];
         [s setAnalogX:gamepad.leftThumbstick.xAxis.value
                     y:-gamepad.leftThumbstick.yAxis.value rightStick:NO];
         [s setAnalogX:gamepad.rightThumbstick.xAxis.value
@@ -644,7 +654,25 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     }
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.cheats", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
-            [weakSelf showCheats];
+            if (weakSelf.system.isPS2) {
+                // ARMSX2's retro_cheat_set is a no-op upstream; PS2
+                // cheats are .pnach files the core loads itself from
+                // Documents/Systems/ps2/system/pcsx2/cheats/. Say so
+                // instead of showing a .cht UI that would do nothing.
+                UIAlertController *note = [UIAlertController
+                    alertControllerWithTitle:NSLocalizedString(@"retro.cheats", nil)
+                    message:NSLocalizedString(@"retro.ps2Cheats", nil)
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [note addAction:[UIAlertAction
+                    actionWithTitle:NSLocalizedString(@"common.ok", nil)
+                    style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *act) {
+                        weakSelf.session.paused = NO;
+                    }]];
+                [weakSelf presentViewController:note animated:YES completion:nil];
+            } else {
+                [weakSelf showCheats];
+            }
         }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.swapAB", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
@@ -652,6 +680,11 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
             [d setBool:![d boolForKey:@"MKRetroSwapAB"] forKey:@"MKRetroSwapAB"];
             weakSelf.session.paused = NO;
         }]];
+    // PS2: no lockstep netplay (core is multi-threaded, states are
+    // ~68 MiB, native online is DEV9) and no rewind (upstream reports
+    // rewind unsupported; serialize size exceeds the host ring cap).
+    // Offering either would be a control that does nothing.
+    if (!self.system.isPS2) {
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.netplayHost", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [weakSelf restartWithNetplayHost:YES address:nil];
@@ -677,6 +710,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 }]];
             [weakSelf presentViewController:prompt animated:YES completion:nil];
         }]];
+    } // !isPS2 (netplay)
     if (self.session.discCount > 1) {
         for (NSUInteger disc = 0; disc < self.session.discCount; disc++) {
             NSString *title = [NSString stringWithFormat:
@@ -689,6 +723,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 }]];
         }
     }
+    if (!self.system.isPS2) {
     [menu addAction:[UIAlertAction
         actionWithTitle:NSLocalizedString(weakSelf.session.rewindEnabled
             ? @"retro.rewindOff" : @"retro.rewindOn", nil)
@@ -704,6 +739,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 weakSelf.session.paused = NO;
             }]];
     }
+    } // !isPS2 (rewind)
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.filter", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             NSUserDefaults *d = NSUserDefaults.standardUserDefaults;

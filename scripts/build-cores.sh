@@ -144,55 +144,155 @@ if [ ! -f Frameworks/dolphin.framework/dolphin ]; then
     package dolphin "$dylib"
 fi
 
-# --- ARMSX2 (PS2) EXPERIMENTAL, opt-in core-build experiment ---
-# Builds upstream's iOS core libraries only; no embeddable framework
-# or bridge exists yet, so nothing is packaged and PS2 does not
-# appear in-app. Non-fatal, and the log says so plainly.
-if [ "${MIKAN_BUILD_PS2:-0}" = "1" ] && [ -d ThirdParty/Cores/armsx2 ]; then
-    echo "::warning::ARMSX2 fetched for core-build experiment; no embeddable PS2 core yet, PS2 omitted"
-    ls ThirdParty/Cores/armsx2/platforms/ios/scripts/ || true
+# --- ARMSX2 (PS2) EXPERIMENTAL, opt-in (MIKAN_BUILD_PS2=1) ---
+# Upstream libretro core (pcsx2-libretro, ENABLE_LIBRETRO) built for
+# iOS arm64 following upstream's own Apple-embedded recipe
+# (.gitlab-ci.yml .core-defs-apple-embedded): static dependencies via
+# build-dependencies-embedded.sh, root CMake, USE_VULKAN=OFF (Metal GS
+# on Apple; no MoltenVK dylib), deployment target 17.4 (upstream's;
+# the app itself targets 17.0, so a packaged core would raise the
+# effective floor for PS2 only -- revisit before shipping).
+#
+# Two gates before anything is packaged, both currently closed, so
+# PS2 stays hidden in-app (MKSystemRegistry hides absent frameworks):
+#  1. Interpreter-only: upstream is JIT-first (EE/IOP/VU recompilers
+#     + vixl + VIF dynarec + SW-GS code generators). Mikan's rule is
+#     compile-time exclusion + symbol audit, never a runtime toggle,
+#     so packaging requires patches/armsx2/0001-no-jit.patch (removes
+#     pcsx2/arm64 recompiler sources and forces interpreter config;
+#     see docs/PS2.md for the exact surface) AND a clean audit below.
+#  2. Presentation: with USE_VULKAN=OFF and no OpenGL on Apple, the
+#     libretro frontend has no HW context to present through and
+#     falls back to Null GS (placeholder frame). Packaging requires
+#     patches/armsx2/0002-presentation.patch (software-frame or Metal
+#     presentation into the libretro host). Shipping the placeholder
+#     as a playable PS2 would be a fake core.
+# Until both patches exist this section still builds the core (when
+# opted in) so CI surfaces upstream breakage early, audits it, and
+# then deliberately does not package it. Failure is non-fatal.
+if [ "${MIKAN_BUILD_PS2:-0}" = "1" ] && [ ! -f Frameworks/armsx2.framework/armsx2 ] \
+        && [ -d ThirdParty/Cores/armsx2 ]; then
+    (
+        set -e
+        apply_patches ThirdParty/Cores/armsx2 armsx2
+        cd ThirdParty/Cores/armsx2
+        if [ ! -d .deps/include/SDL3 ]; then
+            APPLE_PLATFORM=ios APPLE_DEPLOYMENT_TARGET=17.4 \
+                ./.github/workflows/scripts/macos/build-dependencies-embedded.sh \
+                "$(pwd)/.deps"
+        fi
+        cd "$ROOT"
+        cmake -S ThirdParty/Cores/armsx2 -B build-cores/armsx2 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
+            -DCMAKE_OSX_SYSROOT="$SDK" \
+            -DCMAKE_SYSTEM_PROCESSOR=arm64 \
+            -DCMAKE_PREFIX_PATH="$ROOT/ThirdParty/Cores/armsx2/.deps" \
+            -DCMAKE_FIND_ROOT_PATH="$ROOT/ThirdParty/Cores/armsx2/.deps" \
+            -DCMAKE_MACOSX_BUNDLE=OFF \
+            -DENABLE_LIBRETRO=ON \
+            -DENABLE_QT_UI=OFF -DENABLE_SDL_FRONTEND=OFF \
+            -DENABLE_GSRUNNER=OFF -DENABLE_TESTS=OFF \
+            -DENABLE_RECOMPILER_TEST_HOOKS=OFF \
+            -DUSE_VULKAN=OFF -DX11_API=OFF -DWAYLAND_API=OFF \
+            -DDISABLE_ADVANCE_SIMD=TRUE \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+        cmake --build build-cores/armsx2 --target pcsx2-libretro \
+            --parallel "$JOBS"
+    ) && dylib="$(find build-cores/armsx2 -name 'armsx2_libretro*.dylib' | head -1)" \
+        && [ -n "$dylib" ] \
+        && if nm "$dylib" 2>/dev/null | grep -qiE 'recCpu|psxRec|CpuMicroVU|microVU|vixl|iR5900|iR3000A|Vif_Dynarec|CodeGenerator'; then
+               echo "::warning::ARMSX2 core contains recompiler/JIT symbols (expected until patches/armsx2/0001-no-jit.patch lands); not packaging"
+               false
+           elif [ ! -e patches/armsx2/0002-presentation.patch ]; then
+               echo "::warning::ARMSX2 core built and JIT-audit clean, but no presentation patch (patches/armsx2/0002-presentation.patch); PS2 would show a placeholder frame, not packaging"
+               false
+           else
+               package armsx2 "$dylib"
+           fi \
+        || echo "::warning::ARMSX2 experimental core not packaged (build failure or gates above); PS2 omitted"
 fi
 
-# --- MeloCafe (Wii U) EXPERIMENTAL, opt-in (MIKAN_BUILD_WIIU=1) ---
+# --- MeloCafe (Wii U), MIKAN_BUILD_WIIU=1 (CI: on push) ---
 # Direct Cemu-fork core built as a framework (BUILD_HEADLESS_DYLIB is
 # forced on iOS upstream), Metal + Vulkan/MoltenVK renderers, vcpkg
 # arm64-ios triplet. Mikan patches (patches/melocafe/) remove the PPC
-# recompiler/JIT sources; the produced binary is audited for JIT
-# symbols and discarded if any are present. Failure is non-fatal:
-# Wii U simply does not appear in the app. See docs/WIIU.md for the
-# known blockers (vcpkg build time, MoltenVK linkage, memory
-# entitlement, RAM-donor app extension not yet ported).
-if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/melocafe ] \
-        && [ -d ThirdParty/Cores/melocafe ]; then
-    (
+# recompiler/JIT and fix the iOS CI build (LTO off, vcpkg Release
+# only, SDL3 frameworks, host-provided MoltenVK). The produced binary
+# is audited for JIT symbols, non-system dylib dependencies, and the
+# bridge symbols MKCemu resolves. Failure is FATAL when Wii U is
+# enabled, like Dolphin GC/Wii: Wii U must never silently disappear
+# from a build that claims to include it. See docs/WIIU.md.
+if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/melocafe ]; then
+    [ -d ThirdParty/Cores/melocafe ] || {
+        echo "melocafe: tree missing; run scripts/fetch-cores.sh with MIKAN_BUILD_WIIU=1" >&2
+        exit 1
+    }
+    apply_patches ThirdParty/Cores/melocafe melocafe
+    # vcpkg: binary-cache the built ports (CI caches this directory)
+    # and keep buildtrees/packages/downloads out of the fetched tree,
+    # which the CI cores cache carries (they are gigabytes).
+    mkdir -p "$ROOT/.vcpkg-binary-cache" "$ROOT/build-cores/melocafe-vcpkg"
+    export VCPKG_BINARY_SOURCES="${VCPKG_BINARY_SOURCES:-clear;files,$ROOT/.vcpkg-binary-cache,readwrite}"
+    export VCPKG_DOWNLOADS="$ROOT/build-cores/melocafe-vcpkg/downloads"
+    if ! (
         set -e
-        cd ThirdParty/Cores/melocafe
-        for patch in "$ROOT"/patches/melocafe/*.patch; do
-            [ -e "$patch" ] || continue
-            if git apply --check "$patch" 2>/dev/null; then
-                git apply "$patch"
-                echo "melocafe: applied $(basename "$patch")"
-            elif git apply --reverse --check "$patch" 2>/dev/null; then
-                echo "melocafe: $(basename "$patch") already applied"
-            else
-                echo "melocafe: patch $(basename "$patch") does not apply" >&2
-                exit 1
-            fi
+        # Xcode generator (upstream's iOS path). CODE_SIGNING_ALLOWED=NO
+        # is required: a CMake-generated framework target otherwise
+        # fails in CI with "Signing for 'Cemu' requires a development
+        # team". CONFIGURATION_TYPES=Release matches the Release-only
+        # vcpkg triplet (no Debug imported locations are generated).
+        cmake -S ThirdParty/Cores/melocafe -B build-cores/melocafe -G Xcode \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CONFIGURATION_TYPES=Release \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+            -DCMAKE_OSX_SYSROOT="$SDK" \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="" \
+            -DVCPKG_INSTALL_OPTIONS="--x-buildtrees-root=$ROOT/build-cores/melocafe-vcpkg/buildtrees;--x-packages-root=$ROOT/build-cores/melocafe-vcpkg/packages" \
+            -DENABLE_APPSTORE=ON -DENABLE_SDL=ON \
+            -DENABLE_DISCORD_RPC=OFF -DENABLE_HIDAPI=OFF -DENABLE_LIBUSB=OFF \
+            -DENABLE_CUBEB=OFF -DENABLE_WXWIDGETS=OFF
+        cmake --build build-cores/melocafe --config Release --parallel "$JOBS"
+    ); then
+        echo "melocafe: configure/build failed" >&2
+        # vcpkg port failures hide the real error in per-port logs.
+        for log in "$ROOT"/build-cores/melocafe-vcpkg/buildtrees/*/*-err.log \
+                   "$ROOT"/build-cores/melocafe-vcpkg/buildtrees/*/*-out.log; do
+            [ -f "$log" ] || continue
+            echo "--- tail of $log" >&2
+            tail -n 30 "$log" >&2
         done
-    ) && cmake -S ThirdParty/Cores/melocafe -B build-cores/melocafe -G Xcode \
-        -DCMAKE_SYSTEM_NAME=iOS \
-        -DCMAKE_OSX_ARCHITECTURES=arm64 \
-        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
-        -DCMAKE_OSX_SYSROOT="$SDK" \
-        -DENABLE_APPSTORE=ON -DENABLE_SDL=ON \
-        -DENABLE_DISCORD_RPC=OFF -DENABLE_HIDAPI=OFF -DENABLE_LIBUSB=OFF \
-        && cmake --build build-cores/melocafe --config Release --parallel "$JOBS" \
-        && dylib="$(find build-cores/melocafe ThirdParty/Cores/melocafe/bin \
-            -path '*Cemu.framework/Cemu' -o -name 'libCemu*.dylib' 2>/dev/null | head -1)" \
-        && [ -n "$dylib" ] \
-        && ! nm "$dylib" 2>/dev/null | grep -qiE 'PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak' \
-        && package melocafe "$dylib" \
-        || echo "::warning::MeloCafe experimental core failed to build or failed the JIT audit; Wii U omitted"
+        exit 1
+    fi
+    dylib="$(find build-cores/melocafe -path '*Cemu.framework/Cemu' -type f | head -1)"
+    [ -n "$dylib" ] || { echo "melocafe: no Cemu.framework binary produced" >&2; exit 1; }
+    if nm "$dylib" 2>/dev/null | grep -qiE 'PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak'; then
+        echo "melocafe: JIT symbols present, refusing to package" >&2
+        exit 1
+    fi
+    # Only system libraries may be linked: a macOS Homebrew MoltenVK or
+    # a dynamic SDL3 would make the framework unloadable on device.
+    bad_deps="$(otool -L "$dylib" | tail -n +2 | awk '{print $1}' \
+        | grep -vE '^(/System/Library/|/usr/lib/|@rpath/Cemu\.framework/Cemu$)' || true)"
+    if [ -n "$bad_deps" ]; then
+        echo "melocafe: non-system dylib dependencies, refusing to package:" >&2
+        echo "$bad_deps" >&2
+        exit 1
+    fi
+    for sym in _CemuInitialize _CemuLoadFile _CemuLoadTitle _CemuRun \
+               _CemuShutdown _SetInterpreter _offer_donated_memory; do
+        nm -gU "$dylib" 2>/dev/null | grep -q " $sym\$" || {
+            echo "melocafe: bridge symbol $sym missing, refusing to package" >&2
+            exit 1
+        }
+    done
+    package melocafe "$dylib"
 fi
 
 ls -lh Frameworks/*/ | head -40

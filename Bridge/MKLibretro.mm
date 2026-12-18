@@ -288,6 +288,39 @@ static void logTrampoline(int, const char *, ...) {}
         [NSFileManager.defaultManager createDirectoryAtURL:u
                                withIntermediateDirectories:YES attributes:nil error:nil];
     }
+    if (self.system.isPS2) {
+        // ARMSX2 (pcsx2-libretro) roots everything under
+        // <system dir>/pcsx2/: bios/ (user-supplied PS2 BIOS dump,
+        // required), resources/ (GameIndex.yaml + shaders from a
+        // matching ARMSX2 build, required unless embedded at build
+        // time), memcards/ (Mcd001.ps2/Mcd002.ps2, core-managed),
+        // cheats/ (.pnach files; retro_cheat_set is a no-op upstream),
+        // inis/ (core settings). Create the layout up front so the
+        // user can place files via Files app before first boot.
+        NSURL *pcsx2 = [[dir URLByAppendingPathComponent:@"system" isDirectory:YES]
+            URLByAppendingPathComponent:@"pcsx2" isDirectory:YES];
+        for (NSString *sub in @[@"bios", @"resources", @"memcards", @"cheats", @"inis"]) {
+            [NSFileManager.defaultManager
+                createDirectoryAtURL:[pcsx2 URLByAppendingPathComponent:sub isDirectory:YES]
+                withIntermediateDirectories:YES attributes:nil error:nil];
+        }
+        NSURL *readme = [pcsx2 URLByAppendingPathComponent:@"README.txt"];
+        if (![NSFileManager.defaultManager fileExistsAtPath:readme.path]) {
+            [@"PlayStation 2 (ARMSX2, experimental, interpreter only)\n"
+             @"\n"
+             @"Mikan includes no BIOS, games, or copyrighted files.\n"
+             @"Place your own files here:\n"
+             @"  bios/      PS2 BIOS dump from your own console (required)\n"
+             @"  resources/ GameIndex.yaml and shaders from a matching\n"
+             @"             ARMSX2 build (required unless embedded)\n"
+             @"  memcards/  memory cards (Mcd001.ps2 / Mcd002.ps2),\n"
+             @"             created and managed by the core\n"
+             @"  cheats/    .pnach cheat files for the running game\n"
+             @"  inis/      core settings (managed by the core)\n"
+                writeToURL:readme atomically:YES
+                  encoding:NSUTF8StringEncoding error:nil];
+        }
+    }
     return dir;
 }
 - (NSString *)gameBaseName {
@@ -641,6 +674,13 @@ static void logTrampoline(int, const char *, ...) {}
             return YES;
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
             return YES;
+        case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+            // We accept SET_CORE_OPTIONS_V2 definitions (below) and
+            // answer GET_VARIABLE from our defaults table; cores that
+            // ask (ARMSX2) then register categorised options instead
+            // of the legacy flat list.
+            *(unsigned *)data = 2;
+            return YES;
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
@@ -896,7 +936,9 @@ static void logTrampoline(int, const char *, ...) {}
                   @"swanstation_CPU_FastmemMode": @"Disabled",
                   @"swanstation_GPU_Renderer": @"Software",
                   @"swanstation_GPU_ResolutionScale": @"1"},
-        @"psp": @{@"ppsspp_cpu_core": @"IR JIT",
+        // PPSSPP libretro values are "JIT" / "IR JIT" / "Interpreter";
+        // Mikan is interpreter-only, so never select a JIT-named core.
+        @"psp": @{@"ppsspp_cpu_core": @"Interpreter",
                   @"ppsspp_backend": @"opengl",
                   @"ppsspp_internal_resolution": @"960x544"},
         // parallel-gx1 option values: cpu_core "5" = CachedInterpreter
@@ -910,8 +952,20 @@ static void logTrampoline(int, const char *, ...) {}
                   @"dolphin_renderer": @"Hardware",
                   @"dolphin_dsp_jit": @"disabled",
                   @"dolphin_dsp_hle": @"enabled"},
-        @"ps2": @{@"pcsx2_cpu_core": @"Interpreter",
-                  @"pcsx2_renderer": @"Software"},
+        // ARMSX2 libretro core options (pcsx2-libretro/Main.cpp at the
+        // pinned commit). There is no CPU-core option: interpreter-only
+        // is a build-time property (recompilers excluded, see
+        // docs/PS2.md), never a runtime toggle. Software GS at native
+        // resolution is the only renderer this host can present today
+        // (the core's Vulkan/GL paths need a shared HW context; the
+        // iOS build has neither). VU1 thread off: MTVU assumes the VU1
+        // recompiler. Cheats on so .pnach files in cheats/ load.
+        @"ps2": @{@"armsx2_renderer": @"Software",
+                  @"armsx2_upscale": @"1x",
+                  @"armsx2_fast_boot": @"enabled",
+                  @"armsx2_cheats": @"enabled",
+                  @"armsx2_vu1_thread": @"off",
+                  @"armsx2_ee_cycle_rate": @"100%"},
         @"nds": @{@"melonds_jit_enable": @"disabled",
                   @"melonds_opengl_renderer": @"disabled"},
     };

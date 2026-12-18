@@ -267,6 +267,7 @@
 "library.filter" = "Filter by system";
 "library.allSystems" = "All systems";
 "retro.cheats" = "Cheats";
+"retro.ps2Cheats" = "PS2 cheats are .pnach files. Place them in Documents/Systems/ps2/system/pcsx2/cheats/ and restart the game.";
 "retro.cheatImport" = "Import cheat file (.cht)";
 "retro.swapAB" = "Swap A/B (JP/US)";
 "retro.netplayHost" = "Host netplay (Player 1)";
@@ -283,3 +284,10 @@
 "wiiu.loadFailed" = "No se pudo iniciar este título de Wii U. Los títulos cifrados necesitan tu propio keys.txt en Documents/Systems/wiiu y muchos juegos requieren el permiso de memoria ampliada (experimental).";
 "wiiu.swapScreens" = "Cambiar TV / GamePad";
 "wiiu.noSaveStates" = "Wii U no tiene estados guardados; usa las partidas del juego (mlc01).";
+"settings.general" = "General";
+"settings.systems" = "Por sistema";
+"settings.systems.footer" = "Ajustes de cada sistema. No necesitas cambiar nada para jugar.";
+"settings.appearance.row" = "Apariencia";
+"settings.system.core" = "Núcleo";
+"settings.system.fileTypes" = "Tipos de archivo";
+"settings.system.autoFooter" = "Este sistema funciona con ajustes automáticos elegidos por velocidad y estabilidad. No hay nada que configurar.";

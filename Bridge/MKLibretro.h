@@ -14,8 +14,12 @@ typedef NS_ENUM(NSInteger, MKRetroButton) {
 };
 
 /// Host for one libretro core (embedded framework, dlopen'ed) running one
-/// game. Software-rendered cores only for now; hardware-render cores
-/// (N64/PSP/GC/Wii/PS2/Wii U) get a Metal/MoltenVK context in stage 2/3.
+/// game. Software frames plus a GLES3 HW-render FBO (N64/PSP/GC/Wii).
+/// PS2 (ARMSX2) reuses this host: its core options, disk control,
+/// save states and DualShock 2 input are libretro-native, but its
+/// Vulkan/GL presentation is refused here (no shared HW context), so
+/// packaging is gated on a software/Metal presentation path in the
+/// core (docs/PS2.md). Wii U is a direct core, not libretro.
 /// Handles: video frames (BGRA), audio (48 kHz resampled by the sink),
 /// joypad + analog input, save RAM persistence, save states, cheats,
 /// core options, and per-system save/state/system directories.

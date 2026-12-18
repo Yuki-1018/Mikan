@@ -9,7 +9,17 @@
 
      The CI unsigned IPA and sideload/LiveContainer resigns do not
      carry them; MKCloudSync detects that (no ubiquity identity /
-     container) and reports Unavailable instead of failing. -->
+     container) and reports Unavailable instead of failing.
+
+     The two kernel memory keys at the bottom are for the Wii U
+     (MeloCafe) core, merged from Resources/WiiU.entitlements now
+     that CI builds the core on push: most titles need the increased
+     memory limit (and extended virtual addressing) or jetsam kills
+     the app. A signed build therefore needs the Increased Memory
+     Limit and Extended Virtual Addressing capabilities enabled on
+     the App ID / provisioning profile, like iCloud above; resign
+     tools that cannot grant them strip them and Wii U titles may
+     be killed for memory. See docs/WIIU.md. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.developer.icloud-services</key>
@@ -26,5 +36,9 @@
 	</array>
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)com.yuki1018.mikan</string>
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
+	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
+	<true/>
 </dict>
 </plist>

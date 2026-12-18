@@ -46,22 +46,42 @@ git -C ThirdParty/Cores/ppsspp submodule update --init --depth 1 --recursive
 # JitArm64 (patches/dolphin/); see docs/JITLESS.md.
 fetch dolphin https://github.com/libretro/parallel-gx1 694f9c5b1ebc1fc92205cf883da1832a9167ea78
 
-# Wii U experimental: MeloCafe (stossy11's Cemu fork, MPL-2.0), direct
-# core (not libretro), interpreter only. OPT-IN: only fetched when
-# MIKAN_BUILD_WIIU=1, because the tree + vcpkg submodules are large and
-# the iOS build is not yet verified in Mikan CI (see docs/WIIU.md).
-# Without it the app ships without Wii U, never with a fake core.
+# Wii U: MeloCafe (stossy11's Cemu fork, MPL-2.0), direct core (not
+# libretro), interpreter only. Fetched when MIKAN_BUILD_WIIU=1 (CI
+# enables it on push; see docs/WIIU.md). Without it the app ships
+# without Wii U, never with a fake core.
 if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ]; then
     fetch melocafe https://github.com/stossy11/MeloCafe 37ef752d78127ebd67f2ca1c89db9e2f79fac485
-    git -C ThirdParty/Cores/melocafe submodule update --init --depth 1 --recursive
+    # Submodules the core build actually uses, shallow. xbyak_aarch64
+    # is deliberately not fetched: patches/melocafe/ removes the JIT.
+    git -C ThirdParty/Cores/melocafe submodule update --init --depth 1 \
+        dependencies/ZArchive dependencies/cubeb \
+        dependencies/Vulkan-Headers dependencies/imgui \
+        dependencies/metal-cpp
+    # vcpkg must NOT be shallow: manifest mode needs the pinned
+    # builtin-baseline commit from its history, and upstream CMake
+    # otherwise unshallows it mid-configure (a full-history fetch
+    # inside the build step). Fetch it in full here, once; the CI
+    # cores cache then carries it.
+    git -C ThirdParty/Cores/melocafe submodule update --init \
+        dependencies/vcpkg
+    # The upstream SwiftUI app bundles a prebuilt MoltenVK.xcframework
+    # (~hundreds of MB) that the core build never uses; Mikan provides
+    # MoltenVK from the host app. Drop it so the CI cache stays small.
+    rm -rf ThirdParty/Cores/melocafe/MeloCafe/MeloCafe/Depedencies
 fi
 
-# PS2 experimental: ARMSX2 (GPL-3.0, PCSX2 ARM64) interpreter fallback.
-# OPT-IN (MIKAN_BUILD_PS2=1): upstream is a full iOS app (SwiftUI +
-# ObjC bridge), not an embeddable framework core, so there is no
-# framework to dlopen yet; this fetch only enables core-build
-# experiments. PS2 is not registered in-app until a real embeddable
-# interpreter-only core exists. Play! is rejected (JIT-only playable).
+# PS2 experimental: ARMSX2 (GPL-3.0, PCSX2 ARM64 fork). Upstream now
+# ships a libretro core (pcsx2-libretro/, ENABLE_LIBRETRO) and an
+# iOS/tvOS embedded build recipe (.gitlab-ci.yml +
+# build-dependencies-embedded.sh), so MKLibretro is the bridge; the
+# standalone iOS app (platforms/ios) is not used. OPT-IN
+# (MIKAN_BUILD_PS2=1): the core is JIT-first upstream and its iOS
+# presentation path is unfinished, so build-cores.sh builds/audits it
+# non-fatally and only packages armsx2.framework once Mikan's
+# interpreter-only + presentation patches exist (docs/PS2.md). PS2 is
+# registered in-app but hidden unless that framework is present.
+# Play! is rejected (JIT-only playable).
 if [ "${MIKAN_BUILD_PS2:-0}" = "1" ]; then
     fetch armsx2 https://github.com/ARMSX2/ARMSX2 82ebc6e67e0362784e031b786cef1c755de454fb
     git -C ThirdParty/Cores/armsx2 submodule update --init --depth 1 --recursive || true

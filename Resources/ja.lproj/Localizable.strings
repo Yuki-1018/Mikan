@@ -267,6 +267,7 @@
 "library.filter" = "機種で絞り込み";
 "library.allSystems" = "すべての機種";
 "retro.cheats" = "チート";
+"retro.ps2Cheats" = "PS2のチートは.pnachファイルです。Documents/Systems/ps2/system/pcsx2/cheats/ に置いて、ゲームを再起動してください。";
 "retro.cheatImport" = "チートファイルを取り込む (.cht)";
 "retro.swapAB" = "A/B入れ替え（日本/海外仕様）";
 "retro.netplayHost" = "ネットプレイをホスト（1P）";
@@ -283,3 +284,10 @@
 "wiiu.loadFailed" = "このWii Uタイトルを開始できませんでした。暗号化タイトルには自分で用意したkeys.txt（Documents/Systems/wiiu）が必要で、多くのゲームでは increased-memory-limit 権限も必要です（実験的対応）。";
 "wiiu.swapScreens" = "TV / GamePad 切替";
 "wiiu.noSaveStates" = "Wii Uにステートセーブはありません。ゲーム内セーブ（mlc01に保存）を使ってください。";
+"settings.general" = "一般";
+"settings.systems" = "ゲーム機ごと";
+"settings.systems.footer" = "機種ごとの設定です。ふだんは変更しなくても遊べます。";
+"settings.appearance.row" = "見た目";
+"settings.system.core" = "コア";
+"settings.system.fileTypes" = "対応ファイル";
+"settings.system.autoFooter" = "この機種は、速度と安定性を考えた自動設定で動きます。設定する項目はありません。";

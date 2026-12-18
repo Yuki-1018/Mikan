@@ -1,0 +1,116 @@
+Mikan: iOS CI build fixes for MeloCafe (no behavior change to emulation)
+
+- LTO off: upstream forces monolithic LTO for Release/Xcode, which is
+  the slowest and most memory-hungry part of the link on CI runners.
+- vcpkg arm64-ios triplet builds Release only (CI builds Release;
+  building every port twice doubles the vcpkg phase).
+- SDL3 is linked statically from vcpkg; link the Apple frameworks it
+  needs explicitly instead of relying on its CMake config to do so.
+- Never link a macOS Homebrew MoltenVK dylib into the iOS core (the
+  find_library PATHS are macOS paths). On iOS the host app provides
+  MoltenVK: Mikan statically links it and exports
+  vkGetInstanceProcAddr, so the Vulkan loader falls back to
+  RTLD_DEFAULT and fetches the remaining global commands through it.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -90,6 +90,6 @@
+ 
+-# enable link time optimization for release builds
+-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
++# Mikan: LTO off (monolithic LTO link is too slow/memory-heavy for CI).
++set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
++set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF)
+ 
+ if (MSVC)
+@@ -112,5 +112,5 @@
+ if(CMAKE_GENERATOR STREQUAL "Xcode")
+ 	set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY XCODE_STARTUP_PROJECT CemuBin)
+-	# YES selects monolithic LTO in Xcode; YES_THIN selects ThinLTO.
+-	set(CMAKE_XCODE_ATTRIBUTE_LLVM_LTO "$<IF:$<CONFIG:Release,RelWithDebInfo>,YES,NO>")
++	# Mikan: no LTO in CI (see above).
++	set(CMAKE_XCODE_ATTRIBUTE_LLVM_LTO "NO")
+ endif()
+--- a/src/Cafe/CMakeLists.txt
++++ b/src/Cafe/CMakeLists.txt
+@@ -603,5 +603,5 @@
+ target_compile_options(CemuCafe PRIVATE "$<$<CONFIG:Release,RelWithDebInfo>:-O3>")
+-set_property(TARGET CemuCafe PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+-set_property(TARGET CemuCafe PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
++set_property(TARGET CemuCafe PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
++set_property(TARGET CemuCafe PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF)
+ 
+ cemu_use_precompiled_header(CemuCafe)
+--- a/triplets/arm64-ios.cmake
++++ b/triplets/arm64-ios.cmake
+@@ -3,3 +3,5 @@
+ set(VCPKG_LIBRARY_LINKAGE static)
+ set(VCPKG_CMAKE_SYSTEM_NAME iOS)
+ set(VCPKG_OSX_DEPLOYMENT_TARGET "15.0")
++# Mikan: Release only (CI builds Release; halves the vcpkg phase).
++set(VCPKG_BUILD_TYPE release)
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -107,5 +107,21 @@
+ 	set_source_files_properties(gui/uikit/EmulatedUSBDevices.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+ 	target_link_libraries(CemuBin PRIVATE
+ 		"-framework Foundation"
++		"-framework UIKit"
++		"-framework CoreGraphics"
++		"-framework QuartzCore"
++		"-framework Metal"
++		"-framework CoreAudio"
++		"-framework AudioToolbox"
++		"-framework AVFoundation"
++		"-framework CoreMotion"
++		"-framework GameController"
++		"-framework CoreHaptics"
++		"-framework CoreBluetooth"
++		"-framework OpenGLES"
++		"-framework IOSurface"
++		"-framework Security"
++		"-framework SystemConfiguration"
++		# Mikan: frameworks the statically linked SDL3 (vcpkg) needs on iOS.
+ 	)
+ endif()
+@@ -228,3 +244,5 @@
+ else()
+-    if(APPLE)
++    # Mikan: on iOS MoltenVK comes from the host app; never link a
++    # macOS Homebrew dylib into the iOS core framework.
++    if(APPLE AND NOT IOS)
+ 		if (ENABLE_VULKAN)
+--- a/src/Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.cpp
++++ b/src/Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.cpp
+@@ -145,7 +145,13 @@
+ #elif BOOST_OS_MACOS || BOOST_OS_IOS
+ 	void* vulkan_so = dlopen("libMoltenVK.dylib", RTLD_NOW);
+     if (!vulkan_so)
+         vulkan_so = dlopen("MoltenVK.framework/MoltenVK", RTLD_NOW);
++#if BOOST_OS_IOS
++    // Mikan: the host app statically links MoltenVK and exports
++    // vkGetInstanceProcAddr; resolve Vulkan from the main program.
++    if (!vulkan_so && dlsym(RTLD_DEFAULT, "vkGetInstanceProcAddr"))
++        vulkan_so = RTLD_DEFAULT;
++#endif
+ #endif
+ 	return vulkan_so;
+ }
+@@ -165,5 +171,16 @@
+ 
+ 	#define VKFUNC_INIT
+ 	#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
++
++    // Mikan: via RTLD_DEFAULT only vkGetInstanceProcAddr is exported
++    // by the host; fetch the other global commands through it (a
++    // NULL instance is valid for global commands).
++    if (vkGetInstanceProcAddr) {
++        if (!vkCreateInstance) vkCreateInstance = (PFN_vkCreateInstance)vkGetInstanceProcAddr(nullptr, "vkCreateInstance");
++        if (!vkGetDeviceProcAddr) vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)vkGetInstanceProcAddr(nullptr, "vkGetDeviceProcAddr");
++        if (!vkEnumerateInstanceExtensionProperties) vkEnumerateInstanceExtensionProperties = (PFN_vkEnumerateInstanceExtensionProperties)vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceExtensionProperties");
++        if (!vkEnumerateDeviceExtensionProperties) vkEnumerateDeviceExtensionProperties = (PFN_vkEnumerateDeviceExtensionProperties)vkGetInstanceProcAddr(nullptr, "vkEnumerateDeviceExtensionProperties");
++        if (!vkEnumerateInstanceVersion) vkEnumerateInstanceVersion = (PFN_vkEnumerateInstanceVersion)vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion");
++    }
+ 
+ 	if(!vkEnumerateInstanceVersion)

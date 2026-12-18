@@ -1,7 +1,11 @@
 #import "MKCemu.h"
 #import <GameController/GameController.h>
 #import <dlfcn.h>
+#import <fcntl.h>
+#import <stdlib.h>
 #import <string.h>
+#import <sys/mman.h>
+#import <unistd.h>
 
 // MeloCafe/Cemu C API (from the pinned tree's iOS frontend interface).
 // Only interpreter-safe entry points are resolved here. The JIT entry
@@ -18,6 +22,7 @@ typedef void (*MKCemuUpdateMainSizeFn)(CGFloat, CGFloat, CGFloat);
 typedef void (*MKCemuSetPadTouchFn)(CGFloat, CGFloat, bool);
 typedef void (*MKCemuSetVisibleFn)(bool, bool);
 typedef void (*MKCemuSetDRCFn)(bool);
+typedef bool (*MKCemuOfferDonatedMemoryFn)(void *, uint64_t);
 
 // Controller bridge structs (layout must match the core's C header).
 typedef struct { float x, y; } MKGCVec2;
@@ -78,7 +83,49 @@ static MKGCAddFn fnGCAdd;
 static MKGCRemoveFn fnGCRemove;
 static MKGCSetOrderFn fnGCSetOrder;
 static MKGCNotifyFn fnGCNotify;
+static MKCemuOfferDonatedMemoryFn fnOfferDonatedMemory;
 static BOOL gCoreInitialized;
+
+// File-backed guest RAM (upstream MeloCafe's GuestSwap): a 4 GiB
+// MAP_SHARED file mapping offered to the core before initialize, so
+// guest RAM pages can be evicted to disk instead of counting fully
+// against the jetsam limit. Opt-in via the guestSwapEnabled user
+// default (same key upstream uses), default off: it preallocates
+// 4 GiB of disk. The mapping is kept for the life of the process;
+// the core keeps the guest address-space pointer that long. The
+// iOS 26 ExtensionKit RAM-donor appex upstream prefers is not
+// ported (see docs/WIIU.md); this is the fallback that needs no
+// app extension.
+static void *gGuestSwapBase;
+
+static void MKPrepareGuestSwap(void) {
+    if (gGuestSwapBase || !fnOfferDonatedMemory) return;
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"guestSwapEnabled"])
+        return;
+    const size_t size = (size_t)0x100000000ULL; // core requires exactly 4 GiB
+    NSString *tmpl = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:@"Mikan-swap.XXXXXX"];
+    char *path = strdup(tmpl.fileSystemRepresentation);
+    int fd = mkstemp(path);
+    if (fd < 0) { free(path); return; }
+    unlink(path); // descriptor + mapping keep the file alive
+    free(path);
+    // Reserve disk blocks up front so a sparse file cannot run out
+    // of space during play.
+    fstore_t alloc = {F_ALLOCATEALL, F_PEOFPOSMODE, 0, (off_t)size, 0};
+    void *base = MAP_FAILED;
+    if (fcntl(fd, F_PREALLOCATE, &alloc) == 0 &&
+        alloc.fst_bytesalloc >= (off_t)size &&
+        ftruncate(fd, (off_t)size) == 0)
+        base = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (base == MAP_FAILED) return;
+    if (!fnOfferDonatedMemory(base, size)) {
+        munmap(base, size);
+        return;
+    }
+    gGuestSwapBase = base;
+}
 
 static void *MKSym(void *handle, const char *name) {
     return dlsym(handle, name);
@@ -163,6 +210,7 @@ static void *MKSym(void *handle, const char *name) {
     fnGCRemove = (MKGCRemoveFn)MKSym(handle, "GCControllerBridge_remove");
     fnGCSetOrder = (MKGCSetOrderFn)MKSym(handle, "GCControllerBridge_setOrder");
     fnGCNotify = (MKGCNotifyFn)MKSym(handle, "GCControllerBridge_notifyChanged");
+    fnOfferDonatedMemory = (MKCemuOfferDonatedMemoryFn)MKSym(handle, "offer_donated_memory");
     if (!fnInitialize || !fnLoadFile || !fnRun || !fnSetMainView || !fnSetPadView) {
         if (error) *error = [NSError errorWithDomain:@"MKCemu" code:2 userInfo:@{
             NSLocalizedDescriptionKey: @"melocafe framework is missing required symbols"}];
@@ -280,6 +328,7 @@ static MKGCState MKPollExternal(void *context) {
     // Interpreter only, always. (Multicore interpreter in the core.)
     if (fnSetInterpreter) fnSetInterpreter(true);
     if (!gCoreInitialized) {
+        MKPrepareGuestSwap(); // must precede CemuInitialize
         NSString *dir = MKCemuSession.userDataDirectory.path;
         NSString *exec = NSBundle.mainBundle.executablePath ?: @"";
         fnInitialize(exec.UTF8String, dir.UTF8String, dir.UTF8String,

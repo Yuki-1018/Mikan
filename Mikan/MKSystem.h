@@ -24,6 +24,7 @@ typedef NS_ENUM(NSInteger, MKSystemBackend) {
 @property (nonatomic, readonly) MKSystemBackend backend;
 @property (nonatomic, readonly) BOOL is3DS;
 @property (nonatomic, readonly) BOOL isWiiU;
+@property (nonatomic, readonly) BOOL isPS2;
 /// YES for systems that cannot reach full speed JIT-less on current
 /// iPhones (GC/Wii/PS2/Wii U). The UI must label these experimental.
 @property (nonatomic, readonly) BOOL experimental;

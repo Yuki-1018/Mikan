@@ -118,14 +118,15 @@ appear at all. Now:
 ## PS2 in Mikan (this change)
 
 ARMSX2 is the selected core (GPL-3.0, interpreter fallback exists,
-Play! rejected as JIT-only). But upstream is a full iOS app
-(SwiftUI + ObjC bridge + Metal GS), not an embeddable framework:
-there is no C API to dlopen like MeloCafe, and the EE/IOP/VU
-recompilers are interleaved with the interpreter fallback, so an
-auditable interpreter-only framework needs real CMake/bridge
-surgery. This change adds the pinned opt-in fetch
-(`MIKAN_BUILD_PS2=1`) and documents the blocker; PS2 is **not**
-registered in-app and nothing claims to run PS2 games yet.
-Next step: build upstream's iOS core libraries in CI, then extract
-a framework target + minimal bridge (boot, frame, input, memory
-cards, BIOS from user files) with recompilers excluded and audited.
+Play! rejected as JIT-only). Correction to the earlier assessment:
+upstream does ship a libretro core (`pcsx2-libretro/`,
+`ENABLE_LIBRETRO`) and an iOS/tvOS embedded build recipe, so
+`MKLibretroSession` is the bridge and PS2 is registered in-app,
+hidden unless `armsx2.framework` is packaged. Two blockers keep it
+unpackaged: no interpreter-only build option (EE/IOP/VU recompilers
++ vixl + SW-GS code generators are unconditional; exclusion patch
+not yet written) and no iOS presentation path in the libretro
+frontend (Vulkan/GL shared context only; Metal GS has no libretro
+present path, so it falls back to Null GS placeholder frames).
+Opt-in builds (`MIKAN_BUILD_PS2=1`) compile and audit the core but
+do not package it until both patches exist. See docs/PS2.md.

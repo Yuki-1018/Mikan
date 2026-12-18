@@ -19,11 +19,11 @@ on:
   workflow_dispatch:
     inputs:
       build_wiiu:
-        description: "Build experimental Wii U core (MeloCafe, interpreter only)"
+        description: "Build Wii U core (MeloCafe, interpreter only); always on for push"
         type: boolean
-        default: false
+        default: true
       build_ps2:
-        description: "Fetch ARMSX2 for PS2 core-build experiment (no in-app PS2 yet)"
+        description: "Build/audit ARMSX2 PS2 libretro core (opt-in; not packaged until no-jit + presentation patches land, see docs/PS2.md)"
         type: boolean
         default: false
 
@@ -34,7 +34,8 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 60
+    # Wii U (on for push) adds a vcpkg + Cemu build on cache misses.
+    timeout-minutes: ${{ (github.event_name == 'push' || inputs.build_wiiu) && 120 || 60 }}
     env:
       CCACHE_MAXSIZE: 8G
       # macOS ccache defaults to ~/Library/Caches/ccache, NOT ~/.ccache.
@@ -48,9 +49,11 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPRESS: "true"
-      # Wii U core is opt-in (large vcpkg build, unverified); see docs/WIIU.md
-      MIKAN_BUILD_WIIU: ${{ inputs.build_wiiu && '1' || '0' }}
-      MIKAN_BUILD_PS2: ${{ inputs.build_ps2 && '1' || '0' }}
+      # Wii U core: always built on push (user-approved), opt-in via
+      # workflow_dispatch input otherwise; see docs/WIIU.md. Failure
+      # is fatal, like Dolphin GC/Wii, so it cannot silently vanish.
+      MIKAN_BUILD_WIIU: ${{ (github.event_name == 'push' || inputs.build_wiiu) && '1' || '0' }}
+      MIKAN_BUILD_PS2: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -73,7 +76,24 @@ jobs:
           path: |
             ThirdParty/Cores
             Frameworks
-          key: cores-${{ hashFiles('scripts/fetch-cores.sh', 'scripts/build-cores.sh', 'patches/**/*.patch') }}
+          # The wiiu flag is part of the key: a cache saved without
+          # melocafe must not satisfy a Wii U build (and vice versa,
+          # a melocafe framework must not leak into a non-Wii U IPA).
+          key: cores-wiiu${{ env.MIKAN_BUILD_WIIU }}-${{ hashFiles('scripts/fetch-cores.sh', 'scripts/build-cores.sh', 'patches/**/*.patch') }}
+
+      # vcpkg binary cache for MeloCafe's ports: without it every
+      # cores-cache miss rebuilds ~30 ports (openssl/glslang/boost/
+      # SDL3/...) from source. Keyed on the fetch script (pins) and
+      # the melocafe patches (triplet); restore-keys lets a pin bump
+      # reuse unchanged ports.
+      - name: Cache MeloCafe vcpkg binary cache
+        if: env.MIKAN_BUILD_WIIU == '1'
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .vcpkg-binary-cache
+          key: melocafe-vcpkg-${{ hashFiles('scripts/fetch-cores.sh', 'patches/melocafe/*.patch') }}
+          restore-keys: melocafe-vcpkg-
 
       - name: Fetch and build libretro cores (no JIT)
         run: |
@@ -90,10 +110,17 @@ jobs:
             Frameworks
           key: ${{ steps.cores-cache.outputs.cache-primary-key }}
 
+      - name: Save MeloCafe vcpkg binary cache (even on failure)
+        if: always() && env.MIKAN_BUILD_WIIU == '1' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .vcpkg-binary-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
       - name: Show core build errors on failure
         if: failure()
         run: |
-          { grep -E "error:|Error" cores.log | tail -n 20; grep -A 40 "Undefined symbols" cores.log | head -n 80; } | while IFS= read -r line; do
+          { grep -E "error:|Error|melocafe:|vcpkg|CMake Error" cores.log | tail -n 30; grep -A 40 "Undefined symbols" cores.log | head -n 80; } | while IFS= read -r line; do
             echo "::error::${line}"
           done
 
@@ -102,6 +129,13 @@ jobs:
           test -f Frameworks/dolphin.framework/dolphin || {
             echo "::error::dolphin.framework missing; GC/Wii would not appear"; exit 1; }
           ls -lh Frameworks/
+
+      - name: Verify Wii U core framework exists
+        if: env.MIKAN_BUILD_WIIU == '1'
+        run: |
+          test -f Frameworks/melocafe.framework/melocafe || {
+            echo "::error::melocafe.framework missing; Wii U would not appear"; exit 1; }
+          ls -lh Frameworks/melocafe.framework/
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -168,7 +202,7 @@ jobs:
         run: |
           APP=$(find build -name 'Mikan.app' -type d | head -1)
           echo "app: $APP"
-          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec|PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak|JitArm64|Jit64'; then
+          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec|PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak|JitArm64|Jit64|recCpu|psxRec|CpuMicroVU|microVU|vixl|iR5900|iR3000A|Vif_Dynarec'; then
             echo "ERROR: JIT symbols found in app binary" >&2
             exit 1
           fi

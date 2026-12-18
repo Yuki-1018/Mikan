@@ -106,10 +106,13 @@ their own files.
   https://github.com/libretro/parallel-gx1
   (pinned commit `694f9c5b1ebc1fc92205cf883da1832a9167ea78`;
   Mikan's interpreter-only modifications are in `patches/dolphin/`.)
-- ARMSX2 (PlayStation 2, experimental, opt-in fetch only) — GPL-3.0.
+- ARMSX2 (PlayStation 2, experimental, opt-in build only) — GPL-3.0.
   https://github.com/ARMSX2/ARMSX2
   (pinned commit `82ebc6e67e0362784e031b786cef1c755de454fb`;
-  not present in default builds.)
+  libretro core, not present in default builds and not packaged
+  until Mikan's interpreter-only/presentation patches in
+  `patches/armsx2/` exist; see docs/PS2.md. Its static dependencies
+  in the opt-in build are built from upstream's pinned recipes.)
 
 Pins are in `scripts/fetch-cores.sh`. Each core ships as a separate
 embedded framework; their license texts are collected into

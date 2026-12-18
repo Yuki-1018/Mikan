@@ -28,6 +28,7 @@
 }
 - (BOOL)is3DS { return self.backend == MKSystemBackend3DS; }
 - (BOOL)isWiiU { return [self.identifier isEqualToString:@"wiiu"]; }
+- (BOOL)isPS2 { return [self.identifier isEqualToString:@"ps2"]; }
 @end
 
 @implementation MKSystemRegistry
@@ -71,6 +72,21 @@
                 extensions:@[@"wua", @"wud", @"wux", @"rpx", @"wuhb"]
                 coreFrameworkName:@"melocafe" experimental:YES
                 backend:MKSystemBackendDirect],
+            // PS2: ARMSX2 libretro core (GPL-3.0), experimental and
+            // opt-in (MIKAN_BUILD_PS2=1); hidden unless armsx2.framework
+            // was actually packaged, which build-cores.sh only does once
+            // a real presentation path exists (see docs/PS2.md).
+            // Extensions are the subset of the core's list that does not
+            // collide with earlier systems: iso/cso belong to PSP,
+            // chd/m3u to PS1, elf to 3DS, ciso to GC. PS2 disc images in
+            // those formats therefore route to the other system today;
+            // .zso/.bin/.img/.mdf/.nrg/.dump/.irx route here. Multi-disc
+            // .m3u swapping works in-core but the playlist extension is
+            // claimed by PS1 (known limitation, same class as GC .iso).
+            [[MKSystem alloc] initWithIdentifier:@"ps2" displayName:@"PlayStation 2"
+                extensions:@[@"zso", @"bin", @"img", @"mdf", @"nrg", @"dump", @"irx"]
+                coreFrameworkName:@"armsx2" experimental:YES
+                backend:MKSystemBackendLibretro],
             [[MKSystem alloc] initWithIdentifier:@"snes" displayName:@"Super Nintendo"
                 extensions:@[@"sfc", @"smc", @"swc", @"fig", @"bs", @"st"]
                 coreFrameworkName:@"bsnes" experimental:NO backend:MKSystemBackendLibretro],

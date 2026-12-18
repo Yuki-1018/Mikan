@@ -267,6 +267,7 @@
 "library.filter" = "Filter by system";
 "library.allSystems" = "All systems";
 "retro.cheats" = "Cheats";
+"retro.ps2Cheats" = "PS2 cheats are .pnach files. Place them in Documents/Systems/ps2/system/pcsx2/cheats/ and restart the game.";
 "retro.cheatImport" = "Import cheat file (.cht)";
 "retro.swapAB" = "Swap A/B (JP/US)";
 "retro.netplayHost" = "Host netplay (Player 1)";
@@ -283,3 +284,10 @@
 "wiiu.loadFailed" = "无法启动此 Wii U 游戏。加密游戏需要你自己准备的 keys.txt（Documents/Systems/wiiu），许多游戏还需要扩展内存权限（实验性）。";
 "wiiu.swapScreens" = "切换 TV / GamePad";
 "wiiu.noSaveStates" = "Wii U 没有即时存档；请使用游戏内存档（mlc01）。";
+"settings.general" = "通用";
+"settings.systems" = "按机种";
+"settings.systems.footer" = "每种游戏机的设置。平时不用更改也能游玩。";
+"settings.appearance.row" = "外观";
+"settings.system.core" = "核心";
+"settings.system.fileTypes" = "文件类型";
+"settings.system.autoFooter" = "该机种会使用兼顾速度与稳定性的自动设置运行，无需进行任何设置。";
