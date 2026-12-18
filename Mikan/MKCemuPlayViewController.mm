@@ -235,12 +235,13 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
         if (!weakSelf.editingLayout)
             [weakSelf.session setVirtualButton:bit pressed:YES];
     }] forControlEvents:UIControlEventTouchDown];
-    for (UIControlEvents event : @[@(UIControlEventTouchUpInside),
-                                    @(UIControlEventTouchUpOutside),
-                                    @(UIControlEventTouchCancel)]) {
+    UIControlEvents upEvents[] = {UIControlEventTouchUpInside,
+                                  UIControlEventTouchUpOutside,
+                                  UIControlEventTouchCancel};
+    for (UIControlEvents event : upEvents) {
         [button addAction:[UIAction actionWithHandler:^(__unused UIAction *a) {
             [weakSelf.session setVirtualButton:bit pressed:NO];
-        }] forControlEvents:event.unsignedIntegerValue];
+        }] forControlEvents:event];
     }
     return button;
 }
