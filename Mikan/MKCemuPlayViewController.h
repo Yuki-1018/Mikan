@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 NS_ASSUME_NONNULL_END
 #import "MKCemuPlayViewController.h"
 #import "MKCemu.h"
+#import "MKPrefs.h"
+#import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
 
 // Render surface for the core: the core expects a CAMetalLayer-backed
@@ -109,7 +111,15 @@ NS_ASSUME_NONNULL_END
 @property (nonatomic) BOOL swapped;
 @property (nonatomic) BOOL started;
 @property (nonatomic) CGPoint leftStick, rightStick;
+// Drag-to-position GamePad layout (system "wiiu", per orientation).
+@property (nonatomic, strong) NSMutableDictionary<NSString *, UIView *> *layoutControls;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSValue *> *layoutDefaults;
+@property (nonatomic, strong) NSMutableArray<UIPanGestureRecognizer *> *editPans;
+@property (nonatomic) BOOL editingLayout;
+@property (nonatomic, strong) UIView *layoutEditBarView;
 @end
+
+static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
 
 @implementation MKCemuPlayViewController
 
@@ -214,6 +224,9 @@ NS_ASSUME_NONNULL_END
             MAX(2, view.bounds.size.width * layer.contentsScale),
             MAX(2, view.bounds.size.height * layer.contentsScale));
     }
+    [self applyLayoutOffsets];
+    if (self.layoutEditBarView)
+        [self.view bringSubviewToFront:self.layoutEditBarView];
     if (self.started) [self.session updateViewSizes];
 }
 
@@ -231,7 +244,8 @@ NS_ASSUME_NONNULL_END
     button.layer.borderWidth = 1;
     __weak typeof(self) weakSelf = self;
     [button addAction:[UIAction actionWithHandler:^(__unused UIAction *a) {
-        [weakSelf.session setVirtualButton:bit pressed:YES];
+        if (!weakSelf.editingLayout)
+            [weakSelf.session setVirtualButton:bit pressed:YES];
     }] forControlEvents:UIControlEventTouchDown];
     for (UIControlEvents event : @[@(UIControlEventTouchUpInside),
                                     @(UIControlEventTouchUpOutside),
@@ -265,26 +279,149 @@ NS_ASSUME_NONNULL_END
                                   UIViewAutoresizingFlexibleTopMargin |
                                   UIViewAutoresizingFlexibleBottomMargin;
         [self.controlsView addSubview:button];
+        [self registerLayoutControl:button
+                          controlID:[NSString stringWithFormat:@"%ld-%@",
+                              (long)entry.bit, entry.title]];
     }
     __weak typeof(self) weakSelf = self;
     MKCemuStickView *left = [[MKCemuStickView alloc]
         initWithFrame:CGRectMake(150, 108, 92, 92)];
     left.stickHandler = ^(CGPoint stick) {
+        if (weakSelf.editingLayout) return;
         weakSelf.leftStick = stick;
         [weakSelf.session setVirtualLeftStick:stick
                                    rightStick:weakSelf.rightStick];
     };
     [self.controlsView addSubview:left];
+    [self registerLayoutControl:left controlID:@"stickL"];
     MKCemuStickView *right = [[MKCemuStickView alloc]
         initWithFrame:CGRectMake(252, 108, 92, 92)];
     // Right stick sits left of ABXY in the design area; nudge in layout
     // is unnecessary because controls scale with the safe area width.
     right.stickHandler = ^(CGPoint stick) {
+        if (weakSelf.editingLayout) return;
         weakSelf.rightStick = stick;
         [weakSelf.session setVirtualLeftStick:weakSelf.leftStick
                                    rightStick:stick];
     };
     [self.controlsView addSubview:right];
+    [self registerLayoutControl:right controlID:@"stickR"];
+}
+
+#pragma mark - Controller layout editing (Wii U GamePad)
+
+- (BOOL)layoutPortrait {
+    CGSize size = self.view.bounds.size;
+    return size.height >= size.width;
+}
+- (void)registerLayoutControl:(UIView *)view controlID:(NSString *)controlID {
+    if (!self.layoutControls) {
+        self.layoutControls = [NSMutableDictionary dictionary];
+        self.layoutDefaults = [NSMutableDictionary dictionary];
+        self.editPans = [NSMutableArray array];
+    }
+    objc_setAssociatedObject(view, MKCemuLayoutIDKey, controlID,
+                             OBJC_ASSOCIATION_COPY_NONATOMIC);
+    self.layoutControls[controlID] = view;
+    self.layoutDefaults[controlID] = [NSValue valueWithCGPoint:view.center];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
+        initWithTarget:self action:@selector(editDragged:)];
+    pan.enabled = NO;
+    [view addGestureRecognizer:pan];
+    [self.editPans addObject:pan];
+    UILongPressGestureRecognizer *drag = [[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(longPressDragged:)];
+    drag.minimumPressDuration = 0.6;
+    [view addGestureRecognizer:drag];
+}
+- (void)applyLayoutOffsets {
+    CGSize size = self.controlsView.bounds.size;
+    if (size.width < 1 || size.height < 1) return;
+    for (NSString *controlID in self.layoutControls) {
+        UIView *view = self.layoutControls[controlID];
+        if (view.superview != self.controlsView) continue;
+        CGPoint def = self.layoutDefaults[controlID].CGPointValue;
+        CGPoint offset = [MKPrefs controlLayoutOffsetForSystem:@"wiiu"
+                                                     controlID:controlID
+                                                      portrait:[self layoutPortrait]];
+        view.center = CGPointMake(def.x + offset.x * size.width,
+                                  def.y + offset.y * size.height);
+    }
+}
+- (void)saveLayoutForControl:(UIView *)view {
+    NSString *controlID = objc_getAssociatedObject(view, MKCemuLayoutIDKey);
+    NSValue *def = self.layoutDefaults[controlID];
+    CGSize size = self.controlsView.bounds.size;
+    if (!controlID || !def || size.width < 1 || size.height < 1) return;
+    CGPoint d = def.CGPointValue;
+    [MKPrefs setControlLayoutOffset:
+        CGPointMake((view.center.x - d.x) / size.width,
+                    (view.center.y - d.y) / size.height)
+                          forSystem:@"wiiu"
+                          controlID:controlID
+                           portrait:[self layoutPortrait]];
+}
+- (void)resetControllerLayout {
+    [MKPrefs resetControlLayoutForSystem:@"wiiu" portrait:[self layoutPortrait]];
+    [self applyLayoutOffsets];
+}
+- (void)editDragged:(UIPanGestureRecognizer *)gesture {
+    if (!self.editingLayout) return;
+    UIView *view = gesture.view;
+    CGPoint t = [gesture translationInView:self.controlsView];
+    view.center = CGPointMake(view.center.x + t.x, view.center.y + t.y);
+    [gesture setTranslation:CGPointZero inView:self.controlsView];
+    if (gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled)
+        [self saveLayoutForControl:view];
+}
+- (void)longPressDragged:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateChanged ||
+        gesture.state == UIGestureRecognizerStateEnded) {
+        gesture.view.center = [gesture locationInView:self.controlsView];
+    }
+    if (gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled)
+        [self saveLayoutForControl:gesture.view];
+}
+- (void)enterLayoutEditing {
+    self.editingLayout = YES;
+    for (UIPanGestureRecognizer *pan in self.editPans) pan.enabled = YES;
+    UIView *bar = [UIView new];
+    bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
+    bar.frame = CGRectMake(0, 0, self.view.bounds.size.width, 92);
+    bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UILabel *hint = [UILabel new];
+    hint.text = NSLocalizedString(@"layout.hint", nil);
+    hint.textColor = UIColor.whiteColor;
+    hint.font = [UIFont systemFontOfSize:13];
+    hint.numberOfLines = 2;
+    hint.frame = CGRectMake(12, 8, bar.bounds.size.width - 24, 44);
+    hint.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [bar addSubview:hint];
+    UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
+    [reset setTitle:NSLocalizedString(@"layout.reset", nil)
+           forState:UIControlStateNormal];
+    reset.frame = CGRectMake(12, 54, 110, 32);
+    [reset addTarget:self action:@selector(resetControllerLayout)
+        forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:reset];
+    UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
+    [done setTitle:NSLocalizedString(@"layout.done", nil)
+          forState:UIControlStateNormal];
+    done.frame = CGRectMake(bar.bounds.size.width - 122, 54, 110, 32);
+    done.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [done addTarget:self action:@selector(exitLayoutEditing)
+        forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:done];
+    [self.view addSubview:bar];
+    self.layoutEditBarView = bar;
+}
+- (void)exitLayoutEditing {
+    self.editingLayout = NO;
+    for (UIPanGestureRecognizer *pan in self.editPans) pan.enabled = NO;
+    [self.layoutEditBarView removeFromSuperview];
+    self.layoutEditBarView = nil;
 }
 
 - (void)menuTapped {
@@ -304,6 +441,18 @@ NS_ASSUME_NONNULL_END
             [weakSelf.session setVisibleTV:YES pad:YES
                                 drcPrimary:weakSelf.swapped];
             [weakSelf.view setNeedsLayout];
+        }]];
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"play.editLayout", nil)
+        style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *a) {
+            [weakSelf enterLayoutEditing];
+        }]];
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"layout.reset", nil)
+        style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *a) {
+            [weakSelf resetControllerLayout];
         }]];
     [menu addAction:[UIAlertAction
         actionWithTitle:NSLocalizedString(@"retro.quit", nil)

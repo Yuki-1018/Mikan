@@ -58,6 +58,18 @@ NS_ASSUME_NONNULL_BEGIN
                        forID:(NSString *)controlID
                     portrait:(BOOL)portrait;
 + (void)resetControlLayoutPortrait:(BOOL)portrait;
+/// Per-system layout (libretro systems, Wii U, future PS2): same
+/// normalized-offset storage, keyed by system identifier so every
+/// hardware layout keeps its own arrangement per orientation.
++ (CGPoint)controlLayoutOffsetForSystem:(NSString *)system
+                              controlID:(NSString *)controlID
+                               portrait:(BOOL)portrait;
++ (void)setControlLayoutOffset:(CGPoint)offset
+                     forSystem:(NSString *)system
+                     controlID:(NSString *)controlID
+                      portrait:(BOOL)portrait;
++ (void)resetControlLayoutForSystem:(NSString *)system portrait:(BOOL)portrait;
+/// Resets every system (3DS + per-system), both orientations.
 + (void)resetAllControlLayouts;
 + (BOOL)hasCustomControlLayout;
 

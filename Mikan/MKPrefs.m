@@ -180,15 +180,72 @@ static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
         removeObjectForKey:[self layoutKeyPortrait:portrait]];
 }
 
++ (NSString *)layoutKeyForSystem:(NSString *)system portrait:(BOOL)portrait {
+    return [NSString stringWithFormat:@"MKControlLayout.%@.%@",
+        system, portrait ? @"portrait" : @"landscape"];
+}
+
++ (CGPoint)controlLayoutOffsetForSystem:(NSString *)system
+                              controlID:(NSString *)controlID
+                               portrait:(BOOL)portrait {
+    NSDictionary *all = [NSUserDefaults.standardUserDefaults
+        dictionaryForKey:[self layoutKeyForSystem:system portrait:portrait]];
+    NSArray *pair = all[controlID];
+    if (![pair isKindOfClass:NSArray.class] || pair.count != 2)
+        return CGPointZero;
+    double dx = [pair[0] doubleValue], dy = [pair[1] doubleValue];
+    if (!isfinite(dx) || !isfinite(dy)) return CGPointZero;
+    return CGPointMake(MIN(1.0, MAX(-1.0, dx)), MIN(1.0, MAX(-1.0, dy)));
+}
+
++ (void)setControlLayoutOffset:(CGPoint)offset
+                     forSystem:(NSString *)system
+                     controlID:(NSString *)controlID
+                      portrait:(BOOL)portrait {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *key = [self layoutKeyForSystem:system portrait:portrait];
+    NSMutableDictionary *all =
+        [[defaults dictionaryForKey:key] mutableCopy]
+            ?: [NSMutableDictionary dictionary];
+    if (fabs(offset.x) < 0.0005 && fabs(offset.y) < 0.0005) {
+        [all removeObjectForKey:controlID];
+    } else {
+        all[controlID] = @[@(MIN(1.0, MAX(-1.0, offset.x))),
+                           @(MIN(1.0, MAX(-1.0, offset.y)))];
+    }
+    if (all.count)
+        [defaults setObject:all forKey:key];
+    else
+        [defaults removeObjectForKey:key];
+}
+
++ (void)resetControlLayoutForSystem:(NSString *)system portrait:(BOOL)portrait {
+    [NSUserDefaults.standardUserDefaults
+        removeObjectForKey:[self layoutKeyForSystem:system portrait:portrait]];
+}
+
 + (void)resetAllControlLayouts {
     [self resetControlLayoutPortrait:YES];
     [self resetControlLayoutPortrait:NO];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    for (NSString *key in defaults.dictionaryRepresentation.allKeys) {
+        if ([key hasPrefix:@"MKControlLayout."] ||
+            [key hasPrefix:@"MKRetroLayout."])
+            [defaults removeObjectForKey:key];
+    }
 }
 
 + (BOOL)hasCustomControlLayout {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    return [defaults dictionaryForKey:MKLayoutPortraitKey].count > 0 ||
-           [defaults dictionaryForKey:MKLayoutLandscapeKey].count > 0;
+    if ([defaults dictionaryForKey:MKLayoutPortraitKey].count > 0 ||
+        [defaults dictionaryForKey:MKLayoutLandscapeKey].count > 0)
+        return YES;
+    for (NSString *key in defaults.dictionaryRepresentation.allKeys) {
+        if ([key hasPrefix:@"MKControlLayout."] &&
+            [defaults dictionaryForKey:key].count > 0)
+            return YES;
+    }
+    return NO;
 }
 
 // MARK: Touch-button remapping

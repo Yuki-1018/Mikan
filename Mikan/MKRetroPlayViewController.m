@@ -1,6 +1,7 @@
 #import "MKRetroPlayViewController.h"
 #import "MKSystem.h"
 #import "MKLibretro.h"
+#import "MKPrefs.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import <AVFoundation/AVFoundation.h>
@@ -30,7 +31,14 @@
 @property (nonatomic) NSTimeInterval lastFrameTime;
 @property (nonatomic) double measuredFPS;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *cheats;
+// Drag-to-position layout (per system + orientation, via MKPrefs).
+@property (nonatomic, strong) NSMutableDictionary<NSString *, UIView *> *layoutControls;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSValue *> *layoutDefaults;
+@property (nonatomic) BOOL editingLayout;
+@property (nonatomic, strong) UIView *layoutEditBarView;
 @end
+
+static const void *MKLayoutIDKey = &MKLayoutIDKey;
 
 @implementation MKRetroPlayViewController
 
@@ -229,10 +237,6 @@
     [b addTarget:self action:@selector(buttonUp:)
         forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside |
                          UIControlEventTouchCancel];
-    NSString *layoutKey = [NSString stringWithFormat:@"MKRetroLayout.%@.%ld",
-        self.system.identifier, (long)button];
-    NSString *saved = [NSUserDefaults.standardUserDefaults stringForKey:layoutKey];
-    if (saved) b.center = CGPointFromString(saved);
     UILongPressGestureRecognizer *drag = [[UILongPressGestureRecognizer alloc]
         initWithTarget:self action:@selector(buttonDragged:)];
     drag.minimumPressDuration = 0.6;
@@ -242,13 +246,141 @@
     pan.minimumNumberOfTouches = 2;
     [b addGestureRecognizer:pan];
     [self.view addSubview:b];
+    // Title in the ID keeps duplicate retro buttons (GC/Wii Z vs ZR,
+    // N64 C-buttons) independently positionable.
+    [self registerLayoutControl:b
+        controlID:[NSString stringWithFormat:@"%ld-%@", (long)button, title]];
     return b;
 }
 - (void)buttonDown:(UIButton *)sender {
+    if (self.editingLayout) return;
     [self.session setButton:[self mappedButton:(MKRetroButton)sender.tag] pressed:YES];
 }
 - (void)buttonUp:(UIButton *)sender {
     [self.session setButton:[self mappedButton:(MKRetroButton)sender.tag] pressed:NO];
+}
+
+#pragma mark - Controller layout editing (all libretro systems)
+
+- (BOOL)layoutPortrait {
+    CGSize size = self.view.bounds.size;
+    if (size.width < 1) size = UIScreen.mainScreen.bounds.size;
+    return size.height >= size.width;
+}
+- (void)registerLayoutControl:(UIView *)view controlID:(NSString *)controlID {
+    if (!self.layoutControls) {
+        self.layoutControls = [NSMutableDictionary dictionary];
+        self.layoutDefaults = [NSMutableDictionary dictionary];
+    }
+    objc_setAssociatedObject(view, MKLayoutIDKey, controlID,
+                             OBJC_ASSOCIATION_COPY_NONATOMIC);
+    self.layoutControls[controlID] = view;
+    self.layoutDefaults[controlID] = [NSValue valueWithCGPoint:view.center];
+    CGSize size = UIScreen.mainScreen.bounds.size;
+    CGPoint offset = [MKPrefs controlLayoutOffsetForSystem:self.system.identifier
+                                                 controlID:controlID
+                                                  portrait:size.height >= size.width];
+    view.center = CGPointMake(view.center.x + offset.x * size.width,
+                              view.center.y + offset.y * size.height);
+}
+- (void)saveLayoutForControl:(UIView *)view {
+    NSString *controlID = objc_getAssociatedObject(view, MKLayoutIDKey);
+    NSValue *def = self.layoutDefaults[controlID];
+    if (!controlID || !def) return;
+    CGSize size = self.view.bounds.size;
+    if (size.width < 1 || size.height < 1) return;
+    CGPoint d = def.CGPointValue;
+    [MKPrefs setControlLayoutOffset:
+        CGPointMake((view.center.x - d.x) / size.width,
+                    (view.center.y - d.y) / size.height)
+                          forSystem:self.system.identifier
+                          controlID:controlID
+                           portrait:[self layoutPortrait]];
+}
+- (void)resetControllerLayout {
+    [MKPrefs resetControlLayoutForSystem:self.system.identifier
+                                portrait:[self layoutPortrait]];
+    for (NSString *controlID in self.layoutControls) {
+        NSValue *def = self.layoutDefaults[controlID];
+        if (def) self.layoutControls[controlID].center = def.CGPointValue;
+    }
+}
+- (void)enterLayoutEditing {
+    self.editingLayout = YES;
+    self.session.paused = YES;
+    // Single-finger drag for every control while editing.
+    for (UIView *view in self.layoutControls.allValues) {
+        BOOL hasEditPan = NO;
+        for (UIGestureRecognizer *g in view.gestureRecognizers)
+            if (g.view == view && [g isKindOfClass:UIPanGestureRecognizer.class] &&
+                ((UIPanGestureRecognizer *)g).minimumNumberOfTouches == 1 &&
+                view.tag != 9001 && view.tag != 9002)
+                hasEditPan = YES;
+        if (!hasEditPan && view.tag != 9001 && view.tag != 9002) {
+            UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
+                initWithTarget:self action:@selector(editDragged:)];
+            [view addGestureRecognizer:pan];
+        }
+    }
+    UIView *bar = [UIView new];
+    bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
+    bar.frame = CGRectMake(0, 0, self.view.bounds.size.width, 92);
+    bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UILabel *hint = [UILabel new];
+    hint.text = NSLocalizedString(@"layout.hint", nil);
+    hint.textColor = UIColor.whiteColor;
+    hint.font = [UIFont systemFontOfSize:13];
+    hint.numberOfLines = 2;
+    hint.frame = CGRectMake(12, 8, bar.bounds.size.width - 24, 44);
+    hint.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [bar addSubview:hint];
+    UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
+    [reset setTitle:NSLocalizedString(@"layout.reset", nil)
+           forState:UIControlStateNormal];
+    reset.frame = CGRectMake(12, 54, 110, 32);
+    [reset addTarget:self action:@selector(resetControllerLayout)
+        forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:reset];
+    UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
+    [done setTitle:NSLocalizedString(@"layout.done", nil)
+          forState:UIControlStateNormal];
+    done.frame = CGRectMake(bar.bounds.size.width - 122, 54, 110, 32);
+    done.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [done addTarget:self action:@selector(exitLayoutEditing)
+        forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:done];
+    [self.view addSubview:bar];
+    self.layoutEditBarView = bar;
+}
+- (void)editDragged:(UIPanGestureRecognizer *)gesture {
+    if (!self.editingLayout) return;
+    UIView *view = gesture.view;
+    CGPoint t = [gesture translationInView:self.view];
+    view.center = CGPointMake(view.center.x + t.x, view.center.y + t.y);
+    [gesture setTranslation:CGPointZero inView:self.view];
+    if (gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled)
+        [self saveLayoutForControl:view];
+}
+- (void)exitLayoutEditing {
+    self.editingLayout = NO;
+    [self.layoutEditBarView removeFromSuperview];
+    self.layoutEditBarView = nil;
+    self.session.paused = NO;
+}
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    // Rebuild controls for the new orientation so per-orientation
+    // saved offsets apply to the correct defaults.
+    [coordinator animateAlongsideTransition:nil completion:^(__unused id ctx) {
+        for (UIView *view in self.layoutControls.allValues)
+            [view removeFromSuperview];
+        self.layoutControls = nil;
+        self.layoutDefaults = nil;
+        [self buildControls];
+        if (self.editingLayout) [self.view bringSubviewToFront:self.layoutEditBarView];
+    }];
 }
 
 - (void)buildControls {
@@ -357,7 +489,12 @@
     [menu setImage:[UIImage systemImageNamed:@"line.3.horizontal"] forState:UIControlStateNormal];
     menu.tintColor = UIColor.whiteColor;
     [menu addTarget:self action:@selector(showMenu) forControlEvents:UIControlEventTouchUpInside];
+    UILongPressGestureRecognizer *menuDrag = [[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(buttonDragged:)];
+    menuDrag.minimumPressDuration = 0.6;
+    [menu addGestureRecognizer:menuDrag];
     [self.view addSubview:menu];
+    [self registerLayoutControl:menu controlID:@"menu"];
 }
 
 
@@ -377,10 +514,26 @@
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
         initWithTarget:self action:@selector(stickPanned:)];
     [baseView addGestureRecognizer:pan];
+    UILongPressGestureRecognizer *drag = [[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(buttonDragged:)];
+    drag.minimumPressDuration = 0.6;
+    [baseView addGestureRecognizer:drag];
     [self.view addSubview:baseView];
+    [self registerLayoutControl:baseView
+                      controlID:right ? @"stickR" : @"stickL"];
 }
 - (void)stickPanned:(UIPanGestureRecognizer *)gesture {
     UIView *baseView = gesture.view;
+    if (self.editingLayout) {
+        CGPoint t = [gesture translationInView:self.view];
+        baseView.center = CGPointMake(baseView.center.x + t.x,
+                                      baseView.center.y + t.y);
+        [gesture setTranslation:CGPointZero inView:self.view];
+        if (gesture.state == UIGestureRecognizerStateEnded ||
+            gesture.state == UIGestureRecognizerStateCancelled)
+            [self saveLayoutForControl:baseView];
+        return;
+    }
     UIView *knob = baseView.subviews.firstObject;
     CGPoint t = [gesture translationInView:baseView];
     CGFloat maxOffset = 35;
@@ -562,6 +715,15 @@
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.skinImport", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [weakSelf importSkin];
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.editLayout", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf enterLayoutEditing];
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"layout.reset", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf resetControllerLayout];
+            weakSelf.session.paused = NO;
         }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.reset", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
@@ -799,19 +961,31 @@
     if ([c isEqualToString:@"w"]) return MKRetroButtonR;
     return (MKRetroButton)-1;
 }
-- (void)buttonDragged:(UIPanGestureRecognizer *)gesture {
-    // Long-press drag repositions a touch button; offset persisted
-    // per system so each hardware layout keeps its own arrangement.
+- (void)buttonDragged:(UIGestureRecognizer *)gesture {
+    // Long-press (or two-finger pan, or any drag in layout-edit mode)
+    // repositions a control; the normalized offset is persisted per
+    // system + orientation via MKPrefs.
     UIView *button = gesture.view;
-    CGPoint t = [gesture translationInView:self.view];
-    button.center = CGPointMake(button.center.x + t.x, button.center.y + t.y);
-    [gesture setTranslation:CGPointZero inView:self.view];
-    if (gesture.state == UIGestureRecognizerStateEnded) {
-        NSString *key = [NSString stringWithFormat:@"MKRetroLayout.%@.%ld",
-            self.system.identifier, (long)button.tag];
-        [NSUserDefaults.standardUserDefaults setObject:
-            NSStringFromCGPoint(button.center) forKey:key];
+    if ([gesture isKindOfClass:UILongPressGestureRecognizer.class]) {
+        UILongPressGestureRecognizer *press = (UILongPressGestureRecognizer *)gesture;
+        if (press.state == UIGestureRecognizerStateBegan) {
+            if ([button isKindOfClass:UIButton.class])
+                [self buttonUp:(UIButton *)button];
+            return;
+        }
+        if (press.state != UIGestureRecognizerStateChanged &&
+            press.state != UIGestureRecognizerStateEnded) return;
+        CGPoint point = [press locationInView:self.view];
+        button.center = point;
+    } else {
+        UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)gesture;
+        CGPoint t = [pan translationInView:self.view];
+        button.center = CGPointMake(button.center.x + t.x, button.center.y + t.y);
+        [pan setTranslation:CGPointZero inView:self.view];
     }
+    if (gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled)
+        [self saveLayoutForControl:button];
 }
 
 
