@@ -54,6 +54,26 @@ jobs:
       - name: Fetch Azahar core (pinned) and apply patches
         run: sh ./scripts/fetch-azahar.sh
 
+      - name: Cache libretro cores
+        uses: actions/cache@v4
+        with:
+          path: |
+            ThirdParty/Cores
+            Frameworks
+          key: cores-${{ hashFiles('scripts/fetch-cores.sh', 'scripts/build-cores.sh') }}
+
+      - name: Fetch and build libretro cores (no JIT)
+        run: |
+          sh ./scripts/fetch-cores.sh
+          sh ./scripts/build-cores.sh 2>&1 | tee cores.log
+
+      - name: Show core build errors on failure
+        if: failure()
+        run: |
+          grep -E "error:|Error" cores.log | tail -n 40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+
       - name: Cache ccache
         uses: actions/cache@v4
         with:
@@ -119,7 +139,7 @@ jobs:
         run: |
           APP=$(find build -name 'Mikan.app' -type d | head -1)
           echo "app: $APP"
-          if nm "$APP/Mikan" 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine'; then
+          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec'; then
             echo "ERROR: JIT symbols found in app binary" >&2
             exit 1
           fi

@@ -32,3 +32,16 @@ is implemented from the format structure, not by copying their code.
 
 This project contains no ROMs, BIOS/firmware, cryptographic keys, or Nintendo
 assets, and does not link to sources for them. Users supply their own files.
+
+## Libretro cores (non-3DS systems)
+
+- mGBA (Game Boy / Game Boy Color / Game Boy Advance) — MPL-2.0.
+  https://github.com/mgba-emu/mgba (pinned commit in scripts/fetch-cores.sh)
+- Mesen (NES) — GPL-3.0. https://github.com/libretro/Mesen
+- bsnes (SNES) — GPL-3.0. https://github.com/libretro/bsnes-libretro
+
+Each core ships as a separate embedded framework. Corresponding source
+is available from the repositories above at the pinned commits, and the
+build scripts in this repository (scripts/fetch-cores.sh,
+scripts/build-cores.sh) reproduce the shipped binaries. No JIT code is
+included in any core.

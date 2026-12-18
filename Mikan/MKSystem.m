@@ -1,0 +1,67 @@
+#import "MKSystem.h"
+
+@interface MKSystem ()
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                       displayName:(NSString *)displayName
+                        extensions:(NSArray<NSString *> *)extensions
+               coreFrameworkName:(nullable NSString *)core
+                      experimental:(BOOL)experimental;
+@end
+
+@implementation MKSystem
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                       displayName:(NSString *)displayName
+                        extensions:(NSArray<NSString *> *)extensions
+               coreFrameworkName:(NSString *)core
+                      experimental:(BOOL)experimental {
+    if (self = [super init]) {
+        _identifier = [identifier copy];
+        _displayName = [displayName copy];
+        _extensions = [NSSet setWithArray:extensions];
+        _coreFrameworkName = [core copy];
+        _experimental = experimental;
+    }
+    return self;
+}
+- (BOOL)is3DS { return self.coreFrameworkName == nil; }
+@end
+
+@implementation MKSystemRegistry
++ (NSArray<MKSystem *> *)allSystems {
+    static NSArray<MKSystem *> *systems;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        systems = @[
+            [[MKSystem alloc] initWithIdentifier:@"3ds" displayName:@"Nintendo 3DS"
+                extensions:@[@"3ds", @"cci", @"cxi", @"3dsx", @"app", @"bcxi",
+                             @"bcci", @"bcia", @"cia", @"zcci", @"zcxi",
+                             @"z3dsx", @"zcia", @"elf", @"axf"]
+                coreFrameworkName:nil experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"gb" displayName:@"Game Boy"
+                extensions:@[@"gb", @"sgb"] coreFrameworkName:@"mgba" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"gbc" displayName:@"Game Boy Color"
+                extensions:@[@"gbc"] coreFrameworkName:@"mgba" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"gba" displayName:@"Game Boy Advance"
+                extensions:@[@"gba", @"agb"] coreFrameworkName:@"mgba" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"nes" displayName:@"Nintendo Entertainment System"
+                extensions:@[@"nes", @"fds", @"unf", @"unif"]
+                coreFrameworkName:@"mesen" experimental:NO],
+            [[MKSystem alloc] initWithIdentifier:@"snes" displayName:@"Super Nintendo"
+                extensions:@[@"sfc", @"smc", @"swc", @"fig", @"bs", @"st"]
+                coreFrameworkName:@"bsnes" experimental:NO],
+        ];
+    });
+    return systems;
+}
++ (MKSystem *)systemForFileURL:(NSURL *)url {
+    NSString *ext = url.pathExtension.lowercaseString;
+    for (MKSystem *system in self.allSystems)
+        if ([system.extensions containsObject:ext]) return system;
+    return nil;
+}
++ (MKSystem *)systemWithIdentifier:(NSString *)identifier {
+    for (MKSystem *system in self.allSystems)
+        if ([system.identifier isEqualToString:identifier]) return system;
+    return nil;
+}
+@end

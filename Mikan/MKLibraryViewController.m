@@ -2,6 +2,8 @@
 #import "MKLibrary.h"
 #import "MKCore.h"
 #import "MKPlayViewController.h"
+#import "MKRetroPlayViewController.h"
+#import "MKSystem.h"
 #import "MKWelcomeViewController.h"
 #import "MKSaveArchive.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -370,6 +372,13 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSURL *url = self.games[(NSUInteger)indexPath.row];
+    MKSystem *system = [MKSystemRegistry systemForFileURL:url];
+    if (system && !system.is3DS) {
+        MKRetroPlayViewController *retro =
+            [[MKRetroPlayViewController alloc] initWithSystem:system gameURL:url];
+        [self presentViewController:retro animated:YES completion:nil];
+        return;
+    }
     if ([MKCoreSession titleIDForGameURL:url] == 0 &&
         !MKLibrary.sharedLibrary.hasAESKeys) {
         UIAlertController *alert = [UIAlertController
