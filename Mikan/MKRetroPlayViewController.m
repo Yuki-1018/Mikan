@@ -6,6 +6,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <objc/runtime.h>
 
 // Play screen for libretro systems: Metal texture presentation of the
 // core's software framebuffer (nearest-neighbour, aspect-correct),
@@ -58,7 +59,9 @@
     self.debugLabel.hidden = ![NSUserDefaults.standardUserDefaults boolForKey:@"MKPerfOverlay"];
     [self.view addSubview:self.debugLabel];
 
+    [self applySavedSkin];
     [self buildControls];
+    [self applyFilter];
     [self startAudio];
     [self startSession];
     [NSNotificationCenter.defaultCenter addObserver:self
@@ -263,13 +266,61 @@
     CGFloat base = H - 210;
     NSString *sys = self.system.identifier;
     BOOL diamond = [sys isEqualToString:@"snes"] || [sys isEqualToString:@"nds"];
-    BOOL shoulders = diamond || [sys isEqualToString:@"gba"];
+    BOOL playstation = [sys isEqualToString:@"psx"] || [sys isEqualToString:@"ps2"] ||
+                       [sys isEqualToString:@"psp"];
+    BOOL gamecube = [sys isEqualToString:@"gc"];
+    BOOL wii = [sys isEqualToString:@"wii"] || [sys isEqualToString:@"wiiu"];
+    BOOL n64 = [sys isEqualToString:@"n64"];
+    BOOL shoulders = diamond || [sys isEqualToString:@"gba"] || playstation ||
+                     gamecube || wii || n64;
     // D-pad (all stage-1 systems)
     [self buttonWithTitle:@"▲" retroButton:MKRetroButtonUp frame:CGRectMake(70, base, 52, 52)];
     [self buttonWithTitle:@"▼" retroButton:MKRetroButtonDown frame:CGRectMake(70, base + 104, 52, 52)];
     [self buttonWithTitle:@"◀" retroButton:MKRetroButtonLeft frame:CGRectMake(18, base + 52, 52, 52)];
     [self buttonWithTitle:@"▶" retroButton:MKRetroButtonRight frame:CGRectMake(122, base + 52, 52, 52)];
-    if (diamond) {
+    if (playstation) {
+        // DualShock/DualSense + PSP: triangle/circle/cross/square diamond,
+        // dual analog sticks (PSP: one stick), L1/R1 (+L2/R2 on PS1/PS2).
+        [self buttonWithTitle:@"△" retroButton:MKRetroButtonX frame:CGRectMake(W - 122, base, 52, 52)];
+        [self buttonWithTitle:@"□" retroButton:MKRetroButtonY frame:CGRectMake(W - 174, base + 52, 52, 52)];
+        [self buttonWithTitle:@"○" retroButton:MKRetroButtonA frame:CGRectMake(W - 70, base + 52, 52, 52)];
+        [self buttonWithTitle:@"×" retroButton:MKRetroButtonB frame:CGRectMake(W - 122, base + 104, 52, 52)];
+        [self stickAtCenter:CGPointMake(96, base + 196) rightStick:NO];
+        if (![sys isEqualToString:@"psp"])
+            [self stickAtCenter:CGPointMake(W - 96, base + 196) rightStick:YES];
+    } else if (n64) {
+        // N64: analog stick left-center, A/B, C-button diamond, Z trigger.
+        [self stickAtCenter:CGPointMake(96, base + 120) rightStick:NO];
+        [self buttonWithTitle:@"B" retroButton:MKRetroButtonB frame:CGRectMake(W - 170, base + 96, 54, 54)];
+        [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 104, base + 130, 60, 60)];
+        [self buttonWithTitle:@"C▲" retroButton:MKRetroButtonX frame:CGRectMake(W - 96, base, 44, 44)];
+        [self buttonWithTitle:@"C◀" retroButton:MKRetroButtonY frame:CGRectMake(W - 142, base + 44, 44, 44)];
+        [self buttonWithTitle:@"C▶" retroButton:MKRetroButtonR2 frame:CGRectMake(W - 52, base + 44, 44, 44)];
+        [self buttonWithTitle:@"C▼" retroButton:MKRetroButtonL2 frame:CGRectMake(W - 96, base + 88, 44, 44)];
+        [self buttonWithTitle:@"Z" retroButton:MKRetroButtonL3
+                        frame:CGRectMake(W/2 - 30, base - 56, 60, 40)];
+    } else if (gamecube) {
+        // GameCube: big A, kidney B/X/Y, C-stick, analog L/R + Z.
+        [self stickAtCenter:CGPointMake(96, base + 60) rightStick:NO];
+        [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 118, base + 44, 72, 72)];
+        [self buttonWithTitle:@"B" retroButton:MKRetroButtonB frame:CGRectMake(W - 178, base + 92, 48, 48)];
+        [self buttonWithTitle:@"X" retroButton:MKRetroButtonX frame:CGRectMake(W - 52, base + 40, 48, 48)];
+        [self buttonWithTitle:@"Y" retroButton:MKRetroButtonY frame:CGRectMake(W - 122, base - 6, 48, 48)];
+        [self stickAtCenter:CGPointMake(W - 96, base + 190) rightStick:YES];
+        [self buttonWithTitle:@"Z" retroButton:MKRetroButtonR2
+                        frame:CGRectMake(W - 82, base - 104, 64, 36)];
+    } else if (wii) {
+        // Wii Remote (+Nunchuk stick) / Wii U GamePad ABXY.
+        [self stickAtCenter:CGPointMake(96, base + 150) rightStick:NO];
+        [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 110, base + 20, 64, 64)];
+        [self buttonWithTitle:@"B" retroButton:MKRetroButtonB frame:CGRectMake(W - 176, base + 84, 52, 52)];
+        [self buttonWithTitle:@"1" retroButton:MKRetroButtonY frame:CGRectMake(W - 120, base + 130, 48, 48)];
+        [self buttonWithTitle:@"2" retroButton:MKRetroButtonX frame:CGRectMake(W - 64, base + 130, 48, 48)];
+        [self buttonWithTitle:@"+" retroButton:MKRetroButtonStart
+                        frame:CGRectMake(W/2 + 20, H - 52, 90, 36)];
+        [self buttonWithTitle:@"−" retroButton:MKRetroButtonSelect
+                        frame:CGRectMake(W/2 - 110, H - 52, 90, 36)];
+    } else if (diamond) {
         [self buttonWithTitle:@"X" retroButton:MKRetroButtonX frame:CGRectMake(W - 122, base, 52, 52)];
         [self buttonWithTitle:@"Y" retroButton:MKRetroButtonY frame:CGRectMake(W - 174, base + 52, 52, 52)];
         [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 70, base + 52, 52, 52)];
@@ -280,13 +331,24 @@
         [self buttonWithTitle:@"A" retroButton:MKRetroButtonA frame:CGRectMake(W - 78, base + 36, 60, 60)];
     }
     if (shoulders) {
-        [self buttonWithTitle:@"L" retroButton:MKRetroButtonL frame:CGRectMake(18, base - 56, 64, 40)];
-        [self buttonWithTitle:@"R" retroButton:MKRetroButtonR frame:CGRectMake(W - 82, base - 56, 64, 40)];
+        NSString *lTitle = playstation ? @"L1" : @"L";
+        NSString *rTitle = playstation ? @"R1" : @"R";
+        [self buttonWithTitle:lTitle retroButton:MKRetroButtonL frame:CGRectMake(18, base - 56, 64, 40)];
+        [self buttonWithTitle:rTitle retroButton:MKRetroButtonR frame:CGRectMake(W - 82, base - 56, 64, 40)];
+        if ([sys isEqualToString:@"psx"] || [sys isEqualToString:@"ps2"] || wii) {
+            [self buttonWithTitle:playstation ? @"L2" : @"ZL" retroButton:MKRetroButtonL2
+                            frame:CGRectMake(18, base - 104, 64, 40)];
+            [self buttonWithTitle:playstation ? @"R2" : @"ZR" retroButton:MKRetroButtonR2
+                            frame:CGRectMake(W - 82, base - 104, 64, 40)];
+        }
     }
-    [self buttonWithTitle:@"SELECT" retroButton:MKRetroButtonSelect
-                    frame:CGRectMake(W/2 - 110, H - 52, 90, 36)];
-    [self buttonWithTitle:@"START" retroButton:MKRetroButtonStart
-                    frame:CGRectMake(W/2 + 20, H - 52, 90, 36)];
+    if (!wii) {
+        [self buttonWithTitle:[sys isEqualToString:@"psp"] ? @"SELECT" : @"SELECT"
+                    retroButton:MKRetroButtonSelect
+                        frame:CGRectMake(W/2 - 110, H - 52, 90, 36)];
+        [self buttonWithTitle:@"START" retroButton:MKRetroButtonStart
+                        frame:CGRectMake(W/2 + 20, H - 52, 90, 36)];
+    }
     UIButton *menu = [UIButton buttonWithType:UIButtonTypeSystem];
     menu.frame = CGRectMake(W/2 - 24, H - 104, 48, 40);
     menu.autoresizingMask = UIViewAutoresizingFlexibleTopMargin |
@@ -298,6 +360,43 @@
     [self.view addSubview:menu];
 }
 
+
+- (void)stickAtCenter:(CGPoint)center rightStick:(BOOL)right {
+    UIView *baseView = [[UIView alloc] initWithFrame:
+        CGRectMake(center.x - 55, center.y - 55, 110, 110)];
+    baseView.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08];
+    baseView.layer.cornerRadius = 55;
+    baseView.layer.borderWidth = 1;
+    baseView.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.3].CGColor;
+    baseView.tag = right ? 9002 : 9001;
+    UIView *knob = [[UIView alloc] initWithFrame:CGRectMake(35, 35, 40, 40)];
+    knob.backgroundColor = [UIColor colorWithWhite:1 alpha:0.25];
+    knob.layer.cornerRadius = 20;
+    knob.userInteractionEnabled = NO;
+    [baseView addSubview:knob];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
+        initWithTarget:self action:@selector(stickPanned:)];
+    [baseView addGestureRecognizer:pan];
+    [self.view addSubview:baseView];
+}
+- (void)stickPanned:(UIPanGestureRecognizer *)gesture {
+    UIView *baseView = gesture.view;
+    UIView *knob = baseView.subviews.firstObject;
+    CGPoint t = [gesture translationInView:baseView];
+    CGFloat maxOffset = 35;
+    CGFloat len = hypot(t.x, t.y);
+    if (len > maxOffset) { t.x *= maxOffset / len; t.y *= maxOffset / len; }
+    if (gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled) {
+        knob.center = CGPointMake(55, 55);
+        [self.session setAnalogX:0 y:0 rightStick:baseView.tag == 9002];
+        return;
+    }
+    knob.center = CGPointMake(55 + t.x, 55 + t.y);
+    [self.session setAnalogX:(float)(t.x / maxOffset)
+                           y:(float)(t.y / maxOffset)
+                  rightStick:baseView.tag == 9002];
+}
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     [self updatePointer:touches pressed:YES];
@@ -425,6 +524,45 @@
                 }]];
             [weakSelf presentViewController:prompt animated:YES completion:nil];
         }]];
+    if (self.session.discCount > 1) {
+        for (NSUInteger disc = 0; disc < self.session.discCount; disc++) {
+            NSString *title = [NSString stringWithFormat:
+                NSLocalizedString(@"retro.discSwap", nil), (unsigned long)disc + 1];
+            if (disc == self.session.currentDisc) title = [@"✓ " stringByAppendingString:title];
+            [menu addAction:[UIAlertAction actionWithTitle:title
+                style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                    [weakSelf.session swapToDisc:disc];
+                    weakSelf.session.paused = NO;
+                }]];
+        }
+    }
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(weakSelf.session.rewindEnabled
+            ? @"retro.rewindOff" : @"retro.rewindOn", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            weakSelf.session.rewindEnabled = !weakSelf.session.rewindEnabled;
+            weakSelf.session.paused = NO;
+        }]];
+    if (self.session.rewindEnabled) {
+        [menu addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"retro.rewindStep", nil)
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                [weakSelf.session rewindStep];
+                weakSelf.session.paused = NO;
+            }]];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.filter", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+            NSInteger mode = ([d integerForKey:@"MKRetroFilter"] + 1) % 3;
+            [d setInteger:mode forKey:@"MKRetroFilter"];
+            [weakSelf applyFilter];
+            weakSelf.session.paused = NO;
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.skinImport", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf importSkin];
+        }]];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.reset", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [weakSelf.session resetGame];
@@ -480,6 +618,20 @@
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (objc_getAssociatedObject(controller, "mkSkin")) {
+        NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
+            inDomains:NSUserDomainMask].firstObject;
+        NSURL *dir = [[base URLByAppendingPathComponent:@"Systems" isDirectory:YES]
+            URLByAppendingPathComponent:self.system.identifier isDirectory:YES];
+        [NSFileManager.defaultManager createDirectoryAtURL:dir
+            withIntermediateDirectories:YES attributes:nil error:nil];
+        NSURL *dest = [dir URLByAppendingPathComponent:@"skin.png"];
+        [NSFileManager.defaultManager removeItemAtURL:dest error:nil];
+        [NSFileManager.defaultManager copyItemAtURL:urls.firstObject toURL:dest error:nil];
+        [self applySavedSkin];
+        self.session.paused = NO;
+        return;
+    }
     NSString *text = [NSString stringWithContentsOfURL:urls.firstObject
         encoding:NSUTF8StringEncoding error:nil];
     if (!text) { self.session.paused = NO; return; }
@@ -521,6 +673,46 @@
     [self applyAllCheats];
     self.session.paused = NO;
 }
+- (void)applyFilter {
+    // 0 nearest (sharp pixels), 1 linear, 2 linear + scanline overlay.
+    NSInteger mode = [NSUserDefaults.standardUserDefaults integerForKey:@"MKRetroFilter"];
+    self.metalLayer.magnificationFilter =
+        mode == 0 ? kCAFilterNearest : kCAFilterLinear;
+    UIView *scan = [self.view viewWithTag:9100];
+    if (mode == 2 && !scan) {
+        scan = [UIView new];
+        scan.tag = 9100;
+        scan.userInteractionEnabled = NO;
+        scan.backgroundColor = [UIColor colorWithWhite:0 alpha:0.18];
+        [self.view insertSubview:scan aboveSubview:self.debugLabel];
+    }
+    scan.hidden = mode != 2;
+    scan.frame = self.metalLayer.frame;
+}
+- (void)importSkin {
+    // Skin = background image behind the controls (user-supplied;
+    // no bundled third-party skins). Stored per system.
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];
+    picker.delegate = self;
+    objc_setAssociatedObject(picker, "mkSkin", @YES, OBJC_ASSOCIATION_RETAIN);
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)applySavedSkin {
+    NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
+        inDomains:NSUserDomainMask].firstObject;
+    NSURL *url = [[[base URLByAppendingPathComponent:@"Systems" isDirectory:YES]
+        URLByAppendingPathComponent:self.system.identifier isDirectory:YES]
+        URLByAppendingPathComponent:@"skin.png"];
+    UIImage *image = [UIImage imageWithContentsOfFile:url.path];
+    if (!image) return;
+    UIImageView *bg = [[UIImageView alloc] initWithImage:image];
+    bg.frame = self.view.bounds;
+    bg.contentMode = UIViewContentModeScaleAspectFill;
+    bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:bg atIndex:0];
+}
+
 - (void)showCheats {
     UIAlertController *sheet = [UIAlertController
         alertControllerWithTitle:NSLocalizedString(@"retro.cheats", nil)

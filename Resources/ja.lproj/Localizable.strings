@@ -273,3 +273,10 @@
 "retro.netplayJoin" = "ネットプレイに参加（2P）";
 "retro.netplayAddress" = "ホストのIPアドレスを入力してください。同じゲームが必要です。";
 "retro.netplayFailed" = "ネットプレイ接続に失敗しました";
+"retro.discSwap" = "ディスク%luに交換";
+"retro.rewindOn" = "巻き戻しを有効化";
+"retro.rewindOff" = "巻き戻しを無効化";
+"retro.rewindStep" = "1ステップ巻き戻す";
+"retro.filter" = "映像フィルタ（ドット/線形/走査線）";
+"retro.skinImport" = "スキン画像を取り込む";
+"retro.experimental" = "実験的（JITなしでは実速度に届かない場合があります）";

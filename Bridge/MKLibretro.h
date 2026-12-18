@@ -53,6 +53,24 @@ typedef NS_ENUM(NSInteger, MKRetroButton) {
 - (void)applyCheatCode:(NSString *)code enabled:(BOOL)enabled index:(NSUInteger)index;
 - (void)resetGame;
 
+/// Multi-disc (PS1/PS2/GC/Wii/FDS): number of discs the core reports
+/// (0 when the core has no disk control), current index, and swap.
+/// Works with .m3u playlists and single images alike.
+@property (nonatomic, readonly) NSUInteger discCount;
+@property (nonatomic, readonly) NSUInteger currentDisc;
+- (BOOL)swapToDisc:(NSUInteger)index;
+
+/// Rewind: ring buffer of serialized states captured every second
+/// while enabled (memory-capped). Hold-to-rewind steps back through
+/// it. Disabled during netplay (would desync the peer).
+@property (nonatomic) BOOL rewindEnabled;
+- (BOOL)rewindStep; // load the previous snapshot; NO when exhausted
+
+/// Core option override (applied before load; also live where the
+/// core polls GET_VARIABLE_UPDATE). Used for interpreter selection
+/// and per-system max-performance defaults.
+- (void)setCoreOption:(NSString *)value forKey:(NSString *)key;
+
 /// Lockstep netplay (RetroArch-style input exchange): both sides run the
 /// same game locally and exchange joypad masks every frame, so Player 2+
 /// can join online. Host is Player 1, joiner is Player 2. Call before

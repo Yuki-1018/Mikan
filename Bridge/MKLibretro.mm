@@ -13,6 +13,9 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <unistd.h>
+#import <OpenGLES/EAGL.h>
+#import <OpenGLES/ES3/gl.h>
+#import <dlfcn.h>
 
 // Minimal libretro ABI declarations (the API is a stable C interface;
 // only the entry points and structs this host uses are declared).
@@ -108,6 +111,48 @@ enum {
     RETRO_ENVIRONMENT_GET_FILE_BROWSER_START_DIRECTORY = 78,
     RETRO_ENVIRONMENT_GET_TARGET_SAMPLE_RATE = 79,
 };
+enum { RETRO_HW_CONTEXT_NONE = 0, RETRO_HW_CONTEXT_OPENGL = 1,
+       RETRO_HW_CONTEXT_OPENGLES2 = 2, RETRO_HW_CONTEXT_OPENGL_CORE = 3,
+       RETRO_HW_CONTEXT_OPENGLES3 = 4, RETRO_HW_CONTEXT_OPENGLES_VERSION = 5,
+       RETRO_HW_CONTEXT_VULKAN = 6 };
+typedef void (*retro_hw_context_reset_t)(void);
+typedef uintptr_t (*retro_hw_get_current_framebuffer_t)(void);
+typedef void *(*retro_hw_get_proc_address_t)(const char *sym);
+struct retro_hw_render_callback {
+    int context_type;
+    retro_hw_context_reset_t context_reset;
+    retro_hw_get_current_framebuffer_t get_current_framebuffer;
+    retro_hw_get_proc_address_t get_proc_address;
+    bool depth;
+    bool stencil;
+    bool bottom_left_origin;
+    unsigned version_major;
+    unsigned version_minor;
+    bool cache_context;
+    retro_hw_context_reset_t context_destroy;
+    bool debug_context;
+};
+struct retro_disk_control_callback {
+    bool (*set_eject_state)(bool ejected);
+    bool (*get_eject_state)(void);
+    unsigned (*get_image_index)(void);
+    bool (*set_image_index)(unsigned index);
+    unsigned (*get_num_images)(void);
+    bool (*replace_image_index)(unsigned index, const struct retro_game_info *info);
+    bool (*add_image_index)(void);
+};
+struct retro_disk_control_ext_callback {
+    bool (*set_eject_state)(bool ejected);
+    bool (*get_eject_state)(void);
+    unsigned (*get_image_index)(void);
+    bool (*set_image_index)(unsigned index);
+    unsigned (*get_num_images)(void);
+    bool (*replace_image_index)(unsigned index, const struct retro_game_info *info);
+    bool (*add_image_index)(void);
+    bool (*set_initial_image)(unsigned index, const char *path);
+    bool (*get_image_path)(unsigned index, char *path, size_t len);
+    bool (*get_image_label)(unsigned index, char *label, size_t len);
+};
 enum { RETRO_PIXEL_FORMAT_0RGB1555 = 0, RETRO_PIXEL_FORMAT_XRGB8888 = 1,
        RETRO_PIXEL_FORMAT_RGB565 = 2 };
 enum { RETRO_DEVICE_JOYPAD = 1, RETRO_DEVICE_ANALOG = 5, RETRO_DEVICE_POINTER = 6 };
@@ -167,6 +212,17 @@ static MKLibretroSession *g_activeSession = nil;
     int _netSocket;
     BOOL _netplayHost;
     std::atomic<uint32_t> _remoteButtons;
+    EAGLContext *_glContext;
+    GLuint _glFramebuffer, _glColorTexture, _glDepthRenderbuffer;
+    unsigned _glWidth, _glHeight;
+    BOOL _hwRender;
+    BOOL _hwBottomLeftOrigin;
+    retro_hw_render_callback _hwCallback;
+    retro_disk_control_callback _diskControl;
+    BOOL _hasDiskControl;
+    NSMutableArray<NSData *> *_rewindBuffer;
+    BOOL _rewindEnabled;
+    int _rewindCounter;
 }
 - (BOOL)environment:(unsigned)cmd data:(void *)data;
 - (void)videoRefresh:(const void *)data width:(unsigned)w height:(unsigned)h pitch:(size_t)pitch;
@@ -176,6 +232,9 @@ static MKLibretroSession *g_activeSession = nil;
 - (NSURL *)saveRAMURL;
 - (NSURL *)stateURLForSlot:(NSInteger)slot;
 - (void)persistSaveRAM;
+- (uintptr_t)currentFramebuffer;
+- (void)ensureGLFramebufferWidth:(unsigned)w height:(unsigned)h;
+- (void)applyDefaultCoreOptions;
 - (void)restoreSaveRAM;
 @end
 
@@ -210,6 +269,7 @@ static void logTrampoline(int, const char *, ...) {}
         _options = [NSMutableDictionary dictionary];
         _stop = false; _paused = false; _speed = 1.0; _buttons = 0;
         _netSocket = -1; _remoteButtons = 0;
+        _rewindBuffer = [NSMutableArray array];
         for (int i = 0; i < 4; i++) _analog[i] = 0;
         _pointer[0] = 0; _pointer[1] = 0; _pointerPressed = false;
         _framesPerSecond = 60.0;
@@ -292,6 +352,7 @@ static void logTrampoline(int, const char *, ...) {}
     _saveDir = [dir URLByAppendingPathComponent:@"saves" isDirectory:YES].path.UTF8String;
 
     g_activeSession = self;
+    [self applyDefaultCoreOptions];
     _api.set_environment(envTrampoline);
     _api.set_video_refresh(videoTrampoline);
     _api.set_audio_sample(audioSampleTrampoline);
@@ -310,6 +371,10 @@ static void logTrampoline(int, const char *, ...) {}
         _gameData = [NSData dataWithContentsOfURL:self.gameURL];
         game.data = _gameData.bytes;
         game.size = _gameData.length;
+    }
+    if (_hwRender && _hwCallback.context_reset) {
+        [EAGLContext setCurrentContext:_glContext];
+        _hwCallback.context_reset();
     }
     if (!_api.load_game(&game)) {
         if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:3 userInfo:@{
@@ -352,9 +417,31 @@ static void logTrampoline(int, const char *, ...) {}
                     session->_remoteButtons = ntohl(remote);
                 }
             }
+            if (session->_glContext)
+                [EAGLContext setCurrentContext:session->_glContext];
             [session->_coreLock lock];
             session->_api.run();
             [session->_coreLock unlock];
+            if (session->_rewindEnabled && session->_netSocket < 0 &&
+                ++session->_rewindCounter >= 60) {
+                session->_rewindCounter = 0;
+                [session->_coreLock lock];
+                size_t sz = session->_api.serialize_size();
+                if (sz && sz <= 64 * 1024 * 1024) {
+                    NSMutableData *snap = [NSMutableData dataWithLength:sz];
+                    if (session->_api.serialize(snap.mutableBytes, sz)) {
+                        [session->_rewindBuffer addObject:snap];
+                        NSUInteger total = 0;
+                        for (NSData *d in session->_rewindBuffer) total += d.length;
+                        while (total > 256 * 1024 * 1024 &&
+                               session->_rewindBuffer.count > 1) {
+                            total -= session->_rewindBuffer.firstObject.length;
+                            [session->_rewindBuffer removeObjectAtIndex:0];
+                        }
+                    }
+                }
+                [session->_coreLock unlock];
+            }
             if (++saveCounter >= 600) { // persist save RAM every ~10 s
                 saveCounter = 0;
                 [session persistSaveRAM];
@@ -507,13 +594,94 @@ static void logTrampoline(int, const char *, ...) {}
             if (av->geometry.aspect_ratio > 0) _aspectRatio = av->geometry.aspect_ratio;
             return YES;
         }
+        case RETRO_ENVIRONMENT_SET_HW_RENDER: {
+            auto *cb = (retro_hw_render_callback *)data;
+            if (cb->context_type != RETRO_HW_CONTEXT_OPENGLES2 &&
+                cb->context_type != RETRO_HW_CONTEXT_OPENGLES3 &&
+                cb->context_type != RETRO_HW_CONTEXT_OPENGLES_VERSION)
+                return NO; // Vulkan/desktop GL cores are refused honestly
+            _hwCallback = *cb;
+            _hwRender = YES;
+            if (!_glContext) {
+                _glContext = [[EAGLContext alloc]
+                    initWithAPI:kEAGLRenderingAPIOpenGLES3];
+                if (!_glContext) return NO;
+            }
+            [EAGLContext setCurrentContext:_glContext];
+            _hwBottomLeftOrigin = cb->bottom_left_origin;
+            cb->get_current_framebuffer = []() -> uintptr_t {
+                return [g_activeSession currentFramebuffer];
+            };
+            cb->get_proc_address = [](const char *sym) -> void * {
+                return dlsym(RTLD_DEFAULT, sym);
+            };
+            return YES;
+        }
+        case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+            *(unsigned *)data = RETRO_HW_CONTEXT_OPENGLES3;
+            return YES;
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+            _diskControl = *(retro_disk_control_callback *)data;
+            _hasDiskControl = YES;
+            return YES;
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE: {
+            auto *ext = (retro_disk_control_ext_callback *)data;
+            _diskControl.set_eject_state = ext->set_eject_state;
+            _diskControl.get_eject_state = ext->get_eject_state;
+            _diskControl.get_image_index = ext->get_image_index;
+            _diskControl.set_image_index = ext->set_image_index;
+            _diskControl.get_num_images = ext->get_num_images;
+            _diskControl.replace_image_index = ext->replace_image_index;
+            _diskControl.add_image_index = ext->add_image_index;
+            _hasDiskControl = YES;
+            return YES;
+        }
+        case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+            *(unsigned *)data = 1;
+            return YES;
+        case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+            return YES;
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL:
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+        case RETRO_ENVIRONMENT_SET_VARIABLES:
+        case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+        case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+        case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO:
+        case RETRO_ENVIRONMENT_SET_MESSAGE:
+        case RETRO_ENVIRONMENT_SET_MESSAGE_EXT:
+            return YES; // accepted; options come from our defaults table
+        case RETRO_ENVIRONMENT_GET_FASTFORWARDING:
+            *(bool *)data = _speed.load() > 1.0;
+            return YES;
         default:
             return NO; // unsupported environment commands are refused, not faked
     }
 }
 
 - (void)videoRefresh:(const void *)data width:(unsigned)w height:(unsigned)h pitch:(size_t)pitch {
-    if (!data || !w || !h || !self.onFrame) return;
+    if (!w || !h || !self.onFrame) return;
+    if (data == (const void *)(intptr_t)-1) {
+        // Hardware-rendered frame in our FBO: read back as BGRA.
+        [self ensureGLFramebufferWidth:w height:h];
+        NSMutableData *bgra = [NSMutableData dataWithLength:(NSUInteger)w * h * 4];
+        glBindFramebuffer(GL_FRAMEBUFFER, _glFramebuffer);
+        glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_BGRA, GL_UNSIGNED_BYTE,
+                     bgra.mutableBytes);
+        if (_hwBottomLeftOrigin) {
+            NSMutableData *flipped = [NSMutableData dataWithLength:bgra.length];
+            const uint8_t *src = bgra.bytes;
+            uint8_t *dst = flipped.mutableBytes;
+            for (unsigned y = 0; y < h; y++)
+                memcpy(dst + (NSUInteger)y * w * 4,
+                       src + (NSUInteger)(h - 1 - y) * w * 4, w * 4);
+            bgra = flipped;
+        }
+        self.onFrame(bgra, w, h);
+        return;
+    }
+    if (!data) return; // duped frame
     NSMutableData *bgra = [NSMutableData dataWithLength:(NSUInteger)w * h * 4];
     uint8_t *dst = (uint8_t *)bgra.mutableBytes;
     const uint8_t *src = (const uint8_t *)data;
@@ -632,6 +800,110 @@ static void logTrampoline(int, const char *, ...) {}
     setsockopt(_netSocket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
     _netplayHost = NO;
     return YES;
+}
+
+
+#pragma mark - HW render, disks, rewind, options
+
+- (uintptr_t)currentFramebuffer {
+    unsigned w = (unsigned)MAX(320, (int)_frameSize.width);
+    unsigned h = (unsigned)MAX(240, (int)_frameSize.height);
+    [self ensureGLFramebufferWidth:w height:h];
+    return (uintptr_t)_glFramebuffer;
+}
+- (void)ensureGLFramebufferWidth:(unsigned)w height:(unsigned)h {
+    if (_glFramebuffer && _glWidth >= w && _glHeight >= h) return;
+    if (!_glContext) return;
+    [EAGLContext setCurrentContext:_glContext];
+    if (!_glFramebuffer) glGenFramebuffers(1, &_glFramebuffer);
+    if (!_glColorTexture) glGenTextures(1, &_glColorTexture);
+    if (!_glDepthRenderbuffer) glGenRenderbuffers(1, &_glDepthRenderbuffer);
+    _glWidth = MAX(w, _glWidth);
+    _glHeight = MAX(h, _glHeight);
+    glBindTexture(GL_TEXTURE_2D, _glColorTexture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)_glWidth, (GLsizei)_glHeight,
+                 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glBindRenderbuffer(GL_RENDERBUFFER, _glDepthRenderbuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8,
+                          (GLsizei)_glWidth, (GLsizei)_glHeight);
+    glBindFramebuffer(GL_FRAMEBUFFER, _glFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, _glColorTexture, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                              GL_RENDERBUFFER, _glDepthRenderbuffer);
+}
+
+- (NSUInteger)discCount {
+    if (!_hasDiskControl || !_diskControl.get_num_images) return 0;
+    [_coreLock lock];
+    unsigned n = _diskControl.get_num_images();
+    [_coreLock unlock];
+    return n;
+}
+- (NSUInteger)currentDisc {
+    if (!_hasDiskControl || !_diskControl.get_image_index) return 0;
+    [_coreLock lock];
+    unsigned i = _diskControl.get_image_index();
+    [_coreLock unlock];
+    return i;
+}
+- (BOOL)swapToDisc:(NSUInteger)index {
+    if (!_hasDiskControl) return NO;
+    [_coreLock lock];
+    BOOL ok = _diskControl.set_eject_state(true) &&
+              _diskControl.set_image_index((unsigned)index) &&
+              _diskControl.set_eject_state(false);
+    [_coreLock unlock];
+    return ok;
+}
+
+- (BOOL)rewindEnabled { return _rewindEnabled; }
+- (void)setRewindEnabled:(BOOL)enabled {
+    _rewindEnabled = enabled;
+    if (!enabled) [_rewindBuffer removeAllObjects];
+}
+- (BOOL)rewindStep {
+    if (_rewindBuffer.count < 2) return NO;
+    [_rewindBuffer removeLastObject];
+    NSData *snap = _rewindBuffer.lastObject;
+    [_coreLock lock];
+    BOOL ok = _api.unserialize(snap.bytes, snap.length);
+    [_coreLock unlock];
+    return ok;
+}
+
+- (void)setCoreOption:(NSString *)value forKey:(NSString *)key {
+    _options[key] = value;
+}
+- (void)applyDefaultCoreOptions {
+    // Interpreter-only, max-performance defaults per system. Keys are
+    // the cores' published option names; unknown keys are ignored by
+    // cores, and GET_VARIABLE only answers for keys set here.
+    NSDictionary<NSString *, NSDictionary *> *defaults = @{
+        @"n64": @{@"mupen64plus-cpucore": @"cached_interpreter",
+                  @"mupen64plus-rdp-plugin": @"gliden64",
+                  @"mupen64plus-rsp-plugin": @"hle",
+                  @"mupen64plus-43screensize": @"640x480"},
+        @"psx": @{@"swanstation_CPU_ExecutionMode": @"Interpreter",
+                  @"swanstation_GPU_Renderer": @"Software",
+                  @"swanstation_GPU_ResolutionScale": @"1"},
+        @"psp": @{@"ppsspp_cpu_core": @"IR JIT",
+                  @"ppsspp_backend": @"opengl",
+                  @"ppsspp_internal_resolution": @"960x544"},
+        @"gc": @{@"dolphin_cpu_core": @"Cached Interpreter",
+                 @"dolphin_renderer": @"OpenGL"},
+        @"wii": @{@"dolphin_cpu_core": @"Cached Interpreter",
+                  @"dolphin_renderer": @"OpenGL"},
+        @"ps2": @{@"pcsx2_cpu_core": @"Interpreter",
+                  @"pcsx2_renderer": @"Software"},
+        @"nds": @{@"melonds_jit_enable": @"disabled",
+                  @"melonds_opengl_renderer": @"disabled"},
+    };
+    NSDictionary *table = defaults[self.system.identifier];
+    for (NSString *key in table)
+        if (!_options[key]) _options[key] = table[key];
 }
 
 @end

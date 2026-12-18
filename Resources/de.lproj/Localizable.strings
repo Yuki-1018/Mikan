@@ -273,3 +273,10 @@
 "retro.netplayJoin" = "Join netplay (Player 2)";
 "retro.netplayAddress" = "Enter the host IP address. Both players need the same game.";
 "retro.netplayFailed" = "Netplay connection failed";
+"retro.discSwap" = "Swap to disc %lu";
+"retro.rewindOn" = "Enable rewind";
+"retro.rewindOff" = "Disable rewind";
+"retro.rewindStep" = "Rewind one step";
+"retro.filter" = "Video filter (nearest/linear/scanline)";
+"retro.skinImport" = "Import skin image";
+"retro.experimental" = "Experimental (JIT-less speed may be below full speed)";

@@ -143,6 +143,7 @@ target_link_libraries(Mikan PRIVATE
     "-framework CoreVideo"
     "-framework Security"
     "-framework SystemConfiguration"
+    "-framework OpenGLES"
 )
 
 target_link_options(Mikan PRIVATE "LINKER:-force_load,${MOLTENVK_LIBRARY}")
