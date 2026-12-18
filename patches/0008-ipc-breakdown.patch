@@ -15,14 +15,6 @@ diff --git a/src/core/perf_stats.cpp b/src/core/perf_stats.cpp
 index 84055ee..30a30a5 100644
 --- a/src/core/perf_stats.cpp
 +++ b/src/core/perf_stats.cpp
-@@ -8,6 +8,7 @@
- #include <mutex>
- #include <numeric>
- #include <sstream>
- #include <thread>
-+#include <utility>
- #include <fmt/chrono.h>
- #include <fmt/format.h>
 @@ -58,12 +58,27 @@ void PerfStats::EndSVCProcessing() {
      accumulated_svc_time += (Clock::now() - start_svc_time);
  }
@@ -81,9 +73,7 @@ diff --git a/src/core/perf_stats.h b/src/core/perf_stats.h
 index bc60a1d..9152c15 100644
 --- a/src/core/perf_stats.h
 +++ b/src/core/perf_stats.h
-@@ -7,9 +7,13 @@
- #include <array>
- #include <atomic>
+@@ -9,7 +9,11 @@
  #include <chrono>
  #include <cstddef>
  #include <functional>
@@ -95,7 +85,7 @@ index bc60a1d..9152c15 100644
  #include "common/bit_field.h"
  #include "common/common_types.h"
  #include "common/thread.h"
-@@ -74,11 +74,26 @@ public:
+@@ -74,11 +78,26 @@ public:
          double artic_transmitted = 0;
          /// Artic base events
          PerfArticEvents artic_events{};
@@ -123,7 +113,7 @@ index bc60a1d..9152c15 100644
      void EndIPCProcessing();
      void BeginGPUProcessing();
      void EndGPUProcessing();
-@@ -177,6 +192,10 @@ private:
+@@ -177,6 +196,10 @@ private:
  
      Clock::time_point start_ipc_time = reset_point;
      Clock::duration accumulated_ipc_time = Clock::duration::zero();
