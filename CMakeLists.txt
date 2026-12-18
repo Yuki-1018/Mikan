@@ -64,19 +64,35 @@ file(GLOB MIKAN_SOURCES
 file(GLOB MIKAN_ICONS Resources/Icon-*.png)
 file(GLOB MIKAN_LOCALIZATIONS Resources/*.lproj/*.strings)
 
+# License texts of the linked third-party dependencies, collected
+# from the pinned Azahar tree (and build-time downloads) so the app
+# bundle carries them; shown on the Licenses screen.
+set(MIKAN_THIRD_PARTY_LICENSES "${CMAKE_BINARY_DIR}/ThirdPartyLicenses.txt")
+add_custom_command(
+    OUTPUT "${MIKAN_THIRD_PARTY_LICENSES}"
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/collect-licenses.sh"
+            "${MIKAN_THIRD_PARTY_LICENSES}" "${CMAKE_BINARY_DIR}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/collect-licenses.sh"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch-azahar.sh"
+    COMMENT "Collecting third-party license texts"
+    VERBATIM)
+
 add_executable(Mikan MACOSX_BUNDLE
     ${MIKAN_SOURCES}
     ${MIKAN_ICONS}
     Resources/Info.plist
     Resources/PrivacyInfo.xcprivacy
+    LICENSE
     THIRD_PARTY_NOTICES.md
+    "${MIKAN_THIRD_PARTY_LICENSES}"
     ${MIKAN_LOCALIZATIONS}
 )
 set_source_files_properties(${MIKAN_ICONS} PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 set_source_files_properties(Resources/PrivacyInfo.xcprivacy PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
-set_source_files_properties(THIRD_PARTY_NOTICES.md PROPERTIES
+set_source_files_properties(LICENSE THIRD_PARTY_NOTICES.md
+    "${MIKAN_THIRD_PARTY_LICENSES}" PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 foreach(_strings ${MIKAN_LOCALIZATIONS})
     get_filename_component(_lproj_dir ${_strings} DIRECTORY)
