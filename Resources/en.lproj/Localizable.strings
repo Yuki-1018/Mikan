@@ -156,6 +156,8 @@
 "play.perfOverlay" = "Performance overlay";
 "play.sixtyFPS" = "60 FPS";
 "play.modRestart" = "Takes effect on next launch";
-"mod.import" = "Import MOD (code.ips)";
+"mod.import" = "Import MOD";
 "mod.imported" = "MOD imported. It takes effect on next launch.";
-"mod.importFailed" = "Could not import the MOD. Choose code.ips / code.bps or a zip containing one.";
+"mod.importFailed" = "Could not import the MOD. Choose a MOD zip (exefs/romfs/textures), code.ips or code.bps.";
+"confirm.modOverwrite.title" = "Overwrite MOD files?";
+"confirm.modOverwrite.message" = "These files already exist and will be replaced:\n%@";

@@ -389,4 +389,128 @@ static NSString *MapEntryPath(NSString *path, NSString *expectedTitleID,
     return nil;
 }
 
+
+static BOOL MKIsTitleIDComponent(NSString *c) {
+    if (c.length != 16) return NO;
+    return [c rangeOfCharacterFromSet:
+        [NSCharacterSet characterSetWithCharactersInString:
+            @"0123456789abcdefABCDEF"].invertedSet].location == NSNotFound;
+}
+
+// Destination (relative to core user dir) for one zip entry, or nil to
+// skip. Sets *mismatch when an embedded title ID disagrees.
+static NSString *MKModDestination(NSArray<NSString *> *parts, NSString *tid,
+                                  BOOL *mismatch) {
+    NSArray<NSString *> *lower = [parts valueForKey:@"lowercaseString"];
+    NSString *modsRoot = [NSString stringWithFormat:@"load/mods/%@", tid];
+    // Anchored forms: [load/]mods/<tid>/..., [load/]textures/<tid>/...,
+    // cheats/<tid>.txt, <tid>/(exefs|romfs|romfs_ext)/...
+    for (NSUInteger i = 0; i < lower.count; i++) {
+        NSString *c = lower[i];
+        if (([c isEqualToString:@"mods"] || [c isEqualToString:@"textures"]) &&
+            i + 2 < lower.count && MKIsTitleIDComponent(lower[i + 1])) {
+            if (![lower[i + 1] isEqualToString:tid.lowercaseString]) {
+                *mismatch = YES; return nil;
+            }
+            NSArray *rest = [parts subarrayWithRange:
+                NSMakeRange(i + 2, parts.count - i - 2)];
+            NSString *base = [c isEqualToString:@"mods"]
+                ? modsRoot
+                : [NSString stringWithFormat:@"load/textures/%@", tid];
+            // Structural first component normalized to lowercase.
+            NSMutableArray *norm = [rest mutableCopy];
+            norm[0] = lower[i + 2];
+            return [base stringByAppendingFormat:@"/%@",
+                    [norm componentsJoinedByString:@"/"]];
+        }
+        if (MKIsTitleIDComponent(c) && i + 2 < lower.count &&
+            [@[@"exefs", @"romfs", @"romfs_ext"] containsObject:lower[i + 1]]) {
+            if (![c isEqualToString:tid.lowercaseString]) {
+                *mismatch = YES; return nil;
+            }
+            NSMutableArray *norm = [[parts subarrayWithRange:
+                NSMakeRange(i + 1, parts.count - i - 1)] mutableCopy];
+            norm[0] = lower[i + 1];
+            return [modsRoot stringByAppendingFormat:@"/%@",
+                    [norm componentsJoinedByString:@"/"]];
+        }
+    }
+    // Bare folders at any wrapper depth: exefs/, romfs/, romfs_ext/,
+    // textures/ (texture pack contents).
+    for (NSUInteger i = 0; i < lower.count; i++) {
+        NSString *c = lower[i];
+        if ([@[@"exefs", @"romfs", @"romfs_ext"] containsObject:c] &&
+            i + 1 < lower.count) {
+            NSMutableArray *norm = [[parts subarrayWithRange:
+                NSMakeRange(i, parts.count - i)] mutableCopy];
+            norm[0] = c;
+            return [modsRoot stringByAppendingFormat:@"/%@",
+                    [norm componentsJoinedByString:@"/"]];
+        }
+        if ([c isEqualToString:@"textures"] && i + 1 < lower.count) {
+            return [NSString stringWithFormat:@"load/textures/%@/%@", tid,
+                    [[parts subarrayWithRange:
+                        NSMakeRange(i + 1, parts.count - i - 1)]
+                        componentsJoinedByString:@"/"]];
+        }
+    }
+    // Loose well-known files at any depth.
+    NSString *base = lower.lastObject;
+    if ([@[@"code.ips", @"code.bps", @"code.bin", @"icon.bin",
+           @"banner.bnr", @"logo.bcma.lz"] containsObject:base])
+        return [modsRoot stringByAppendingFormat:@"/exefs/%@", base];
+    if ([base isEqualToString:@"exheader.bin"])
+        return [modsRoot stringByAppendingString:@"/exheader.bin"];
+    if ([base.pathExtension isEqualToString:@"txt"] &&
+        MKIsTitleIDComponent(base.stringByDeletingPathExtension)) {
+        if (![base.stringByDeletingPathExtension
+                isEqualToString:tid.lowercaseString]) {
+            *mismatch = YES; return nil;
+        }
+        return [NSString stringWithFormat:@"cheats/%@.txt", tid];
+    }
+    // Texture-only pack: png/dds anywhere -> load/textures/<tid>/,
+    // keeping subfolders below the first wrapper component.
+    if ([@[@"png", @"dds"] containsObject:base.pathExtension]) {
+        NSArray *rest = parts.count > 1
+            ? [parts subarrayWithRange:NSMakeRange(1, parts.count - 1)]
+            : parts;
+        // A lone wrapper folder name repeated as texture dir is fine;
+        // keep the path as-is below textures/<tid>/.
+        return [NSString stringWithFormat:@"load/textures/%@/%@", tid,
+                [rest componentsJoinedByString:@"/"]];
+    }
+    return nil;
+}
+
++ (NSDictionary<NSString *, NSData *> *)modFilesFromZipAtURL:(NSURL *)url
+                                                  forTitleID:(NSString *)titleID {
+    NSData *zip = [NSData dataWithContentsOfURL:url];
+    if (!zip || titleID.length != 16) return nil;
+    NSArray<MKZipEntry *> *entries = ReadZip(zip, nil);
+    if (!entries) return nil;
+    NSMutableDictionary<NSString *, NSData *> *files =
+        [NSMutableDictionary dictionary];
+    for (MKZipEntry *entry in entries) {
+        NSString *path = [entry.path stringByReplacingOccurrencesOfString:@"\\"
+                                                               withString:@"/"];
+        if ([path hasSuffix:@"/"] || [path hasPrefix:@"/"]) continue;
+        NSMutableArray<NSString *> *parts = [NSMutableArray array];
+        BOOL bad = NO;
+        for (NSString *c in [path componentsSeparatedByString:@"/"]) {
+            if (c.length == 0 || [c isEqualToString:@"."]) continue;
+            if ([c isEqualToString:@".."]) { bad = YES; break; }
+            [parts addObject:c];
+        }
+        if (bad || parts.count == 0) continue;
+        // Skip macOS resource-fork noise.
+        if ([parts.firstObject isEqualToString:@"__MACOSX"]) continue;
+        BOOL mismatch = NO;
+        NSString *dest = MKModDestination(parts, titleID, &mismatch);
+        if (mismatch) return nil;
+        if (dest) files[dest] = entry.data;
+    }
+    return files.count ? files : nil;
+}
+
 @end

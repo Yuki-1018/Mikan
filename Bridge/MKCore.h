@@ -138,9 +138,16 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 @property (nonatomic, readonly) BOOL hasSixtyFPSMod;
 @property (nonatomic, readonly) BOOL sixtyFPSModEnabled;
 - (void)setSixtyFPSModEnabled:(BOOL)enabled;
-/// Install a MOD code patch for a title from an .ips/.bps file or a
-/// zip containing code.ips/code.bps. Returns NO on failure.
 + (BOOL)installModPatchAtURL:(NSURL *)url forTitleID:(uint64_t)titleID;
+/// Plan a full Azahar MOD import (code patch, romfs/romfs_ext layered
+/// files, exheader, ExeFS overrides, custom textures, cheat file) from
+/// a zip, or a single .ips/.bps. Returns @{files: {destRelativeToCoreDir:
+/// NSData}, conflicts: [dest,...]} or nil when nothing recognized /
+/// embedded title ID mismatches. Nothing is written yet.
++ (nullable NSDictionary<NSString *, id> *)modImportPlanAtURL:(NSURL *)url
+                                                   forTitleID:(uint64_t)titleID;
+/// Write a plan's files into the core user directory.
++ (BOOL)installModFiles:(NSDictionary<NSString *, NSData *> *)files;
 
 - (void)setSwapScreen:(BOOL)swap;
 - (void)setSingleScreen:(BOOL)single;

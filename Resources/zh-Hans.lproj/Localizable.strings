@@ -156,6 +156,8 @@
 "play.perfOverlay" = "性能显示";
 "play.sixtyFPS" = "60 FPS";
 "play.modRestart" = "下次启动时生效";
-"mod.import" = "导入MOD（code.ips）";
+"mod.import" = "导入 MOD";
 "mod.imported" = "MOD已导入，下次启动时生效。";
-"mod.importFailed" = "无法导入MOD。请选择code.ips / code.bps或包含它的zip。";
+"mod.importFailed" = "无法导入 MOD。请选择 MOD zip（exefs/romfs/textures）、code.ips 或 code.bps。";
+"confirm.modOverwrite.title" = "覆盖 MOD 文件？";
+"confirm.modOverwrite.message" = "以下文件已存在，将被替换：\n%@";

@@ -156,6 +156,8 @@
 "play.perfOverlay" = "性能表示";
 "play.sixtyFPS" = "60 FPS";
 "play.modRestart" = "次回起動時に反映されます";
-"mod.import" = "MODをインポート（code.ips）";
+"mod.import" = "MODをインポート";
 "mod.imported" = "MODをインポートしました。次回起動時に反映されます。";
-"mod.importFailed" = "MODをインポートできませんでした。code.ips / code.bps、またはそれを含むzipを選んでください。";
+"mod.importFailed" = "MODをインポートできませんでした。MOD zip（exefs/romfs/textures）、code.ips、code.bpsのいずれかを選んでください。";
+"confirm.modOverwrite.title" = "MODファイルを上書きしますか？";
+"confirm.modOverwrite.message" = "次のファイルは既に存在し、置き換えられます:\n%@";

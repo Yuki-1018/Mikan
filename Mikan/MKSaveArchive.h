@@ -43,6 +43,18 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSData *)modPatchDataFromZipAtURL:(NSURL *)url
                                      fileName:(NSString *_Nullable *_Nullable)fileName;
 
+/// Maps every recognized file in an Azahar MOD zip to its destination
+/// relative to the core user directory: load/mods/<tid>/exefs|romfs|
+/// romfs_ext/..., load/mods/<tid>/exheader.bin, load/textures/<tid>/...,
+/// cheats/<tid>.txt. Accepts full load/ trees, mods/<tid>/ trees, bare
+/// exefs/romfs/romfs_ext/textures folders (any wrapper depth), loose
+/// code.ips/code.bps/exheader.bin, and texture-only zips (png/dds).
+/// Returns nil when nothing is recognized or an embedded title ID does
+/// not match titleID (16 hex digits, any case). Zip-slip entries are
+/// rejected.
++ (nullable NSDictionary<NSString *, NSData *> *)modFilesFromZipAtURL:(NSURL *)url
+                                                           forTitleID:(NSString *)titleID;
+
 @end
 
 NS_ASSUME_NONNULL_END

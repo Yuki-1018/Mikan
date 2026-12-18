@@ -74,11 +74,42 @@
         self.modImportPending = NO;
         NSURL *url = urls.firstObject;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            BOOL ok = url && [MKCoreSession installModPatchAtURL:url
-                                                      forTitleID:tid];
+            NSDictionary *plan = url ? [MKCoreSession modImportPlanAtURL:url
+                                                              forTitleID:tid]
+                                     : nil;
             dispatch_async(dispatch_get_main_queue(), ^{
-                [self showMessage:NSLocalizedString(
-                    ok ? @"mod.imported" : @"mod.importFailed", nil)];
+                if (!plan) {
+                    [self showMessage:NSLocalizedString(@"mod.importFailed", nil)];
+                    return;
+                }
+                NSDictionary *files = plan[@"files"];
+                NSArray *conflicts = plan[@"conflicts"];
+                if (conflicts.count == 0) {
+                    [self installModFiles:files];
+                    return;
+                }
+                // Confirm before overwriting existing MOD files.
+                NSMutableArray *names = [NSMutableArray array];
+                for (NSString *dest in conflicts)
+                    [names addObject:dest.lastPathComponent];
+                UIAlertController *alert = [UIAlertController
+                    alertControllerWithTitle:NSLocalizedString(
+                        @"confirm.modOverwrite.title", nil)
+                    message:[NSString stringWithFormat:NSLocalizedString(
+                        @"confirm.modOverwrite.message", nil),
+                        [names componentsJoinedByString:@"\n"]]
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction
+                    actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                              style:UIAlertActionStyleCancel handler:nil]];
+                __weak MKLibraryViewController *weakSelf = self;
+                [alert addAction:[UIAlertAction
+                    actionWithTitle:NSLocalizedString(@"confirm.overwrite", nil)
+                              style:UIAlertActionStyleDestructive
+                            handler:^(__unused UIAlertAction *a) {
+                                [weakSelf installModFiles:files];
+                            }]];
+                [self presentViewController:alert animated:YES completion:nil];
             });
         });
         return;
@@ -124,6 +155,16 @@
     self.saveImportTitleID = 0;
     self.modImportPending = NO;
     self.modImportTitleID = 0;
+}
+
+- (void)installModFiles:(NSDictionary *)files {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL ok = [MKCoreSession installModFiles:files];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showMessage:NSLocalizedString(
+                ok ? @"mod.imported" : @"mod.importFailed", nil)];
+        });
+    });
 }
 
 - (void)importSaveArchiveAtURL:(NSURL *)url titleID:(uint64_t)tid {
