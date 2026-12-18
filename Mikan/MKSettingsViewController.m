@@ -105,7 +105,7 @@
         : (section == 1 ? 1
         : (section == 3 ? 6
         : (section == 4 ? 3
-        : (section == 5 ? 3
+        : (section == 5 ? 4
         : (section == 6 ? 3
         : (section == 7 ? 3
         : (section == 8 ? 2 : 5)))))));
@@ -202,10 +202,11 @@
         NSArray<NSString *> *titles = @[
             NSLocalizedString(@"play.editLayout", nil),
             NSLocalizedString(@"mapping.touch.title", nil),
+            NSLocalizedString(@"mapping.controller.title", nil),
             NSLocalizedString(@"layout.resetAll", nil)];
         cell.textLabel.text = titles[(NSUInteger)indexPath.row];
         cell.detailTextLabel.text = nil;
-        if (indexPath.row == 2) {
+        if (indexPath.row == 3) {
             cell.textLabel.textColor = MKPrefs.hasCustomControlLayout
                 ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
         } else {
@@ -508,6 +509,11 @@
                 initWithMode:MKButtonMappingModeTouch];
         [self.navigationController pushViewController:mapping animated:YES];
     } else if (indexPath.section == 5 && indexPath.row == 2) {
+        MKButtonMappingViewController *mapping =
+            [[MKButtonMappingViewController alloc]
+                initWithMode:MKButtonMappingModeController];
+        [self.navigationController pushViewController:mapping animated:YES];
+    } else if (indexPath.section == 5 && indexPath.row == 3) {
         [MKPrefs resetAllControlLayouts];
         [tableView reloadRowsAtIndexPaths:@[indexPath]
                          withRowAnimation:UITableViewRowAnimationNone];

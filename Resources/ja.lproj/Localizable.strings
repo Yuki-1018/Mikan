@@ -216,3 +216,11 @@
 "mapping.none" = "なし";
 "settings.controls" = "コントロール";
 "settings.controls.footer" = "配置とボタン割り当てはすぐに反映され、この端末に保存されます。";
+"mapping.controller.title" = "コントローラーのボタン割り当て";
+"mapping.controller.footer" = "3DSボタンをタップして、割り当てたいコントローラーのボタンを押してください。すぐに反映されます。";
+"mapping.pressButton" = "割り当てるコントローラーのボタンを押してください。";
+"mapping.noController" = "コントローラーが接続されていません。接続してからもう一度お試しください。";
+"mapping.unassign" = "割り当てを解除";
+"mapping.stickSwap" = "スティックを入れ替え";
+"mapping.input.menu" = "メニュー";
+"mapping.input.options" = "オプション";

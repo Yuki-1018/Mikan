@@ -216,3 +216,11 @@
 "mapping.none" = "Нет";
 "settings.controls" = "Управление";
 "settings.controls.footer" = "Расположение и назначение применяются сразу и сохраняются на этом устройстве.";
+"mapping.controller.title" = "Назначение кнопок геймпада";
+"mapping.controller.footer" = "Нажмите кнопку 3DS, затем нажмите кнопку геймпада, чтобы назначить её. Применяется сразу.";
+"mapping.pressButton" = "Нажмите кнопку геймпада, чтобы назначить её.";
+"mapping.noController" = "Геймпад не подключён. Подключите его и попробуйте снова.";
+"mapping.unassign" = "Снять назначение";
+"mapping.stickSwap" = "Поменять стики";
+"mapping.input.menu" = "Меню";
+"mapping.input.options" = "Параметры";

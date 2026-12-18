@@ -76,6 +76,23 @@ NS_ASSUME_NONNULL_BEGIN
 /// home/power, which have no on-screen or gamepad equivalent here).
 + (NSArray<NSNumber *> *)assignableButtons;
 
+/// External gamepad remapping. Inputs are physical gamepad
+/// controls (@"A" ... @"ZR", @"dpadUp"..., @"menu", @"options");
+/// each sends one 3DS button or -1 for none. Defaults match the
+/// printed labels (menu = START, options = SELECT). Several
+/// inputs may send the same 3DS button.
++ (NSArray<NSString *> *)controllerInputs;
++ (NSInteger)controllerButtonForInput:(NSString *)input;
++ (void)setControllerButton:(NSInteger)button forInput:(NSString *)input;
++ (void)resetControllerButtonMap;
++ (BOOL)hasCustomControllerButtonMap;
+/// Physical input currently sending this 3DS button, if any.
++ (nullable NSString *)controllerInputForButton:(NSInteger)button;
++ (NSString *)nameForControllerInput:(NSString *)input;
+/// Swap left/right thumbsticks (Circle Pad <-> C-Stick).
++ (BOOL)controllerStickSwap;
++ (void)setControllerStickSwap:(BOOL)swap;
+
 @end
 
 NS_ASSUME_NONNULL_END

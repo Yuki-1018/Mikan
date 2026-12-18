@@ -216,3 +216,11 @@
 "mapping.none" = "None";
 "settings.controls" = "Controls";
 "settings.controls.footer" = "Layout and button mapping apply immediately and are saved on this device.";
+"mapping.controller.title" = "Controller Button Mapping";
+"mapping.controller.footer" = "Tap a 3DS button, then press a gamepad button to assign it. Changes apply immediately.";
+"mapping.pressButton" = "Press a gamepad button to assign it.";
+"mapping.noController" = "No gamepad is connected. Connect one, then try again.";
+"mapping.unassign" = "Unassign";
+"mapping.stickSwap" = "Swap Sticks";
+"mapping.input.menu" = "Menu";
+"mapping.input.options" = "Options";

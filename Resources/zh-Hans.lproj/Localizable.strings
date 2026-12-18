@@ -216,3 +216,11 @@
 "mapping.none" = "无";
 "settings.controls" = "控制";
 "settings.controls.footer" = "布局和按键映射立即生效，并保存在此设备上。";
+"mapping.controller.title" = "手柄按键映射";
+"mapping.controller.footer" = "点按一个3DS按键，然后按下要分配的手柄按键。立即生效。";
+"mapping.pressButton" = "请按下要分配的手柄按键。";
+"mapping.noController" = "未连接手柄。请连接后重试。";
+"mapping.unassign" = "取消分配";
+"mapping.stickSwap" = "交换摇杆";
+"mapping.input.menu" = "菜单";
+"mapping.input.options" = "选项";

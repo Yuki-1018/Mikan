@@ -216,3 +216,11 @@
 "mapping.none" = "Ninguno";
 "settings.controls" = "Controles";
 "settings.controls.footer" = "La distribución y la asignación se aplican de inmediato y se guardan en este dispositivo.";
+"mapping.controller.title" = "Asignación de botones del mando";
+"mapping.controller.footer" = "Toca un botón de 3DS y luego pulsa un botón del mando para asignarlo. Se aplica de inmediato.";
+"mapping.pressButton" = "Pulsa un botón del mando para asignarlo.";
+"mapping.noController" = "No hay ningún mando conectado. Conecta uno e inténtalo de nuevo.";
+"mapping.unassign" = "Desasignar";
+"mapping.stickSwap" = "Intercambiar sticks";
+"mapping.input.menu" = "Menú";
+"mapping.input.options" = "Opciones";

@@ -7,6 +7,8 @@ static NSString *const MKPerGameSettingsKey = @"MKPerGameSettings";
 static NSString *const MKLayoutPortraitKey = @"MKControlLayoutPortrait";
 static NSString *const MKLayoutLandscapeKey = @"MKControlLayoutLandscape";
 static NSString *const MKTouchButtonMapKey = @"MKTouchButtonMap";
+static NSString *const MKControllerButtonMapKey = @"MKControllerButtonMap";
+static NSString *const MKControllerStickSwapKey = @"MKControllerStickSwap";
 static NSString *const MKRewindEnabledKey = @"MKRewindEnabled";
 static NSString *const MKRewindIntervalKey = @"MKRewindIntervalSeconds";
 static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
@@ -277,6 +279,100 @@ static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
     case MKButtonSelect: return @"SELECT";
     default: return NSLocalizedString(@"mapping.none", nil);
     }
+}
+
+
+// MARK: External gamepad remapping
+
++ (NSArray<NSString *> *)controllerInputs {
+    return @[@"A", @"B", @"X", @"Y", @"L", @"R", @"ZL", @"ZR",
+             @"dpadUp", @"dpadDown", @"dpadLeft", @"dpadRight",
+             @"menu", @"options"];
+}
+
++ (NSInteger)defaultControllerButtonForInput:(NSString *)input {
+    static NSDictionary<NSString *, NSNumber *> *defaults;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        defaults = @{@"A": @(MKButtonA), @"B": @(MKButtonB),
+                     @"X": @(MKButtonX), @"Y": @(MKButtonY),
+                     @"L": @(MKButtonL), @"R": @(MKButtonR),
+                     @"ZL": @(MKButtonZL), @"ZR": @(MKButtonZR),
+                     @"dpadUp": @(MKButtonUp),
+                     @"dpadDown": @(MKButtonDown),
+                     @"dpadLeft": @(MKButtonLeft),
+                     @"dpadRight": @(MKButtonRight),
+                     @"menu": @(MKButtonStart),
+                     @"options": @(MKButtonSelect)};
+    });
+    NSNumber *value = defaults[input];
+    return value ? value.integerValue : -1;
+}
+
++ (NSInteger)controllerButtonForInput:(NSString *)input {
+    NSDictionary *map = [NSUserDefaults.standardUserDefaults
+        dictionaryForKey:MKControllerButtonMapKey];
+    NSNumber *value = map[input];
+    if (![value isKindOfClass:NSNumber.class])
+        return [self defaultControllerButtonForInput:input];
+    NSInteger button = value.integerValue;
+    if (button < -1 || button >= MKButtonCount)
+        return [self defaultControllerButtonForInput:input];
+    return button;
+}
+
++ (void)setControllerButton:(NSInteger)button forInput:(NSString *)input {
+    if (![self.controllerInputs containsObject:input]) return;
+    if (button < -1 || button >= MKButtonCount) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *map =
+        [[defaults dictionaryForKey:MKControllerButtonMapKey] mutableCopy]
+            ?: [NSMutableDictionary dictionary];
+    if (button == [self defaultControllerButtonForInput:input])
+        [map removeObjectForKey:input];
+    else
+        map[input] = @(button);
+    if (map.count)
+        [defaults setObject:map forKey:MKControllerButtonMapKey];
+    else
+        [defaults removeObjectForKey:MKControllerButtonMapKey];
+}
+
++ (void)resetControllerButtonMap {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults removeObjectForKey:MKControllerButtonMapKey];
+    [defaults removeObjectForKey:MKControllerStickSwapKey];
+}
+
++ (BOOL)hasCustomControllerButtonMap {
+    return [NSUserDefaults.standardUserDefaults
+               dictionaryForKey:MKControllerButtonMapKey].count > 0 ||
+           self.controllerStickSwap;
+}
+
++ (NSString *)controllerInputForButton:(NSInteger)button {
+    for (NSString *input in self.controllerInputs)
+        if ([self controllerButtonForInput:input] == button) return input;
+    return nil;
+}
+
++ (NSString *)nameForControllerInput:(NSString *)input {
+    NSDictionary<NSString *, NSString *> *names = @{
+        @"dpadUp" : @"↑", @"dpadDown" : @"↓",
+        @"dpadLeft" : @"←", @"dpadRight" : @"→",
+        @"menu" : NSLocalizedString(@"mapping.input.menu", nil),
+        @"options" : NSLocalizedString(@"mapping.input.options", nil)};
+    return names[input] ?: input;
+}
+
++ (BOOL)controllerStickSwap {
+    return [NSUserDefaults.standardUserDefaults
+        boolForKey:MKControllerStickSwapKey];
+}
+
++ (void)setControllerStickSwap:(BOOL)swap {
+    [NSUserDefaults.standardUserDefaults setBool:swap
+                                          forKey:MKControllerStickSwapKey];
 }
 
 @end

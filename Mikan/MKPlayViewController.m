@@ -634,6 +634,10 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 @property (nonatomic, assign) CGPoint dragStartCenter;
 @property (nonatomic, assign) CGPoint dragStartPoint;
 @property (nonatomic, strong) UIPanGestureRecognizer *editPanGesture;
+/// Held physical gamepad inputs and the 3DS buttons they currently
+/// send (after remapping), diffed like the touch controls.
+@property (nonatomic, strong) NSMutableSet<NSString *> *controllerInputStates;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *activeControllerButtons;
 @property (nonatomic, strong) NSTimer *rewindTimer;
 @property (nonatomic, strong) UILabel *rewindLabel;
 @end
@@ -848,6 +852,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                            selector:@selector(controllerDisconnected)
                                                name:GCControllerDidDisconnectNotification
                                              object:nil];
+    [self controllerChanged]; // already-connected gamepad
     // Long-session stability: pause emulation when backgrounded or
     // interrupted (call, app switch) so the emu/present threads and
     // audio do not spin against a suspended surface; resume on return
@@ -1633,30 +1638,71 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 
 // MARK: External controller + keyboard
 
+- (void)refreshControllerButtons {
+    NSMutableSet<NSNumber *> *pressed = [NSMutableSet set];
+    for (NSString *inputID in self.controllerInputStates) {
+        NSInteger button = [MKPrefs controllerButtonForInput:inputID];
+        if (button >= 0) [pressed addObject:@(button)];
+    }
+    for (NSNumber *value in pressed)
+        if (![self.activeControllerButtons containsObject:value])
+            [MKCoreSession.sharedSession
+                setButton:(MKButton)value.integerValue pressed:YES];
+    for (NSNumber *value in self.activeControllerButtons)
+        if (![pressed containsObject:value])
+            [MKCoreSession.sharedSession
+                setButton:(MKButton)value.integerValue pressed:NO];
+    self.activeControllerButtons = pressed;
+}
+
+- (void)releaseControllerButtons {
+    [self.controllerInputStates removeAllObjects];
+    [self refreshControllerButtons];
+    [MKCoreSession.sharedSession setAnalog:0 x:0 y:0];
+    [MKCoreSession.sharedSession setAnalog:1 x:0 y:0];
+}
+
 - (void)controllerChanged {
+    if (self.editOnly) return;
     GCController *controller = GCController.controllers.firstObject;
     GCExtendedGamepad *pad = controller.extendedGamepad;
     if (!pad) return;
     self.externalControllerConnected = YES;
     [self applyControlsVisibility];
-    void (^bind)(GCControllerButtonInput *, MKButton) =
-        ^(GCControllerButtonInput *input, MKButton button) {
-        input.pressedChangedHandler = ^(GCControllerButtonInput *b, float value, BOOL pressed) {
-            [MKCoreSession.sharedSession setButton:button pressed:pressed];
-        };
-    };
-    bind(pad.buttonA, MKButtonA); bind(pad.buttonB, MKButtonB);
-    bind(pad.buttonX, MKButtonX); bind(pad.buttonY, MKButtonY);
-    bind(pad.dpad.up, MKButtonUp); bind(pad.dpad.down, MKButtonDown);
-    bind(pad.dpad.left, MKButtonLeft); bind(pad.dpad.right, MKButtonRight);
-    bind(pad.leftShoulder, MKButtonL); bind(pad.rightShoulder, MKButtonR);
-    bind(pad.leftTrigger, MKButtonZL); bind(pad.rightTrigger, MKButtonZR);
+    if (!self.controllerInputStates) {
+        self.controllerInputStates = [NSMutableSet set];
+        self.activeControllerButtons = [NSMutableSet set];
+    }
+    // Physical input -> 3DS button is looked up at press time, so
+    // remapping applies live without rebinding.
+    NSMutableDictionary<NSString *, GCControllerButtonInput *> *inputs =
+        [@{@"A" : pad.buttonA, @"B" : pad.buttonB,
+           @"X" : pad.buttonX, @"Y" : pad.buttonY,
+           @"L" : pad.leftShoulder, @"R" : pad.rightShoulder,
+           @"ZL" : pad.leftTrigger, @"ZR" : pad.rightTrigger,
+           @"dpadUp" : pad.dpad.up, @"dpadDown" : pad.dpad.down,
+           @"dpadLeft" : pad.dpad.left,
+           @"dpadRight" : pad.dpad.right} mutableCopy];
     if (@available(iOS 15.0, *)) {
-        bind(pad.buttonMenu, MKButtonStart);
-        bind(pad.buttonOptions, MKButtonSelect);
+        if (pad.buttonMenu) inputs[@"menu"] = pad.buttonMenu;
+        if (pad.buttonOptions) inputs[@"options"] = pad.buttonOptions;
+    }
+    __weak MKPlayViewController *weakSelf = self;
+    for (NSString *inputID in inputs) {
+        inputs[inputID].pressedChangedHandler =
+            ^(GCControllerButtonInput *b, float value, BOOL pressed) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    MKPlayViewController *self_ = weakSelf;
+                    if (!self_) return;
+                    if (pressed)
+                        [self_.controllerInputStates addObject:inputID];
+                    else
+                        [self_.controllerInputStates removeObject:inputID];
+                    [self_ refreshControllerButtons];
+                });
+            };
     }
     // Hold Home to rewind (no 3DS button is mapped to it).
-    __weak MKPlayViewController *weakSelf = self;
     pad.buttonHome.pressedChangedHandler =
         ^(GCControllerButtonInput *b, float value, BOOL pressed) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -1666,17 +1712,21 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
         };
     pad.leftThumbstick.valueChangedHandler =
         ^(GCControllerDirectionPad *dpad, float x, float y) {
-            [MKCoreSession.sharedSession setAnalog:0 x:x y:y];
+            [MKCoreSession.sharedSession
+                setAnalog:MKPrefs.controllerStickSwap ? 1 : 0 x:x y:y];
         };
     pad.rightThumbstick.valueChangedHandler =
         ^(GCControllerDirectionPad *dpad, float x, float y) {
-            [MKCoreSession.sharedSession setAnalog:1 x:x y:y];
+            [MKCoreSession.sharedSession
+                setAnalog:MKPrefs.controllerStickSwap ? 0 : 1 x:x y:y];
         };
 }
 
 - (void)controllerDisconnected {
     if (GCController.controllers.count == 0) {
         self.externalControllerConnected = NO;
+        [self releaseControllerButtons];
+        [self stopRewindHold];
         [self applyControlsVisibility];
     }
 }
@@ -1801,6 +1851,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
     __weak MKPlayViewController *weakSelf = self;
     mapping.onFinish = ^{
         [weakSelf applyTouchMapping];
+        [weakSelf releaseControllerButtons];
+        [weakSelf controllerChanged];
         [MKCoreSession.sharedSession setPaused:NO];
     };
     UINavigationController *nav =
@@ -1949,6 +2001,13 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                  handler:^(UIAlertAction *a) {
                                      [weakSelf showButtonMapping:
                                          MKButtonMappingModeTouch];
+                                 }]];
+    [menu addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"mapping.controller.title", nil)
+                                   style:UIAlertActionStyleDefault
+                                 handler:^(UIAlertAction *a) {
+                                     [weakSelf showButtonMapping:
+                                         MKButtonMappingModeController];
                                  }]];
     [menu addAction:[UIAlertAction
                          actionWithTitle:NSLocalizedString(@"play.hideControls", nil)

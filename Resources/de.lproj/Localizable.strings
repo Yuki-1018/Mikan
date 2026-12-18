@@ -216,3 +216,11 @@
 "mapping.none" = "Keine";
 "settings.controls" = "Steuerung";
 "settings.controls.footer" = "Layout und Tastenbelegung gelten sofort und werden auf diesem Gerät gespeichert.";
+"mapping.controller.title" = "Controller-Tastenbelegung";
+"mapping.controller.footer" = "Tippe auf eine 3DS-Taste und drücke dann eine Controller-Taste, um sie zuzuweisen. Gilt sofort.";
+"mapping.pressButton" = "Drücke eine Controller-Taste, um sie zuzuweisen.";
+"mapping.noController" = "Kein Controller verbunden. Verbinde einen und versuche es erneut.";
+"mapping.unassign" = "Zuweisung aufheben";
+"mapping.stickSwap" = "Sticks tauschen";
+"mapping.input.menu" = "Menü";
+"mapping.input.options" = "Optionen";

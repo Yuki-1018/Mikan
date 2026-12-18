@@ -216,3 +216,11 @@
 "mapping.none" = "없음";
 "settings.controls" = "컨트롤";
 "settings.controls.footer" = "배치와 버튼 매핑은 즉시 적용되며 이 기기에 저장됩니다.";
+"mapping.controller.title" = "컨트롤러 버튼 매핑";
+"mapping.controller.footer" = "3DS 버튼을 탭한 뒤 할당할 컨트롤러 버튼을 누르세요. 즉시 적용됩니다.";
+"mapping.pressButton" = "할당할 컨트롤러 버튼을 누르세요.";
+"mapping.noController" = "연결된 컨트롤러가 없습니다. 연결한 뒤 다시 시도하세요.";
+"mapping.unassign" = "할당 해제";
+"mapping.stickSwap" = "스틱 교체";
+"mapping.input.menu" = "메뉴";
+"mapping.input.options" = "옵션";

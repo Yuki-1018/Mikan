@@ -216,3 +216,11 @@
 "mapping.none" = "Nessuno";
 "settings.controls" = "Comandi";
 "settings.controls.footer" = "Disposizione e assegnazione si applicano subito e vengono salvate su questo dispositivo.";
+"mapping.controller.title" = "Assegnazione pulsanti del controller";
+"mapping.controller.footer" = "Tocca un pulsante 3DS, poi premi un pulsante del controller per assegnarlo. Effetto immediato.";
+"mapping.pressButton" = "Premi un pulsante del controller per assegnarlo.";
+"mapping.noController" = "Nessun controller collegato. Collegane uno e riprova.";
+"mapping.unassign" = "Rimuovi assegnazione";
+"mapping.stickSwap" = "Scambia le levette";
+"mapping.input.menu" = "Menu";
+"mapping.input.options" = "Opzioni";

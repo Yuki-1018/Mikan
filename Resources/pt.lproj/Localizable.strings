@@ -216,3 +216,11 @@
 "mapping.none" = "Nenhum";
 "settings.controls" = "Controles";
 "settings.controls.footer" = "O layout e o mapeamento são aplicados imediatamente e salvos neste dispositivo.";
+"mapping.controller.title" = "Mapeamento de botões do controle";
+"mapping.controller.footer" = "Toque em um botão do 3DS e pressione um botão do controle para atribuí-lo. Aplica-se imediatamente.";
+"mapping.pressButton" = "Pressione um botão do controle para atribuí-lo.";
+"mapping.noController" = "Nenhum controle conectado. Conecte um e tente novamente.";
+"mapping.unassign" = "Desatribuir";
+"mapping.stickSwap" = "Trocar analógicos";
+"mapping.input.menu" = "Menu";
+"mapping.input.options" = "Opções";

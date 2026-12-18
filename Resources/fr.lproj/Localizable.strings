@@ -216,3 +216,11 @@
 "mapping.none" = "Aucun";
 "settings.controls" = "Commandes";
 "settings.controls.footer" = "La disposition et l'attribution s'appliquent immédiatement et sont enregistrées sur cet appareil.";
+"mapping.controller.title" = "Attribution des boutons de la manette";
+"mapping.controller.footer" = "Touchez un bouton 3DS, puis appuyez sur un bouton de la manette pour l'attribuer. Effet immédiat.";
+"mapping.pressButton" = "Appuyez sur un bouton de la manette pour l'attribuer.";
+"mapping.noController" = "Aucune manette connectée. Connectez-en une, puis réessayez.";
+"mapping.unassign" = "Retirer l'attribution";
+"mapping.stickSwap" = "Inverser les sticks";
+"mapping.input.menu" = "Menu";
+"mapping.input.options" = "Options";

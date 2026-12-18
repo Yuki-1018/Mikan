@@ -216,3 +216,11 @@
 "mapping.none" = "無";
 "settings.controls" = "控制";
 "settings.controls.footer" = "佈局和按鈕對應立即生效，並儲存在此裝置上。";
+"mapping.controller.title" = "控制器按鈕對應";
+"mapping.controller.footer" = "點按一個3DS按鈕，然後按下要指派的控制器按鈕。立即生效。";
+"mapping.pressButton" = "請按下要指派的控制器按鈕。";
+"mapping.noController" = "未連接控制器。請連接後再試。";
+"mapping.unassign" = "取消指派";
+"mapping.stickSwap" = "交換搖桿";
+"mapping.input.menu" = "選單";
+"mapping.input.options" = "選項";
