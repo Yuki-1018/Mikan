@@ -1,0 +1,31 @@
+Mikan: drop JitArm64 block-cache dispatch (interpreter-only)
+
+--- a/Source/Core/Core/PowerPC/JitCommon/JitCache.cpp
++++ b/Source/Core/Core/PowerPC/JitCommon/JitCache.cpp
+@@ -7,9 +7,7 @@
+ #ifdef _M_X86_64
+ #include "Core/PowerPC/Jit64Common/BlockCache.h"
+ #endif
+-#ifdef _M_ARM_64
+-#include "Core/PowerPC/JitArm64/JitArm64Cache.h"
+-#endif
++/* Mikan: JitArm64 excluded (interpreter-only build) */
+ 
+ #include <algorithm>
+ #include <cstring>
+@@ -1337,14 +1335,8 @@
+ #else
+ #define BLOCK_CACHE_JIT64(call)
+ #endif
+-#ifdef _M_ARM_64
+-#define BLOCK_CACHE_JITARM64(call)                                                                 \
+-  case CPU_CORE_JITARM64:                                                                          \
+-    static_cast<JitArm64BlockCache*>(this)->call;                                                  \
+-    break;
+-#else
++/* Mikan: no JitArm64 case (interpreter-only build) */
+ #define BLOCK_CACHE_JITARM64(call)
+-#endif
+ 
+ /* The call made on the block cache of the JIT this is */
+ #define BLOCK_CACHE_CALL(call)                                                                     \
