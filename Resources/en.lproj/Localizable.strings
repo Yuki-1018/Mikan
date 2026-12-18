@@ -280,3 +280,6 @@
 "retro.filter" = "Video filter (nearest/linear/scanline)";
 "retro.skinImport" = "Import skin image";
 "retro.experimental" = "Experimental (JIT-less speed may be below full speed)";
+"wiiu.loadFailed" = "Could not start this Wii U title. Encrypted titles need your own keys.txt in Documents/Systems/wiiu, and this experimental core needs the increased-memory-limit entitlement for many games.";
+"wiiu.swapScreens" = "Swap TV / GamePad";
+"wiiu.noSaveStates" = "Wii U has no save states; use in-game saves (stored in mlc01).";

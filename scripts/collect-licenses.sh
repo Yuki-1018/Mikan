@@ -107,7 +107,7 @@ emit "xxHash" "$EXT/xxHash"
 # Libretro cores (non-3DS systems), fetched by scripts/fetch-cores.sh.
 # Only collected when the trees are present (CI fetches them before
 # configure; a 3DS-only local build has no core frameworks either).
-for core in mgba mesen bsnes; do
+for core in mgba mesen bsnes melonds mupen64 swanstation ppsspp dolphin melocafe; do
     if [ -d "$ROOT/ThirdParty/Cores/$core" ]; then
         emit "libretro core: $core" "$ROOT/ThirdParty/Cores/$core"
     fi

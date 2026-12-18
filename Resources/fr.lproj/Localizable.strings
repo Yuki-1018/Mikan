@@ -280,3 +280,6 @@
 "retro.filter" = "Video filter (nearest/linear/scanline)";
 "retro.skinImport" = "Import skin image";
 "retro.experimental" = "Experimental (JIT-less speed may be below full speed)";
+"wiiu.loadFailed" = "Impossible de lancer ce titre Wii U. Les titres chiffrés exigent votre propre keys.txt dans Documents/Systems/wiiu et beaucoup de jeux requièrent l'autorisation de mémoire étendue (expérimental).";
+"wiiu.swapScreens" = "Échanger TV / GamePad";
+"wiiu.noSaveStates" = "La Wii U n'a pas d'états de sauvegarde ; utilisez les sauvegardes du jeu (mlc01).";

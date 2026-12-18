@@ -74,7 +74,7 @@ libadrenotools (Android only), Glad (OpenGL off), gamemode
 
 ## Not used
 
-No code or assets from Manic Emu, Folium, Delta, PPSSPP, the
+No code or assets from Manic Emu, Folium, Delta, the
 RetroArch frontend, ZETA, or Provenance are included. (The libretro
 cores below use the libretro API; no RetroArch code is included.) File-format compatibility (e.g.
 Manic Emu `.3ds.sav` save archives) is implemented from the format
@@ -95,6 +95,12 @@ their own files.
   (pinned commit `db07fcfce64cb09e95b4c61bff39d94c457eeddb`)
 - bsnes (SNES) — GPL-3.0. https://github.com/libretro/bsnes-libretro
   (pinned commit `f9344df74b3a6de49996cd4841038443ef595502`)
+
+- MeloCafe (Wii U, experimental, opt-in build only) — MPL-2.0.
+  https://github.com/stossy11/MeloCafe
+  (pinned commit `37ef752d78127ebd67f2ca1c89db9e2f79fac485`;
+  Mikan's interpreter-only modifications are in `patches/melocafe/`.
+  Only present in builds made with `MIKAN_BUILD_WIIU=1`.)
 
 Pins are in `scripts/fetch-cores.sh`. Each core ships as a separate
 embedded framework; their license texts are collected into

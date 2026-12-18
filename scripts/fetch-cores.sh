@@ -42,3 +42,13 @@ git -C ThirdParty/Cores/ppsspp submodule update --init --depth 1 --recursive
 # Optional: no iOS build is published upstream; if the build fails the
 # app ships without GC/Wii rather than with a fake core.
 fetch dolphin https://github.com/libretro/dolphin 255dd775a7b32dd3f92fb6f82a82d2bcf93f8bc0 || true
+
+# Wii U experimental: MeloCafe (stossy11's Cemu fork, MPL-2.0), direct
+# core (not libretro), interpreter only. OPT-IN: only fetched when
+# MIKAN_BUILD_WIIU=1, because the tree + vcpkg submodules are large and
+# the iOS build is not yet verified in Mikan CI (see docs/WIIU.md).
+# Without it the app ships without Wii U, never with a fake core.
+if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ]; then
+    fetch melocafe https://github.com/stossy11/MeloCafe 37ef752d78127ebd67f2ca1c89db9e2f79fac485
+    git -C ThirdParty/Cores/melocafe submodule update --init --depth 1 --recursive
+fi

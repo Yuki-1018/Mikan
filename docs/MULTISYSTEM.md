@@ -38,8 +38,8 @@ cores; accuracy and completeness over speed of delivery.
 | PS1 | SwanStation (interpreter) | GPLv3 | full speed | stage 2, bundled |
 | PSP | PPSSPP (IR interpreter) | GPL-2.0-or-later | near full speed (App Store build proves it) | stage 2, bundled |
 | GC/Wii | Dolphin (Cached Interpreter) | GPL-2.0-or-later | ~50% in heavy titles even on flagship; experimental | stage 3 |
-| PS2 | ARMSX2/PCSX2 interpreter | GPL-3.0 | mostly too slow without JIT; experimental | stage 3 |
-| Wii U | Cemu/MeloCafe | MPL-2.0 | interpreter extremely slow; experimental | stage 3 |
+| PS2 | ARMSX2/PCSX2 interpreter | GPL-3.0 | mostly too slow without JIT; experimental | not bundled (see WIIU.md) |
+| Wii U | MeloCafe (Cemu fork), direct core | MPL-2.0 | cached threaded interpreter; experimental | wired, opt-in build, unverified (see WIIU.md) |
 
 Rejected on license grounds: Snes9x (non-commercial), DuckStation
 (CC BY-NC-ND), Gambatte/FCEUmm (GPL-2.0-only, cannot combine with
@@ -80,8 +80,10 @@ FastInterp, PPSSPP IR interpreter are the proof points).
    (Wii U) researched 2026-12-18: no iOS libretro core builds exist,
    EE interpreter alone exceeds the frame budget, Cemu interpreter is
    debug-grade and needs the increased-memory entitlement; neither is
-   bundled rather than shipped fake. Revisit if upstream iOS cores
-   appear. RetroAchievements and native online beyond 3DS
+   bundled rather than shipped fake. Update 2026-12-18 (MeloCafe
+   research): Wii U is now wired as an opt-in direct core
+   (interpreter-only patch, GamePad frontend, hidden unless built);
+   PS2/ARMSX2 assessed and still not bundled. See docs/WIIU.md. RetroAchievements and native online beyond 3DS
    (WFC replacements, PSP adhoc, PS2 DEV9) remain unimplemented.
 
 ## Settings organization

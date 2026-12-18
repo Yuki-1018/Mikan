@@ -128,4 +128,47 @@ if [ ! -f Frameworks/dolphin.framework/dolphin ] && [ -d ThirdParty/Cores/dolphi
     fi
 fi
 
+
+# --- MeloCafe (Wii U) EXPERIMENTAL, opt-in (MIKAN_BUILD_WIIU=1) ---
+# Direct Cemu-fork core built as a framework (BUILD_HEADLESS_DYLIB is
+# forced on iOS upstream), Metal + Vulkan/MoltenVK renderers, vcpkg
+# arm64-ios triplet. Mikan patches (patches/melocafe/) remove the PPC
+# recompiler/JIT sources; the produced binary is audited for JIT
+# symbols and discarded if any are present. Failure is non-fatal:
+# Wii U simply does not appear in the app. See docs/WIIU.md for the
+# known blockers (vcpkg build time, MoltenVK linkage, memory
+# entitlement, RAM-donor app extension not yet ported).
+if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/melocafe ] \
+        && [ -d ThirdParty/Cores/melocafe ]; then
+    (
+        set -e
+        cd ThirdParty/Cores/melocafe
+        for patch in "$ROOT"/patches/melocafe/*.patch; do
+            [ -e "$patch" ] || continue
+            if git apply --check "$patch" 2>/dev/null; then
+                git apply "$patch"
+                echo "melocafe: applied $(basename "$patch")"
+            elif git apply --reverse --check "$patch" 2>/dev/null; then
+                echo "melocafe: $(basename "$patch") already applied"
+            else
+                echo "melocafe: patch $(basename "$patch") does not apply" >&2
+                exit 1
+            fi
+        done
+    ) && cmake -S ThirdParty/Cores/melocafe -B build-cores/melocafe -G Xcode \
+        -DCMAKE_SYSTEM_NAME=iOS \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+        -DCMAKE_OSX_SYSROOT="$SDK" \
+        -DENABLE_APPSTORE=ON -DENABLE_SDL=ON \
+        -DENABLE_DISCORD_RPC=OFF -DENABLE_HIDAPI=OFF -DENABLE_LIBUSB=OFF \
+        && cmake --build build-cores/melocafe --config Release --parallel "$JOBS" \
+        && dylib="$(find build-cores/melocafe ThirdParty/Cores/melocafe/bin \
+            -path '*Cemu.framework/Cemu' -o -name 'libCemu*.dylib' 2>/dev/null | head -1)" \
+        && [ -n "$dylib" ] \
+        && ! nm "$dylib" 2>/dev/null | grep -qiE 'PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak' \
+        && package melocafe "$dylib" \
+        || echo "::warning::MeloCafe experimental core failed to build or failed the JIT audit; Wii U omitted"
+fi
+
 ls -lh Frameworks/*/ | head -40

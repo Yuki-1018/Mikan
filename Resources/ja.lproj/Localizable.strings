@@ -280,3 +280,6 @@
 "retro.filter" = "映像フィルタ（ドット/線形/走査線）";
 "retro.skinImport" = "スキン画像を取り込む";
 "retro.experimental" = "実験的（JITなしでは実速度に届かない場合があります）";
+"wiiu.loadFailed" = "このWii Uタイトルを開始できませんでした。暗号化タイトルには自分で用意したkeys.txt（Documents/Systems/wiiu）が必要で、多くのゲームでは increased-memory-limit 権限も必要です（実験的対応）。";
+"wiiu.swapScreens" = "TV / GamePad 切替";
+"wiiu.noSaveStates" = "Wii Uにステートセーブはありません。ゲーム内セーブ（mlc01に保存）を使ってください。";

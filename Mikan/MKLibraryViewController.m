@@ -3,6 +3,7 @@
 #import "MKCore.h"
 #import "MKPlayViewController.h"
 #import "MKRetroPlayViewController.h"
+#import "MKCemuPlayViewController.h"
 #import "MKSystem.h"
 #import "MKWelcomeViewController.h"
 #import "MKSaveArchive.h"
@@ -436,7 +437,14 @@
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSURL *url = self.games[(NSUInteger)indexPath.row];
     MKSystem *system = [MKSystemRegistry systemForFileURL:url];
-    if (system && !system.is3DS) {
+    if (system.isWiiU) {
+        MKCemuPlayViewController *wiiu =
+            [[MKCemuPlayViewController alloc] initWithGameURL:url];
+        wiiu.modalPresentationStyle = UIModalPresentationFullScreen;
+        [self presentViewController:wiiu animated:YES completion:nil];
+        return;
+    }
+    if (system && system.backend == MKSystemBackendLibretro) {
         MKRetroPlayViewController *retro =
             [[MKRetroPlayViewController alloc] initWithSystem:system gameURL:url];
         [self presentViewController:retro animated:YES completion:nil];

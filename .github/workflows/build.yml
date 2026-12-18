@@ -17,6 +17,11 @@ on:
     branches: ["main"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      build_wiiu:
+        description: "Build experimental Wii U core (MeloCafe, interpreter only)"
+        type: boolean
+        default: false
 
 concurrency:
   group: build-ios-${{ github.ref }}
@@ -39,6 +44,8 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPRESS: "true"
+      # Wii U core is opt-in (large vcpkg build, unverified); see docs/WIIU.md
+      MIKAN_BUILD_WIIU: ${{ inputs.build_wiiu && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -139,11 +146,11 @@ jobs:
         run: |
           APP=$(find build -name 'Mikan.app' -type d | head -1)
           echo "app: $APP"
-          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec'; then
+          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec|PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak'; then
             echo "ERROR: JIT symbols found in app binary" >&2
             exit 1
           fi
-          echo "OK: no JIT symbols (Dynarmic/oaknut/JitEngine)"
+          echo "OK: no JIT symbols (Dynarmic/oaknut/JitEngine/PPCRecompiler)"
 
       - name: Package unsigned IPA
         run: |

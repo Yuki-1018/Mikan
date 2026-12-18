@@ -280,3 +280,6 @@
 "retro.filter" = "Video filter (nearest/linear/scanline)";
 "retro.skinImport" = "Import skin image";
 "retro.experimental" = "Experimental (JIT-less speed may be below full speed)";
+"wiiu.loadFailed" = "無法啟動此 Wii U 遊戲。加密遊戲需要你自己準備的 keys.txt（Documents/Systems/wiiu），許多遊戲還需要擴展記憶體權限（實驗性）。";
+"wiiu.swapScreens" = "切換 TV / GamePad";
+"wiiu.noSaveStates" = "Wii U 沒有即時存檔；請使用遊戲內存檔（mlc01）。";

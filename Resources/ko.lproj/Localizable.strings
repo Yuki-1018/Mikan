@@ -280,3 +280,6 @@
 "retro.filter" = "Video filter (nearest/linear/scanline)";
 "retro.skinImport" = "Import skin image";
 "retro.experimental" = "Experimental (JIT-less speed may be below full speed)";
+"wiiu.loadFailed" = "이 Wii U 타이틀을 시작할 수 없습니다. 암호화된 타이틀은 Documents/Systems/wiiu에 직접 준비한 keys.txt가 필요하고, 많은 게임은 메모리 한도 확장 권한도 필요합니다(실험적).";
+"wiiu.swapScreens" = "TV / GamePad 전환";
+"wiiu.noSaveStates" = "Wii U에는 세이브 스테이트가 없습니다. 게임 내 세이브(mlc01)를 사용하세요.";
