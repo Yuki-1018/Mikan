@@ -215,8 +215,18 @@ jobs:
         run: |
           APP=$(find build -name 'Mikan.app' -type d | head -1)
           echo "app: $APP"
-          if nm "$APP/Mikan" "$APP"/Frameworks/*.framework/* 2>/dev/null | grep -qiE 'dynarmic|oaknut|JitEngine|dynarec|PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak|JitArm64|Jit64|recCpu|psxRec|CpuMicroVU|microVU|vixl|iR5900|iR3000A|Vif_Dynarec'; then
-            echo "ERROR: JIT symbols found in app binary" >&2
+          # Audit stripped copies: debug stab entries carry source paths of
+          # headers included for no-op stub APIs and false-positive the gate
+          # (same issue as the melocafe gate in scripts/build-cores.sh).
+          AUDIT=$(mktemp -d)
+          for bin in "$APP/Mikan" "$APP"/Frameworks/*.framework/*; do
+            [ -f "$bin" ] || continue
+            cp "$bin" "$AUDIT/$(basename "$(dirname "$bin")")-$(basename "$bin")"
+          done
+          strip -S "$AUDIT"/* 2>/dev/null || true
+          MATCHES=$(nm "$AUDIT"/* 2>/dev/null | grep -iE 'dynarmic|oaknut|JitEngine|dynarec|PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak|JitArm64|Jit64|recCpu|psxRec|CpuMicroVU|microVU|vixl|iR5900|iR3000A|Vif_Dynarec' | head -n 10 || true)
+          if [ -n "$MATCHES" ]; then
+            echo "::error::JIT symbols found in app binary: $(echo "$MATCHES" | tr '\n' ';')"
             exit 1
           fi
           echo "OK: no JIT symbols (Dynarmic/oaknut/JitEngine/PPCRecompiler)"
