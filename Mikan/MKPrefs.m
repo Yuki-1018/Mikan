@@ -148,7 +148,9 @@ static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
     NSDictionary *all = [NSUserDefaults.standardUserDefaults
         dictionaryForKey:[self layoutKeyPortrait:portrait]];
     NSArray *pair = all[controlID];
-    if (![pair isKindOfClass:NSArray.class] || pair.count != 2)
+    if (![pair isKindOfClass:NSArray.class] || pair.count != 2 ||
+        ![pair[0] isKindOfClass:NSNumber.class] ||
+        ![pair[1] isKindOfClass:NSNumber.class])
         return CGPointZero;
     double dx = [pair[0] doubleValue], dy = [pair[1] doubleValue];
     if (!isfinite(dx) || !isfinite(dy)) return CGPointZero;
@@ -191,7 +193,9 @@ static NSString *const MKRewindLengthKey = @"MKRewindLengthSeconds";
     NSDictionary *all = [NSUserDefaults.standardUserDefaults
         dictionaryForKey:[self layoutKeyForSystem:system portrait:portrait]];
     NSArray *pair = all[controlID];
-    if (![pair isKindOfClass:NSArray.class] || pair.count != 2)
+    if (![pair isKindOfClass:NSArray.class] || pair.count != 2 ||
+        ![pair[0] isKindOfClass:NSNumber.class] ||
+        ![pair[1] isKindOfClass:NSNumber.class])
         return CGPointZero;
     double dx = [pair[0] doubleValue], dy = [pair[1] doubleValue];
     if (!isfinite(dx) || !isfinite(dy)) return CGPointZero;

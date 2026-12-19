@@ -275,6 +275,9 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
     __weak typeof(self) weakSelf = self;
     MKCemuStickView *left = [[MKCemuStickView alloc]
         initWithFrame:CGRectMake(150, 108, 92, 92)];
+    left.isAccessibilityElement = YES;
+    left.accessibilityLabel = @"Left Stick";
+    left.accessibilityTraits = UIAccessibilityTraitAdjustable;
     left.stickHandler = ^(CGPoint stick) {
         if (weakSelf.editingLayout) return;
         weakSelf.leftStick = stick;
@@ -285,6 +288,9 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
     [self registerLayoutControl:left controlID:@"stickL"];
     MKCemuStickView *right = [[MKCemuStickView alloc]
         initWithFrame:CGRectMake(252, 108, 92, 92)];
+    right.isAccessibilityElement = YES;
+    right.accessibilityLabel = @"Right Stick";
+    right.accessibilityTraits = UIAccessibilityTraitAdjustable;
     // Right stick sits left of ABXY in the design area; nudge in layout
     // is unnecessary because controls scale with the safe area width.
     right.stickHandler = ^(CGPoint stick) {
@@ -378,7 +384,7 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
     for (UIPanGestureRecognizer *pan in self.editPans) pan.enabled = YES;
     UIView *bar = [UIView new];
     bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
-    bar.frame = CGRectMake(0, 0, self.view.bounds.size.width, 92);
+    bar.frame = CGRectMake(0, 0, self.view.bounds.size.width, 104);
     bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     UILabel *hint = [UILabel new];
     hint.text = NSLocalizedString(@"layout.hint", nil);
@@ -391,14 +397,14 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
     UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
     [reset setTitle:NSLocalizedString(@"layout.reset", nil)
            forState:UIControlStateNormal];
-    reset.frame = CGRectMake(12, 54, 110, 32);
+    reset.frame = CGRectMake(12, 54, 110, 44);
     [reset addTarget:self action:@selector(resetControllerLayout)
         forControlEvents:UIControlEventTouchUpInside];
     [bar addSubview:reset];
     UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
     [done setTitle:NSLocalizedString(@"layout.done", nil)
           forState:UIControlStateNormal];
-    done.frame = CGRectMake(bar.bounds.size.width - 122, 54, 110, 32);
+    done.frame = CGRectMake(bar.bounds.size.width - 122, 54, 110, 44);
     done.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [done addTarget:self action:@selector(exitLayoutEditing)
         forControlEvents:UIControlEventTouchUpInside];

@@ -121,6 +121,8 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
 }
 
 - (void)presentFrame:(NSData *)bgra width:(NSUInteger)w height:(NSUInteger)h {
+    if (w == 0 || h == 0 || w > 8192 || h > 8192 ||
+        bgra.length < w * h * 4) return;
     NSTimeInterval now = CACurrentMediaTime();
     if (self.lastFrameTime > 0) {
         double instant = 1.0 / MAX(0.001, now - self.lastFrameTime);
@@ -141,9 +143,12 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     if (!drawable) return;
     id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
     id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
+    // Blit source must fit the drawable (small window + large frame).
+    NSUInteger copyW = MIN(w, drawable.texture.width);
+    NSUInteger copyH = MIN(h, drawable.texture.height);
     [blit copyFromTexture:self.texture sourceSlice:0 sourceLevel:0
              sourceOrigin:MTLOriginMake(0, 0, 0)
-               sourceSize:MTLSizeMake(w, h, 1)
+               sourceSize:MTLSizeMake(copyW, copyH, 1)
                 toTexture:drawable.texture destinationSlice:0 destinationLevel:0
         destinationOrigin:MTLOriginMake(0, 0, 0)];
     [blit endEncoding];
@@ -194,7 +199,9 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
 - (void)enqueueAudio:(NSData *)pcm {
     // Cores report their own sample rate; the common retro cores output
     // near 32-48 kHz. Resample linearly to 48 kHz when needed.
-    double rate = self.session.sampleRate > 0 ? self.session.sampleRate : 48000;
+    double rate = self.session.sampleRate;
+    if (!(rate >= 8000 && rate <= 192000)) rate = 48000;
+    if (pcm.length < 4) return;
     NSData *out = pcm;
     if (fabs(rate - 48000) > 100) {
         NSUInteger inFrames = pcm.length / 4;
@@ -324,7 +331,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     }
     UIView *bar = [UIView new];
     bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
-    bar.frame = CGRectMake(0, 0, self.view.bounds.size.width, 92);
+    bar.frame = CGRectMake(0, 0, self.view.bounds.size.width, 104);
     bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     UILabel *hint = [UILabel new];
     hint.text = NSLocalizedString(@"layout.hint", nil);
@@ -337,14 +344,14 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
     [reset setTitle:NSLocalizedString(@"layout.reset", nil)
            forState:UIControlStateNormal];
-    reset.frame = CGRectMake(12, 54, 110, 32);
+    reset.frame = CGRectMake(12, 54, 110, 44);
     [reset addTarget:self action:@selector(resetControllerLayout)
         forControlEvents:UIControlEventTouchUpInside];
     [bar addSubview:reset];
     UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
     [done setTitle:NSLocalizedString(@"layout.done", nil)
           forState:UIControlStateNormal];
-    done.frame = CGRectMake(bar.bounds.size.width - 122, 54, 110, 32);
+    done.frame = CGRectMake(bar.bounds.size.width - 122, 54, 110, 44);
     done.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [done addTarget:self action:@selector(exitLayoutEditing)
         forControlEvents:UIControlEventTouchUpInside];
@@ -489,7 +496,8 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                         frame:CGRectMake(W/2 + 20, H - 52, 90, 36)];
     }
     UIButton *menu = [UIButton buttonWithType:UIButtonTypeSystem];
-    menu.frame = CGRectMake(W/2 - 24, H - 104, 48, 40);
+    menu.frame = CGRectMake(W/2 - 24, H - 108, 48, 44);
+    menu.accessibilityLabel = NSLocalizedString(@"play.menu", nil);
     menu.autoresizingMask = UIViewAutoresizingFlexibleTopMargin |
                             UIViewAutoresizingFlexibleLeftMargin |
                             UIViewAutoresizingFlexibleRightMargin;

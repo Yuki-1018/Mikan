@@ -48,6 +48,7 @@
     _pages.currentPageIndicatorTintColor =
         MKPrefs.accentColor;
     _pages.pageIndicatorTintColor = UIColor.systemGray4Color;
+    _pages.accessibilityLabel = NSLocalizedString(@"welcome.title", nil);
     [_pages addTarget:self action:@selector(pageControlChanged)
      forControlEvents:UIControlEventValueChanged];
     _pages.translatesAutoresizingMaskIntoConstraints = NO;
@@ -61,12 +62,18 @@
     [_nextButton addTarget:self action:@selector(nextTapped)
           forControlEvents:UIControlEventTouchUpInside];
     _nextButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [_nextButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [_nextButton.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
     [self.view addSubview:_nextButton];
 
     UIButton *skip = [UIButton buttonWithType:UIButtonTypeSystem];
+    skip.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    skip.titleLabel.adjustsFontForContentSizeCategory = YES;
     [skip setTitle:NSLocalizedString(@"welcome.skip", nil) forState:UIControlStateNormal];
     [skip addTarget:self action:@selector(finish) forControlEvents:UIControlEventTouchUpInside];
     skip.translatesAutoresizingMaskIntoConstraints = NO;
+    [skip.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [skip.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [self.view addSubview:skip];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
@@ -123,9 +130,17 @@
         [page addSubview:icon];
         [page addSubview:title];
         [page addSubview:body];
+        // Centered when there is room; yields in short landscape
+        // windows so the icon never leaves the page.
+        NSLayoutConstraint *iconCenterY =
+            [icon.centerYAnchor constraintEqualToAnchor:page.centerYAnchor
+                                               constant:-110];
+        iconCenterY.priority = UILayoutPriorityDefaultHigh;
+        iconCenterY.active = YES;
         [NSLayoutConstraint activateConstraints:@[
             [icon.centerXAnchor constraintEqualToAnchor:page.centerXAnchor],
-            [icon.centerYAnchor constraintEqualToAnchor:page.centerYAnchor constant:-110],
+            [icon.topAnchor constraintGreaterThanOrEqualToAnchor:page.topAnchor
+                                                        constant:16],
             [icon.widthAnchor constraintEqualToConstant:84],
             [icon.heightAnchor constraintEqualToConstant:84],
             [title.topAnchor constraintEqualToAnchor:icon.bottomAnchor constant:28],
@@ -134,6 +149,8 @@
             [body.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:14],
             [body.leadingAnchor constraintEqualToAnchor:page.leadingAnchor constant:40],
             [body.trailingAnchor constraintEqualToAnchor:page.trailingAnchor constant:-40],
+            [body.bottomAnchor constraintLessThanOrEqualToAnchor:page.bottomAnchor
+                                                         constant:-16],
         ]];
         [_scroll addSubview:page];
     }
@@ -149,6 +166,7 @@
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
     NSInteger page = (NSInteger)lround(scrollView.contentOffset.x /
                                        MAX(scrollView.bounds.size.width, 1));
+    page = MAX(0, MIN(page, (NSInteger)self.pageData.count - 1));
     _pages.currentPage = page;
     BOOL last = page >= (NSInteger)self.pageData.count - 1;
     [_nextButton setTitle:NSLocalizedString(last ? @"welcome.start" : @"welcome.next", nil)

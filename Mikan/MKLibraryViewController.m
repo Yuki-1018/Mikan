@@ -27,6 +27,12 @@
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *iconCache;
 @property (nonatomic, strong)
     NSMutableDictionary<NSString *, NSNumber *> *titleIDCache;
+/// Title/publisher parsing opens the game file (SMDH); cache hits so
+/// scrolling and search keystrokes never re-parse on the main thread.
+@property (nonatomic, strong)
+    NSMutableDictionary<NSString *, NSString *> *titleCache;
+@property (nonatomic, strong)
+    NSMutableDictionary<NSString *, NSString *> *publisherCache;
 @end
 
 @implementation MKLibraryViewController
@@ -39,10 +45,14 @@
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
                                                       target:self
                                                       action:@selector(importTapped)];
+    self.navigationItem.rightBarButtonItem.accessibilityLabel =
+        NSLocalizedString(@"library.importGames", nil);
     _iconCache = [NSCache new];
     _iconCache.countLimit = 200;
     _iconCache.totalCostLimit = 8 * 1024 * 1024;
     _titleIDCache = [NSMutableDictionary dictionary];
+    _titleCache = [NSMutableDictionary dictionary];
+    _publisherCache = [NSMutableDictionary dictionary];
     // Library stays simple as systems are added: one list, search, and a
     // single system filter menu. No per-system tabs.
     UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
@@ -54,6 +64,8 @@
         [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]
                                          style:UIBarButtonItemStylePlain
                                         target:self action:@selector(filterTapped)];
+    self.navigationItem.leftBarButtonItem.accessibilityLabel =
+        NSLocalizedString(@"library.filter", nil);
     [self reload];
 }
 
@@ -110,13 +122,45 @@
     self.games = filtered;
     [self.tableView reloadData];
     if (self.games.count == 0) {
-        UILabel *empty = [[UILabel alloc] initWithFrame:CGRectZero];
-        empty.text = NSLocalizedString(@"library.empty", nil);
+        BOOL filtering = self.searchText.length > 0 || self.systemFilter != nil;
+        UILabel *empty = [UILabel new];
+        empty.text = NSLocalizedString(
+            filtering ? @"library.noResults" : @"library.empty", nil);
         empty.numberOfLines = 0;
         empty.textAlignment = NSTextAlignmentCenter;
         empty.textColor = UIColor.secondaryLabelColor;
         empty.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-        self.tableView.backgroundView = empty;
+        empty.adjustsFontForContentSizeCategory = YES;
+        UIStackView *stack = [[UIStackView alloc]
+            initWithArrangedSubviews:@[empty]];
+        stack.axis = UILayoutConstraintAxisVertical;
+        stack.alignment = UIStackViewAlignmentFill;
+        stack.spacing = 16;
+        if (!filtering) {
+            UIButton *importButton =
+                [UIButton buttonWithType:UIButtonTypeSystem];
+            [importButton setTitle:NSLocalizedString(@"library.importGames", nil)
+                          forState:UIControlStateNormal];
+            importButton.titleLabel.font =
+                [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+            importButton.titleLabel.adjustsFontForContentSizeCategory = YES;
+            [importButton addTarget:self action:@selector(importTapped)
+                   forControlEvents:UIControlEventTouchUpInside];
+            [importButton.heightAnchor constraintGreaterThanOrEqualToConstant:44]
+                .active = YES;
+            [stack addArrangedSubview:importButton];
+        }
+        UIView *background = [UIView new];
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [background addSubview:stack];
+        [NSLayoutConstraint activateConstraints:@[
+            [stack.centerYAnchor constraintEqualToAnchor:background.centerYAnchor],
+            [stack.leadingAnchor constraintEqualToAnchor:background.leadingAnchor
+                                                constant:32],
+            [stack.trailingAnchor constraintEqualToAnchor:background.trailingAnchor
+                                                 constant:-32],
+        ]];
+        self.tableView.backgroundView = background;
         self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     } else {
         self.tableView.backgroundView = nil;
@@ -356,9 +400,11 @@
             if (rejected.count > 0) {
         UIAlertController *alert =
             [UIAlertController alertControllerWithTitle:NSLocalizedString(@"import.failed", nil)
-                                                message:[rejected componentsJoinedByString:@"\n"]
+                                                message:[NSString stringWithFormat:@"%@\n\n%@",
+                                                    NSLocalizedString(@"import.failed.hint", nil),
+                                                    [rejected componentsJoinedByString:@"\n"]]
                                          preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.ok", nil)
                                                           style:UIAlertActionStyleDefault
                                                         handler:nil]];
                 [self presentViewController:alert animated:YES completion:nil];
@@ -380,12 +426,14 @@
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
                                       reuseIdentifier:@"game"];
     }
+    if (indexPath.row < 0 ||
+        indexPath.row >= (NSInteger)self.games.count) return cell;
     NSURL *url = self.games[(NSUInteger)indexPath.row];
-    cell.textLabel.text = [MKCoreSession titleForGameURL:url]
+    cell.textLabel.text = [self cachedTitleForGameURL:url]
                               ?: url.lastPathComponent.stringByDeletingPathExtension;
     NSNumber *size = nil;
     [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-    NSString *publisher = [MKCoreSession publisherForGameURL:url];
+    NSString *publisher = [self cachedPublisherForGameURL:url];
     MKSystem *gameSystem = [MKSystemRegistry systemForFileURL:url];
     NSString *experimental = gameSystem.experimental
         ? [NSString stringWithFormat:@" · %@",
@@ -400,7 +448,11 @@
     // Cached; loaded off the main thread (encrypted titles need key
     // work) and applied only if the cell still shows this game.
     UIImage *icon = [self.iconCache objectForKey:url.path];
-    cell.imageView.image = icon;
+    // Placeholder keeps row layout stable while the real icon loads.
+    cell.imageView.image = icon
+        ?: [UIImage systemImageNamed:@"gamecontroller"];
+    cell.imageView.tintColor = UIColor.secondaryLabelColor;
+    cell.imageView.isAccessibilityElement = NO;
     cell.imageView.contentMode = UIViewContentModeScaleAspectFill;
     cell.imageView.layer.cornerRadius = 8;
     cell.imageView.clipsToBounds = YES;
@@ -435,6 +487,8 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row < 0 ||
+        indexPath.row >= (NSInteger)self.games.count) return;
     NSURL *url = self.games[(NSUInteger)indexPath.row];
     MKSystem *system = [MKSystemRegistry systemForFileURL:url];
     if (system.isWiiU) {
@@ -456,7 +510,7 @@
             alertControllerWithTitle:NSLocalizedString(@"library.keysRequired.title", nil)
                              message:NSLocalizedString(@"library.keysRequired.body", nil)
                       preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.ok", nil)
                                                   style:UIAlertActionStyleDefault
                                                 handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
@@ -468,6 +522,8 @@
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
     trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row < 0 ||
+        indexPath.row >= (NSInteger)self.games.count) return nil;
     NSURL *url = self.games[(NSUInteger)indexPath.row];
     __weak MKLibraryViewController *weakSelf = self;
     UIContextualAction *delete =
@@ -500,6 +556,9 @@
                                                                error:&error];
                                              [weakSelf reload];
                                              completion(ok);
+                                             if (!ok)
+                                                 [weakSelf showMessage:
+                                                     NSLocalizedString(@"library.deleteFailed", nil)];
                                          }]];
             [weakSelf presentViewController:alert animated:YES completion:nil];
         }];
@@ -511,7 +570,7 @@
         [UIAlertController alertControllerWithTitle:nil
                                             message:message
                                      preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.ok", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -520,6 +579,8 @@
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView
     contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
                                         point:(CGPoint)point {
+    if (indexPath.row < 0 ||
+        indexPath.row >= (NSInteger)self.games.count) return nil;
     NSURL *url = self.games[(NSUInteger)indexPath.row];
     __weak MKLibraryViewController *weakSelf = self;
     return [UIContextMenuConfiguration
@@ -619,6 +680,27 @@
     }];
 }
 
+- (NSString *)cachedTitleForGameURL:(NSURL *)url {
+    @synchronized (self.titleCache) {
+        NSString *cached = self.titleCache[url.path];
+        if (cached) return cached;
+        NSString *title = [MKCoreSession titleForGameURL:url];
+        // Only cache hits: a nil may become readable once keys arrive.
+        if (title) self.titleCache[url.path] = title;
+        return title;
+    }
+}
+
+- (NSString *)cachedPublisherForGameURL:(NSURL *)url {
+    @synchronized (self.publisherCache) {
+        NSString *cached = self.publisherCache[url.path];
+        if (cached) return cached;
+        NSString *publisher = [MKCoreSession publisherForGameURL:url];
+        if (publisher) self.publisherCache[url.path] = publisher;
+        return publisher;
+    }
+}
+
 - (uint64_t)cachedTitleIDForGameURL:(NSURL *)url {
     // Called from cell loading (background) and menus (main); the
     // lock also serializes loader access.
@@ -669,6 +751,12 @@
             [self showMessage:NSLocalizedString(@"cheat.titleMismatch", nil)];
             return;
         }
+    }
+    NSNumber *cheatSize = nil;
+    [url getResourceValue:&cheatSize forKey:NSURLFileSizeKey error:nil];
+    if (cheatSize.longLongValue > 2 * 1024 * 1024) {
+        [self showMessage:NSLocalizedString(@"cheat.invalid", nil)];
+        return;
     }
     NSData *data = [NSData dataWithContentsOfURL:url];
     NSString *text = data
@@ -757,7 +845,8 @@
             MKLibraryViewController *self_ = weakSelf;
             UIImage *image = [object isKindOfClass:UIImage.class]
                                  ? (UIImage *)object : nil;
-            if (!self_ || !image) {
+            if (!self_ || !image || image.size.width < 1 ||
+                image.size.height < 1) {
                 [self_ showMessage:NSLocalizedString(@"cover.failed", nil)];
                 return;
             }
@@ -815,7 +904,7 @@
                                         ?: url.lastPathComponent
                          message:body
                   preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.ok", nil)
                                               style:UIAlertActionStyleDefault
                                             handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];

@@ -7,6 +7,7 @@
 #import <CoreMotion/CoreMotion.h>
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
+#import <math.h>
 
 // MARK: - Metal-backed view
 
@@ -987,15 +988,20 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
     NSDictionary<NSString *, NSNumber *> *settings =
         [MKPrefs perGameSettingsForTitleID:[self resolveTitleID]];
     if (!settings) return;
-    if (settings[@"speed"]) {
-        self.speedMultiplier = settings[@"speed"].doubleValue;
-        [MKCoreSession.sharedSession setSpeedMultiplier:self.speedMultiplier];
+    // Values come from user defaults (possibly iCloud-synced): only
+    // trust numbers, and keep speed inside the menu's 0.5x-5x range.
+    if ([settings[@"speed"] isKindOfClass:NSNumber.class]) {
+        double speed = settings[@"speed"].doubleValue;
+        if (isfinite(speed) && speed >= 0.5 && speed <= 5) {
+            self.speedMultiplier = speed;
+            [MKCoreSession.sharedSession setSpeedMultiplier:speed];
+        }
     }
-    if (settings[@"swap"]) {
+    if ([settings[@"swap"] isKindOfClass:NSNumber.class]) {
         self.swapScreen = settings[@"swap"].boolValue;
         [MKCoreSession.sharedSession setSwapScreen:self.swapScreen];
     }
-    if (settings[@"single"]) {
+    if ([settings[@"single"] isKindOfClass:NSNumber.class]) {
         self.singleScreen = settings[@"single"].boolValue;
         [MKCoreSession.sharedSession setSingleScreen:self.singleScreen];
     }
