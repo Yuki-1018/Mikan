@@ -39,7 +39,11 @@ cores; accuracy and completeness over speed of delivery.
 | PSP | PPSSPP (IR interpreter) | GPL-2.0-or-later | near full speed (App Store build proves it) | stage 2, bundled |
 | GC/Wii | Dolphin parallel-gx1 (CachedInterpreter, JitArm64 patched out) | GPL-2.0-or-later | ~50% in heavy titles even on flagship; experimental | bundled, required build (see JITLESS.md) |
 | PS2 | ARMSX2 libretro core, interpreter fallback | GPL-3.0 | EE 30.55ms/frame, mostly too slow; experimental | registered hidden, opt-in build/audit only; no-jit + presentation patches pending (see PS2.md) |
-| Wii U | MeloCafe (Cemu fork), direct core | MPL-2.0 | cached threaded interpreter; experimental | wired, opt-in build, unverified (see WIIU.md) |
+| Wii U | MeloCafe (Cemu fork), direct core | MPL-2.0 | cached threaded interpreter; experimental | wired; CI builds/packages it on every push to main (`MIKAN_BUILD_WIIU=1`, fatal if missing), plain local builds omit it; device-unverified (see WIIU.md) |
+
+License audit, notices gaps, and App Store 4.7 mapping: `docs/LICENSE_AUDIT.md`.
+`THIRD_PARTY_NOTICES.md` is the shipped notices file and must stay in sync
+with `scripts/fetch-cores.sh` pins.
 
 Rejected on license grounds: Snes9x (non-commercial), DuckStation
 (CC BY-NC-ND), Gambatte/FCEUmm (GPL-2.0-only, cannot combine with
