@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Privacy manifest. Audit: docs/appstore/privacy.md.
+     No tracking, no data collected by the developer (no accounts,
+     analytics, ads, or developer servers). Required-reason APIs:
+     UserDefaults for app settings; file timestamps for the library
+     and sync (app container C617.1, user-selected files 3B52.1);
+     system boot time for elapsed-time measurement in the cores
+     (35F9.1); disk space checked before writing saves (E174.1).
+     Reconcile against the Xcode privacy report of the signed build
+     before submission and remove anything unused. -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
@@ -24,6 +33,23 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+				<string>3B52.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>35F9.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
 			</array>
 		</dict>
 	</array>

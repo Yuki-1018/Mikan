@@ -1,9 +1,9 @@
 "welcome.title" = "Welcome to Mikan";
-"welcome.body" = "A 3DS emulator without JIT. No settings to tweak: it always runs at maximum performance.";
+"welcome.body" = "Play games from many systems, without JIT. No settings to tweak: it always runs at maximum performance.";
 "welcome.import.title" = "Import your games";
-"welcome.import.body" = "Tap + in the library to import game files you prepared yourself (3ds / cci / cxi / 3dsx / cia and more). Update and DLC CIAs install the same way.";
+"welcome.import.body" = "Tap + in the library to import game files you prepared yourself. 3DS update and DLC CIAs install the same way.";
 "welcome.keys.title" = "Encrypted games";
-"welcome.keys.body" = "Encrypted games need aes_keys.txt. Import the file you prepared from your own console in the Settings tab.";
+"welcome.keys.body" = "Some encrypted games (such as 3DS) need key files like aes_keys.txt. Import files you prepared from your own console in the Settings tab.";
 "welcome.controls.title" = "Controls";
 "welcome.controls.body" = "On-screen buttons, bottom-screen touch, external controllers and keyboards are supported. Open the menu while playing for save states and cheats.";
 "welcome.next" = "Next";
@@ -291,3 +291,7 @@
 "settings.system.core" = "Core";
 "settings.system.fileTypes" = "File Types";
 "settings.system.autoFooter" = "This system runs with automatic settings chosen for speed and stability. There is nothing you need to set up.";
+"library.importGames" = "Import Games";
+"library.noResults" = "No games match.\nTry a different search, or clear the system filter.";
+"import.failed.hint" = "These files could not be imported. Check that they are supported game files, then try again.";
+"library.deleteFailed" = "Could not delete this game. Try again.";

@@ -1,9 +1,9 @@
 "welcome.title" = "Mikanへようこそ";
-"welcome.body" = "JITを使わない3DSエミュレータです。設定は不要で、常に最高パフォーマンスで動作します。";
+"welcome.body" = "いろいろな機種のゲームを、JITなしで遊べます。設定は不要で、常に最大性能で動作します。";
 "welcome.import.title" = "ゲームを取り込む";
-"welcome.import.body" = "ライブラリ右上の + から、自分で用意したゲームファイル（3ds / cci / cxi / 3dsx / cia など）を取り込んでください。アップデートや追加コンテンツのCIAも同じ方法でインストールできます。";
+"welcome.import.body" = "ライブラリの + をタップして、自分で用意したゲームファイルを取り込みます。3DSのアップデートやDLCのCIAも同じ方法でインストールできます。";
 "welcome.keys.title" = "暗号化ゲームについて";
-"welcome.keys.body" = "暗号化されたゲームには aes_keys.txt が必要です。設定タブから、自分の実機で用意したファイルを取り込んでください。";
+"welcome.keys.body" = "暗号化された一部のゲーム（3DSなど）には aes_keys.txt などの鍵ファイルが必要です。自分の本体から用意したファイルを「設定」タブで取り込んでください。";
 "welcome.controls.title" = "操作";
 "welcome.controls.body" = "画面上のボタン、下画面タッチ、外部コントローラー、キーボードに対応しています。プレイ中にメニューボタンを押すと、ステートセーブやチートが使えます。";
 "welcome.next" = "次へ";
@@ -291,3 +291,7 @@
 "settings.system.core" = "コア";
 "settings.system.fileTypes" = "対応ファイル";
 "settings.system.autoFooter" = "この機種は、速度と安定性を考えた自動設定で動きます。設定する項目はありません。";
+"library.importGames" = "ゲームを取り込む";
+"library.noResults" = "見つかりませんでした。\n検索語を変えるか、機種の絞り込みを解除してください。";
+"import.failed.hint" = "次のファイルを取り込めませんでした。対応しているゲームファイルか確認して、もう一度お試しください。";
+"library.deleteFailed" = "このゲームを削除できませんでした。もう一度お試しください。";
