@@ -207,7 +207,7 @@ index 388d796..90af069 100644
 +#define PPCRecompiler_suspendSingleMapExecution MikanNoJIT_suspendSingleMapExecution
 +#define PPCRecompiler_resumeSingleMapExecution MikanNoJIT_resumeSingleMapExecution
 +#define PPCRecompilerInstanceData_t MikanNoJIT_InstanceData_t
-+#define ppcRecompilerInstanceData MikanNoJIT_ppcRecompilerInstanceData
++#define ppcRecompilerInstanceData MikanNoJIT_instanceData
 +#define PPCRecompiler_init MikanNoJIT_init
 +#define PPCRecompiler_Shutdown MikanNoJIT_Shutdown
 +#define PPCRecompiler_Enable MikanNoJIT_Enable
