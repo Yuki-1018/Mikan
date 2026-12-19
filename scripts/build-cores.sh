@@ -325,8 +325,18 @@ if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/me
     fi
     dylib="$(find build-cores/melocafe -path '*Cemu.framework/Cemu' -type f | head -1)"
     [ -n "$dylib" ] || { echo "melocafe: no Cemu.framework binary produced" >&2; exit 1; }
-    if nm "$dylib" 2>/dev/null | grep -qiE 'PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak'; then
-        echo "melocafe: JIT symbols present, refusing to package" >&2
+    # Strip debug (stab) symbols before auditing/packaging: the Xcode
+    # product's stab entries carry source/header paths of every TU
+    # that includes PPCRecompiler.h for the no-op stub API, which the
+    # nm audit below would match as if JIT code were present (#154:
+    # BUILD SUCCEEDED, then the gate tripped with no symbol named).
+    # strip -S removes only debug entries; every real (global and
+    # local) symbol remains for the audit, and the packaged binary is
+    # exactly the audited one.
+    strip -S "$dylib"
+    jit_syms="$(nm "$dylib" 2>/dev/null | grep -iE 'PPCRecompiler|CemuInitJIT|BackendAArch64|xbyak' | head -n 10 || true)"
+    if [ -n "$jit_syms" ]; then
+        echo "melocafe: JIT symbols present, refusing to package: $(printf %s "$jit_syms" | tr '\n' ' ' | cut -c1-800)" >&2
         exit 1
     fi
     # Only system libraries may be linked: a macOS Homebrew MoltenVK or

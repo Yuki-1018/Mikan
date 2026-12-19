@@ -201,7 +201,7 @@ diff --git a/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h b/src/Cafe/HW/Espre
 index 388d796..90af069 100644
 --- a/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h
 +++ b/src/Cafe/HW/Espresso/Recompiler/PPCRecompiler.h
-@@ -1,4 +1,34 @@
+@@ -1,4 +1,41 @@
  #pragma once
 +// Mikan: recompiler API renamed to no-op stubs; no JIT code is built.
 +#define PPCRecompiler_suspendSingleMapExecution MikanNoJIT_suspendSingleMapExecution
@@ -233,6 +233,13 @@ index 388d796..90af069 100644
 +#define PPCRecompilerImlGen_generateNewEmptyInstruction MikanNoJIT_ImlGen_generateNewEmptyInstruction
 +#define PPCRecFunction_t MikanNoJIT_PPCRecFunction_t
 +#define ppcRecRange_t MikanNoJIT_ppcRecRange_t
++#define PPCRecompilerCalcFuncSize_isUnconditionalBranchInstruction MikanNoJIT_CalcFuncSize_isUnconditionalBranchInstruction
++#define PPCRecompilerCalcFuncSize_isValidInstruction MikanNoJIT_CalcFuncSize_isValidInstruction
++#define ppcRecompilerDirectJumpTable MikanNoJIT_directJumpTable
++#define PPCFunctionBoundaryTracker MikanNoJIT_FunctionBoundaryTracker
++#define PPCRecompilerThreadPool MikanNoJIT_ThreadPool
++#define PPCRecompiler_recompileAtAddress MikanNoJIT_recompileAtAddress
++#define PPCRecompiler_drainQueue MikanNoJIT_drainQueue
  #include <boost/container/small_vector.hpp>
  
  #define PPC_REC_CODE_AREA_START		(0x00000000) // lower bound of executable memory area. Recompiler expects this address to be 0
@@ -285,3 +292,15 @@ index 7fcada9..ceec5f1 100644
  
  void CemuShutdown()
  {
+
+diff --git a/src/Cafe/HW/Espresso/Recompiler/PPCFunctionBoundaryTracker.h b/src/Cafe/HW/Espresso/Recompiler/PPCFunctionBoundaryTracker.h
+--- a/src/Cafe/HW/Espresso/Recompiler/PPCFunctionBoundaryTracker.h
++++ b/src/Cafe/HW/Espresso/Recompiler/PPCFunctionBoundaryTracker.h
+@@ -1,3 +1,7 @@
+ #pragma once
++// Mikan: no JIT; renamed so no recompiler symbols remain (see PPCRecompiler.h).
++#define PPCRecompilerCalcFuncSize_isUnconditionalBranchInstruction MikanNoJIT_CalcFuncSize_isUnconditionalBranchInstruction
++#define PPCRecompilerCalcFuncSize_isValidInstruction MikanNoJIT_CalcFuncSize_isValidInstruction
++#define PPCFunctionBoundaryTracker MikanNoJIT_FunctionBoundaryTracker
+ #include "Cafe/HW/Espresso/EspressoISA.h"
+ #include "Cafe/HW/MMU/MMU.h"
