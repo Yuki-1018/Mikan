@@ -1,0 +1,55 @@
+Mikan: interpreter-only SwanStation (no CPU recompiler/vixl)
+
+Upstream builds the AArch64 recompiler (CPU::Recompiler CodeGenerator
++ vixl) whenever CPU_ARCH is aarch64, which Apple arm64 always is;
+only the runtime default was interpreter, so the JIT code shipped in
+the framework and tripped Mikan's no-JIT audit (CI #160). Add a
+DISABLE_RECOMPILER option that excludes the recompiler sources, the
+WITH_RECOMPILER/WITH_MMAP_FASTMEM definitions, and the vixl
+subdirectory. Without WITH_RECOMPILER upstream defaults to
+CachedInterpreter and Recompiler mode falls back to the cached
+interpreter (src/core/system.cpp), so no stub is needed.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cac0d2f7..956235b2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -158,6 +158,10 @@ endif()
+ # configure with -DMSB_FIRST=ON and the code's `#ifdef MSB_FIRST`
+ # branches will activate.
+ option(MSB_FIRST "Build for a big-endian host (opt-in; no targets currently use this)." OFF)
++# Mikan: interpreter-only builds (iOS App Store, no JIT) opt out of the
++# CPU recompiler entirely; without WITH_RECOMPILER the default execution
++# mode is CachedInterpreter and Recompiler mode falls back to it.
++option(DISABLE_RECOMPILER "Build without the CPU recompiler (interpreter only)." OFF)
+ if(MSB_FIRST)
+   add_definitions("-DMSB_FIRST=1")
+ endif()
+diff --git a/dep/CMakeLists.txt b/dep/CMakeLists.txt
+index eb147f2e..45db8bf6 100644
+--- a/dep/CMakeLists.txt
++++ b/dep/CMakeLists.txt
+@@ -6,7 +6,7 @@ add_subdirectory(vulkan-loader)
+ add_subdirectory(libretro-common)
+ add_subdirectory(openbios)
+ 
+-if(${CPU_ARCH} STREQUAL "aarch32" OR ${CPU_ARCH} STREQUAL "aarch64")
++if(NOT DISABLE_RECOMPILER AND (${CPU_ARCH} STREQUAL "aarch32" OR ${CPU_ARCH} STREQUAL "aarch64"))
+   add_subdirectory(vixl)
+ endif()
+ 
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 460ea0f0..07a9a7c4 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -131,7 +131,9 @@ if(WIN32)
+   target_link_libraries(core PRIVATE winmm.lib)
+ endif()
+ 
+-if(${CPU_ARCH} STREQUAL "x64")
++if(DISABLE_RECOMPILER)
++  message("Not building recompiler (DISABLE_RECOMPILER)")
++elseif(${CPU_ARCH} STREQUAL "x64")
+   target_include_directories(core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../dep/xbyak/xbyak")
+   target_compile_definitions(core PUBLIC "WITH_RECOMPILER=1" "WITH_MMAP_FASTMEM=1")
+   target_sources(core PRIVATE ${RECOMPILER_SRCS}

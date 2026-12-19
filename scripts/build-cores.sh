@@ -65,12 +65,13 @@ apply_patches() {
     )
 }
 
-# Patch preflight: apply patches for mupen64/dolphin/melocafe before
+# Patch preflight: apply patches for mupen64/swanstation/dolphin/melocafe before
 # any long build. apply_patches is idempotent (reverse-check), so the
 # per-core sections below re-check harmlessly. Without this, a
 # melocafe patch failure only surfaced after ~26 minutes of other
 # core builds (runs 144/147), because MeloCafe builds last.
 [ -f Frameworks/mupen64.framework/mupen64 ] || apply_patches ThirdParty/Cores/mupen64 mupen64
+[ -f Frameworks/swanstation.framework/swanstation ] || apply_patches ThirdParty/Cores/swanstation swanstation
 [ -f Frameworks/dolphin.framework/dolphin ] || apply_patches ThirdParty/Cores/dolphin dolphin
 if [ "${MIKAN_BUILD_WIIU:-0}" = "1" ] && [ ! -f Frameworks/melocafe.framework/melocafe ]; then
     [ -d ThirdParty/Cores/melocafe ] || {
@@ -128,16 +129,31 @@ if [ ! -f Frameworks/mupen64.framework/mupen64 ]; then
     package mupen64 "$(find ThirdParty/Cores/mupen64 -maxdepth 1 -name '*_libretro_ios.dylib' | head -1)"
 fi
 
-# --- SwanStation (PS1), CMake iOS ---
+# --- SwanStation (PS1), CMake iOS, interpreter only ---
+# DISABLE_RECOMPILER (patches/swanstation/0001-no-jit.patch) excludes
+# the AArch64 CPU recompiler + vixl at compile time; upstream would
+# otherwise build them on Apple arm64 and only default to the
+# interpreter at runtime (CI #160 audit caught CPU::Recompiler /
+# vixl symbols in the packaged framework). Audited before packaging.
 if [ ! -f Frameworks/swanstation.framework/swanstation ]; then
+    apply_patches ThirdParty/Cores/swanstation swanstation
     cmake -S ThirdParty/Cores/swanstation -B build-cores/swanstation -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
         -DCMAKE_OSX_SYSROOT="$SDK" \
-        -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
+        -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
+        -DDISABLE_RECOMPILER=ON
     cmake --build build-cores/swanstation --parallel "$JOBS"
-    package swanstation "$(find build-cores/swanstation -name '*_libretro*.dylib' | head -1)"
+    dylib="$(find build-cores/swanstation -name '*_libretro*.dylib' | head -1)"
+    [ -n "$dylib" ] || { echo "swanstation: no libretro dylib produced" >&2; exit 1; }
+    jit_syms="$(nm "$dylib" 2>/dev/null | grep -iE 'vixl|CPU10Recompiler|CodeGenerator' | head -n 10 || true)"
+    if [ -n "$jit_syms" ]; then
+        echo "swanstation: JIT symbols present, refusing to package: $(printf %s "$jit_syms" | tr '\n' ' ' | cut -c1-800)" >&2
+        echo "::error::swanstation JIT symbols present: $(printf %s "$jit_syms" | tr '\n' ';' | sed 's/%/%25/g' | cut -c1-900)"
+        exit 1
+    fi
+    package swanstation "$dylib"
 fi
 
 # --- PPSSPP (PSP), CMake libretro iOS, IR interpreter at runtime ---
