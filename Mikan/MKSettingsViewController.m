@@ -190,12 +190,12 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     case MKSettingsPageSystem:
         if (!self.is3DSPage) return 2; // core, file types
         // 0 system files, 1 auto save, 2 room, 3 online, 4 rewind
-        return @[@1, @1, @6, @9, @3][(NSUInteger)section].integerValue;
+        return [@[@1, @1, @6, @9, @3][(NSUInteger)section] integerValue];
     default:
         // 0 general, 1 library, 2 controls, 3 systems, 4 about
         if (section == 3)
             return (NSInteger)MKSystemRegistry.allSystems.count;
-        return @[@1, @2, @5, @0, @2][(NSUInteger)section].integerValue;
+        return [@[@1, @2, @5, @0, @2][(NSUInteger)section] integerValue];
     }
 }
 
