@@ -7,6 +7,7 @@
 #import "MKSystem.h"
 #import "MKWelcomeViewController.h"
 #import "MKSaveArchive.h"
+#import "MKGameAddonsViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <PhotosUI/PhotosUI.h>
 
@@ -18,10 +19,8 @@
 @property (nonatomic, copy) NSString *searchText;
 @property (nonatomic, assign) uint64_t saveImportTitleID;
 @property (nonatomic, assign) BOOL saveImportPending;
-@property (nonatomic, assign) uint64_t modImportTitleID;
-@property (nonatomic, assign) BOOL modImportPending;
-@property (nonatomic, assign) uint64_t cheatImportTitleID;
-@property (nonatomic, assign) BOOL cheatImportPending;
+@property (nonatomic, strong) MKAddonsImportHelper *importHelper;
+@property (nonatomic, strong) UIBarButtonItem *savedRightBarButtonItem;
 @property (nonatomic, assign) uint64_t coverTitleID;
 @property (nonatomic, strong) NSURL *coverGameURL;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *iconCache;
@@ -184,61 +183,6 @@
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    if (self.cheatImportPending) {
-        uint64_t tid = self.cheatImportTitleID;
-        self.cheatImportTitleID = 0;
-        self.cheatImportPending = NO;
-        [self importCheatFileAtURL:urls.firstObject titleID:tid];
-        return;
-    }
-    // A .3ds.sav picked via the general + button is a save import too,
-    // not a game file (it used to be rejected as an unknown game).
-    if (self.modImportPending) {
-        uint64_t tid = self.modImportTitleID;
-        self.modImportTitleID = 0;
-        self.modImportPending = NO;
-        NSURL *url = urls.firstObject;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            NSDictionary *plan = url ? [MKCoreSession modImportPlanAtURL:url
-                                                              forTitleID:tid]
-                                     : nil;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (!plan) {
-                    [self showMessage:NSLocalizedString(@"mod.importFailed", nil)];
-                    return;
-                }
-                NSDictionary *files = plan[@"files"];
-                NSArray *conflicts = plan[@"conflicts"];
-                if (conflicts.count == 0) {
-                    [self installModFiles:files];
-                    return;
-                }
-                // Confirm before overwriting existing MOD files.
-                NSMutableArray *names = [NSMutableArray array];
-                for (NSString *dest in conflicts)
-                    [names addObject:dest.lastPathComponent];
-                UIAlertController *alert = [UIAlertController
-                    alertControllerWithTitle:NSLocalizedString(
-                        @"confirm.modOverwrite.title", nil)
-                    message:[NSString stringWithFormat:NSLocalizedString(
-                        @"confirm.modOverwrite.message", nil),
-                        [names componentsJoinedByString:@"\n"]]
-                    preferredStyle:UIAlertControllerStyleAlert];
-                [alert addAction:[UIAlertAction
-                    actionWithTitle:NSLocalizedString(@"common.cancel", nil)
-                              style:UIAlertActionStyleCancel handler:nil]];
-                __weak MKLibraryViewController *weakSelf = self;
-                [alert addAction:[UIAlertAction
-                    actionWithTitle:NSLocalizedString(@"confirm.overwrite", nil)
-                              style:UIAlertActionStyleDestructive
-                            handler:^(__unused UIAlertAction *a) {
-                                [weakSelf installModFiles:files];
-                            }]];
-                [self presentViewController:alert animated:YES completion:nil];
-            });
-        });
-        return;
-    }
     BOOL pickedSave = urls.count == 1 &&
         [urls.firstObject.pathExtension.lowercaseString isEqualToString:@"sav"];
     if (self.saveImportPending || pickedSave) {
@@ -278,20 +222,35 @@
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
     self.saveImportPending = NO;
     self.saveImportTitleID = 0;
-    self.modImportPending = NO;
-    self.modImportTitleID = 0;
-    self.cheatImportPending = NO;
-    self.cheatImportTitleID = 0;
 }
 
-- (void)installModFiles:(NSDictionary *)files {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        BOOL ok = [MKCoreSession installModFiles:files];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self showMessage:NSLocalizedString(
-                ok ? @"mod.imported" : @"mod.importFailed", nil)];
-        });
-    });
+// Spinner in place of the + button while a MOD/cheat import plans or
+// installs in the background, so a large zip does not look like a hang.
+- (void (^)(BOOL))importBusyHandler {
+    __weak MKLibraryViewController *weakSelf = self;
+    return ^(BOOL busy) {
+        MKLibraryViewController *self_ = weakSelf;
+        if (!self_) return;
+        if (busy) {
+            if (!self_.savedRightBarButtonItem)
+                self_.savedRightBarButtonItem =
+                    self_.navigationItem.rightBarButtonItem;
+            UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc]
+                initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            [spinner startAnimating];
+            self_.navigationItem.rightBarButtonItem =
+                [[UIBarButtonItem alloc] initWithCustomView:spinner];
+        } else if (self_.savedRightBarButtonItem) {
+            self_.navigationItem.rightBarButtonItem =
+                self_.savedRightBarButtonItem;
+            self_.savedRightBarButtonItem = nil;
+        }
+    };
+}
+
+- (MKAddonsImportHelper *)addonsImportHelper {
+    if (!self.importHelper) self.importHelper = [MKAddonsImportHelper new];
+    return self.importHelper;
 }
 
 - (void)importSaveArchiveAtURL:(NSURL *)url titleID:(uint64_t)tid {
@@ -582,6 +541,10 @@
     if (indexPath.row < 0 ||
         indexPath.row >= (NSInteger)self.games.count) return nil;
     NSURL *url = self.games[(NSUInteger)indexPath.row];
+    // Every action below is 3DS-specific (title ID, save archive,
+    // MODs, cheats, cover art). Other systems get no menu instead of
+    // dead-end actions that can only fail.
+    if (![MKSystemRegistry systemForFileURL:url].is3DS) return nil;
     __weak MKLibraryViewController *weakSelf = self;
     return [UIContextMenuConfiguration
         configurationWithIdentifier:nil
@@ -615,36 +578,40 @@
                         picker.delegate = weakSelf;
                         [weakSelf presentViewController:picker animated:YES completion:nil];
                     }];
+        UIAction *addons = [UIAction
+            actionWithTitle:NSLocalizedString(@"addons.title", nil)
+                      image:[UIImage systemImageNamed:@"wand.and.stars"]
+                 identifier:nil
+                    handler:^(__kindof UIAction *action) {
+                        MKGameAddonsViewController *vc =
+                            [[MKGameAddonsViewController alloc]
+                                initWithGameURL:url];
+                        [weakSelf.navigationController
+                            pushViewController:vc animated:YES];
+                    }];
         UIAction *importMod = [UIAction
             actionWithTitle:NSLocalizedString(@"mod.import", nil)
                       image:[UIImage systemImageNamed:@"wrench.and.screwdriver"]
                  identifier:nil
                     handler:^(__kindof UIAction *action) {
-                        weakSelf.modImportTitleID =
-                            [MKCoreSession titleIDForGameURL:url];
-                        weakSelf.modImportPending = YES;
-                        UIDocumentPickerViewController *picker =
-                            [[UIDocumentPickerViewController alloc]
-                                initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
-                        picker.delegate = weakSelf;
-                        [weakSelf presentViewController:picker animated:YES completion:nil];
+                        [weakSelf.addonsImportHelper
+                            importModForTitleID:
+                                [MKCoreSession titleIDForGameURL:url]
+                             fromViewController:weakSelf
+                                    busyHandler:[weakSelf importBusyHandler]
+                                     completion:nil];
                     }];
         UIAction *importCheats = [UIAction
             actionWithTitle:NSLocalizedString(@"library.importCheats", nil)
-                      image:[UIImage systemImageNamed:@"wand.and.stars"]
+                      image:[UIImage systemImageNamed:@"list.bullet.rectangle"]
                  identifier:nil
                     handler:^(__kindof UIAction *action) {
-                        weakSelf.cheatImportTitleID =
-                            [MKCoreSession titleIDForGameURL:url];
-                        weakSelf.cheatImportPending = YES;
-                        UIDocumentPickerViewController *picker =
-                            [[UIDocumentPickerViewController alloc]
-                                initForOpeningContentTypes:@[UTTypePlainText,
-                                                             UTTypeData]
-                                                    asCopy:YES];
-                        picker.delegate = weakSelf;
-                        [weakSelf presentViewController:picker
-                                               animated:YES completion:nil];
+                        [weakSelf.addonsImportHelper
+                            importCheatsForTitleID:
+                                [MKCoreSession titleIDForGameURL:url]
+                                fromViewController:weakSelf
+                                       busyHandler:[weakSelf importBusyHandler]
+                                        completion:nil];
                     }];
         UIAction *setCover = [UIAction
             actionWithTitle:NSLocalizedString(@"library.setCover", nil)
@@ -654,9 +621,9 @@
                         [weakSelf pickCoverForGameURL:url];
                     }];
         NSMutableArray<UIMenuElement *> *children =
-            [NSMutableArray arrayWithArray:@[info, exportSave, importSave,
-                                             importMod, importCheats,
-                                             setCover]];
+            [NSMutableArray arrayWithArray:@[info, addons, exportSave,
+                                             importSave, importMod,
+                                             importCheats, setCover]];
         uint64_t tid = [weakSelf cachedTitleIDForGameURL:url];
         if (tid && [NSFileManager.defaultManager
                 fileExistsAtPath:[MKLibrary.sharedLibrary
@@ -712,97 +679,6 @@
         if (tid) self.titleIDCache[url.path] = @(tid);
         return tid;
     }
-}
-
-// MARK: Cheat import
-
-// Gateway/Action Replay cheat file: [name] blocks followed by
-// "XXXXXXXX YYYYYYYY" hex lines. Reject anything else up front so a
-// wrong file cannot silently replace working cheats.
-- (BOOL)isValidCheatText:(NSString *)text {
-    if (!text.length || text.length > 2 * 1024 * 1024) return NO;
-    NSRegularExpression *header = [NSRegularExpression
-        regularExpressionWithPattern:@"^\\s*\\*?\\s*\\[[^\\]]+\\]"
-                             options:NSRegularExpressionAnchorsMatchLines
-                               error:nil];
-    NSRegularExpression *code = [NSRegularExpression
-        regularExpressionWithPattern:@"^[0-9A-Fa-f]{8}[ \\t]+[0-9A-Fa-f]{8}"
-                             options:NSRegularExpressionAnchorsMatchLines
-                               error:nil];
-    NSRange range = NSMakeRange(0, text.length);
-    return [header firstMatchInString:text options:0 range:range] &&
-           [code firstMatchInString:text options:0 range:range];
-}
-
-- (void)importCheatFileAtURL:(NSURL *)url titleID:(uint64_t)tid {
-    if (!url || !tid) {
-        [self showMessage:NSLocalizedString(@"cheat.importFailed", nil)];
-        return;
-    }
-    // A file named <16 hex>.txt for a different title is a mistap.
-    NSString *base = url.lastPathComponent.stringByDeletingPathExtension;
-    NSCharacterSet *hex = [NSCharacterSet
-        characterSetWithCharactersInString:@"0123456789abcdefABCDEF"];
-    if (base.length == 16 &&
-        [base rangeOfCharacterFromSet:hex.invertedSet].location == NSNotFound) {
-        NSString *expected = [NSString stringWithFormat:@"%016llX",
-                              (unsigned long long)tid];
-        if (![base.uppercaseString isEqualToString:expected]) {
-            [self showMessage:NSLocalizedString(@"cheat.titleMismatch", nil)];
-            return;
-        }
-    }
-    NSNumber *cheatSize = nil;
-    [url getResourceValue:&cheatSize forKey:NSURLFileSizeKey error:nil];
-    if (cheatSize.longLongValue > 2 * 1024 * 1024) {
-        [self showMessage:NSLocalizedString(@"cheat.invalid", nil)];
-        return;
-    }
-    NSData *data = [NSData dataWithContentsOfURL:url];
-    NSString *text = data
-        ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
-        : nil;
-    if (!text && data)
-        text = [[NSString alloc] initWithData:data
-                                     encoding:NSISOLatin1StringEncoding];
-    if (![self isValidCheatText:text]) {
-        [self showMessage:NSLocalizedString(@"cheat.invalid", nil)];
-        return;
-    }
-    NSURL *dest = [MKLibrary.sharedLibrary.cheatsDirectory
-        URLByAppendingPathComponent:
-            [NSString stringWithFormat:@"%016llX.txt",
-                                       (unsigned long long)tid]];
-    void (^install)(void) = ^{
-        NSError *error = nil;
-        [MKLibrary.sharedLibrary prepareDirectories];
-        BOOL ok = [data writeToURL:dest options:NSDataWritingAtomic
-                             error:&error];
-        [self showMessage:NSLocalizedString(
-            ok ? @"cheat.imported" : @"cheat.importFailed", nil)];
-    };
-    if (![NSFileManager.defaultManager fileExistsAtPath:dest.path]) {
-        install();
-        return;
-    }
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:NSLocalizedString(
-                                     @"confirm.overwriteImport.title", nil)
-                         message:[NSString stringWithFormat:NSLocalizedString(
-                                     @"confirm.overwriteImport.message", nil),
-                                     dest.lastPathComponent]
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction
-        actionWithTitle:NSLocalizedString(@"common.cancel", nil)
-                  style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction
-        actionWithTitle:NSLocalizedString(@"confirm.overwrite", nil)
-                  style:UIAlertActionStyleDestructive
-                handler:^(__unused UIAlertAction *a) { install(); }]];
-    // Present after the picker finishes dismissing.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self presentViewController:alert animated:YES completion:nil];
-    });
 }
 
 // MARK: Custom cover art

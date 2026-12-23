@@ -194,16 +194,37 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 /// (enabled or disabled) is present for the running title.
 @property (nonatomic, readonly) BOOL hasSixtyFPSMod;
 @property (nonatomic, readonly) BOOL sixtyFPSModEnabled;
-- (void)setSixtyFPSModEnabled:(BOOL)enabled;
+/// NO (with a localized reason in error) when the rename fails; the
+/// caller must not report success in that case.
+- (BOOL)setSixtyFPSModEnabled:(BOOL)enabled
+                        error:(NSString *_Nullable *_Nullable)error;
 + (BOOL)installModPatchAtURL:(NSURL *)url forTitleID:(uint64_t)titleID;
+/// Any title's code patch (load/mods/<tid>/exefs/code.ips|code.bps,
+/// or the .disabled forms). Toggling renames the file, effective next
+/// launch, and removes a stale opposite-state/format twin first so
+/// the rename cannot fail on a shadow file.
++ (BOOL)hasCodePatchForTitleID:(uint64_t)titleID enabled:(BOOL)enabled;
++ (BOOL)setCodePatchEnabled:(BOOL)enabled
+                 forTitleID:(uint64_t)titleID
+                      error:(NSString *_Nullable *_Nullable)error;
+/// YES for Pokémon Ultra Sun when no update is installed: the known
+/// 60 FPS patch targets update v1.2, and without an update it patches
+/// the wrong code. Update versions are raw TMD values with no
+/// reliable in-app decoding, so an installed-but-older update is not
+/// flagged here.
++ (BOOL)needsUltraSunUpdateWarningForTitleID:(uint64_t)titleID;
 /// Plan a full Azahar MOD import (code patch, romfs/romfs_ext layered
 /// files, exheader, ExeFS overrides, custom textures, cheat file) from
 /// a zip, or a single .ips/.bps. Returns @{files: {destRelativeToCoreDir:
-/// NSData}, conflicts: [dest,...]} or nil when nothing recognized /
-/// embedded title ID mismatches. Nothing is written yet.
+/// NSData}, conflicts: [dest,...], skipped: [zipEntryPath,...]} or nil
+/// when nothing recognized / embedded title ID mismatches. Nothing is
+/// written yet.
 + (nullable NSDictionary<NSString *, id> *)modImportPlanAtURL:(NSURL *)url
                                                    forTitleID:(uint64_t)titleID;
-/// Write a plan's files into the core user directory.
+/// Write a plan's files into the core user directory. Installing a
+/// code patch removes every other patch variant (ips/bps x
+/// enabled/disabled, exefs/ and mods-root) so no shadow file can keep
+/// an old patch applying or block the enable/disable rename.
 + (BOOL)installModFiles:(NSDictionary<NSString *, NSData *> *)files;
 
 /// External display via the core's secondary window (real dual

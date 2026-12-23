@@ -397,6 +397,21 @@ static BOOL MKIsTitleIDComponent(NSString *c) {
             @"0123456789abcdefABCDEF"].invertedSet].location == NSNotFound;
 }
 
+// The core keys mods by base title ID, stripping the update category
+// (0004000E... -> 00040000...). A zip packed with the update title ID
+// therefore targets the same game; accept it instead of rejecting the
+// whole import. DLC title IDs (0004008C...) are not equivalent.
+static BOOL MKTitleIDMatchesGame(NSString *embeddedLower, NSString *tidLower) {
+    if ([embeddedLower isEqualToString:tidLower]) return YES;
+    NSString *embeddedBase = [embeddedLower hasPrefix:@"0004000e"]
+        ? [@"00040000" stringByAppendingString:[embeddedLower substringFromIndex:8]]
+        : embeddedLower;
+    NSString *tidBase = [tidLower hasPrefix:@"0004000e"]
+        ? [@"00040000" stringByAppendingString:[tidLower substringFromIndex:8]]
+        : tidLower;
+    return [embeddedBase isEqualToString:tidBase];
+}
+
 // Destination (relative to core user dir) for one zip entry, or nil to
 // skip. Sets *mismatch when an embedded title ID disagrees.
 static NSString *MKModDestination(NSArray<NSString *> *parts, NSString *tid,
@@ -409,7 +424,7 @@ static NSString *MKModDestination(NSArray<NSString *> *parts, NSString *tid,
         NSString *c = lower[i];
         if (([c isEqualToString:@"mods"] || [c isEqualToString:@"textures"]) &&
             i + 2 < lower.count && MKIsTitleIDComponent(lower[i + 1])) {
-            if (![lower[i + 1] isEqualToString:tid.lowercaseString]) {
+            if (!MKTitleIDMatchesGame(lower[i + 1], tid.lowercaseString)) {
                 *mismatch = YES; return nil;
             }
             NSArray *rest = [parts subarrayWithRange:
@@ -425,7 +440,7 @@ static NSString *MKModDestination(NSArray<NSString *> *parts, NSString *tid,
         }
         if (MKIsTitleIDComponent(c) && i + 2 < lower.count &&
             [@[@"exefs", @"romfs", @"romfs_ext"] containsObject:lower[i + 1]]) {
-            if (![c isEqualToString:tid.lowercaseString]) {
+            if (!MKTitleIDMatchesGame(c, tid.lowercaseString)) {
                 *mismatch = YES; return nil;
             }
             NSMutableArray *norm = [[parts subarrayWithRange:
@@ -456,15 +471,20 @@ static NSString *MKModDestination(NSArray<NSString *> *parts, NSString *tid,
     }
     // Loose well-known files at any depth.
     NSString *base = lower.lastObject;
-    if ([@[@"code.ips", @"code.bps", @"code.bin", @"icon.bin",
+    if ([@[@"code.ips", @"code.bps", @"code.ips.disabled",
+           @"code.bps.disabled", @"code.bin", @"icon.bin",
            @"banner.bnr", @"logo.bcma.lz"] containsObject:base])
         return [modsRoot stringByAppendingFormat:@"/exefs/%@", base];
+    // Texture pack configuration: without it the core falls back to
+    // legacy texture hashing and new-hash packs never match.
+    if ([base isEqualToString:@"pack.json"])
+        return [NSString stringWithFormat:@"load/textures/%@/pack.json", tid];
     if ([base isEqualToString:@"exheader.bin"])
         return [modsRoot stringByAppendingString:@"/exheader.bin"];
     if ([base.pathExtension isEqualToString:@"txt"] &&
         MKIsTitleIDComponent(base.stringByDeletingPathExtension)) {
-        if (![base.stringByDeletingPathExtension
-                isEqualToString:tid.lowercaseString]) {
+        if (!MKTitleIDMatchesGame(base.stringByDeletingPathExtension,
+                                  tid.lowercaseString)) {
             *mismatch = YES; return nil;
         }
         return [NSString stringWithFormat:@"cheats/%@.txt", tid];
@@ -485,32 +505,132 @@ static NSString *MKModDestination(NSArray<NSString *> *parts, NSString *tid,
 
 + (NSDictionary<NSString *, NSData *> *)modFilesFromZipAtURL:(NSURL *)url
                                                   forTitleID:(NSString *)titleID {
+    return [self modFilesFromZipAtURL:url forTitleID:titleID skippedEntries:nil];
+}
+
++ (NSDictionary<NSString *, NSData *> *)modFilesFromZipAtURL:(NSURL *)url
+                                                  forTitleID:(NSString *)titleID
+                                              skippedEntries:(NSArray<NSString *> **)skippedEntries {
+    if (skippedEntries) *skippedEntries = @[];
     NSData *zip = [NSData dataWithContentsOfURL:url];
     if (!zip || titleID.length != 16) return nil;
     NSArray<MKZipEntry *> *entries = ReadZip(zip, nil);
     if (!entries) return nil;
     NSMutableDictionary<NSString *, NSData *> *files =
         [NSMutableDictionary dictionary];
+    NSMutableArray<NSString *> *skipped = [NSMutableArray array];
+    // The core opens these exact lowercase names; a zip carrying
+    // CODE.IPS must not depend on a case-insensitive filesystem.
+    NSSet<NSString *> *knownExefsNames = [NSSet setWithArray:@[
+        @"code.ips", @"code.bps", @"code.ips.disabled",
+        @"code.bps.disabled", @"code.bin", @"icon.bin", @"banner.bnr",
+        @"logo.bcma.lz"]];
     for (MKZipEntry *entry in entries) {
         NSString *path = [entry.path stringByReplacingOccurrencesOfString:@"\\"
                                                                withString:@"/"];
-        if ([path hasSuffix:@"/"] || [path hasPrefix:@"/"]) continue;
+        if ([path hasSuffix:@"/"]) continue;
         NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        BOOL bad = NO;
+        BOOL bad = [path hasPrefix:@"/"];
         for (NSString *c in [path componentsSeparatedByString:@"/"]) {
             if (c.length == 0 || [c isEqualToString:@"."]) continue;
             if ([c isEqualToString:@".."]) { bad = YES; break; }
             [parts addObject:c];
         }
-        if (bad || parts.count == 0) continue;
-        // Skip macOS resource-fork noise.
+        if (bad || parts.count == 0) {
+            [skipped addObject:entry.path];
+            continue;
+        }
+        // Skip macOS resource-fork noise without alarming the user.
         if ([parts.firstObject isEqualToString:@"__MACOSX"]) continue;
         BOOL mismatch = NO;
         NSString *dest = MKModDestination(parts, titleID, &mismatch);
         if (mismatch) return nil;
-        if (dest) files[dest] = entry.data;
+        if (!dest) {
+            [skipped addObject:entry.path];
+            continue;
+        }
+        NSString *lowerName = dest.lastPathComponent.lowercaseString;
+        if ([knownExefsNames containsObject:lowerName] &&
+            [dest.stringByDeletingLastPathComponent.lastPathComponent
+                isEqualToString:@"exefs"] &&
+            ![dest.lastPathComponent isEqualToString:lowerName]) {
+            dest = [dest.stringByDeletingLastPathComponent
+                stringByAppendingPathComponent:lowerName];
+        }
+        files[dest] = entry.data;
     }
+    if (skippedEntries) *skippedEntries = skipped;
     return files.count ? files : nil;
+}
+
++ (BOOL)isValidCheatText:(NSString *)text {
+    if (!text.length || text.length > 2 * 1024 * 1024) return NO;
+    NSRegularExpression *header = [NSRegularExpression
+        regularExpressionWithPattern:@"^\\s*\\*?\\s*\\[[^\\]]+\\]"
+                             options:NSRegularExpressionAnchorsMatchLines
+                               error:nil];
+    NSRegularExpression *code = [NSRegularExpression
+        regularExpressionWithPattern:@"^[0-9A-Fa-f]{8}[ \\t]+[0-9A-Fa-f]{8}"
+                             options:NSRegularExpressionAnchorsMatchLines
+                               error:nil];
+    NSRange range = NSMakeRange(0, text.length);
+    return [header firstMatchInString:text options:0 range:range] &&
+           [code firstMatchInString:text options:0 range:range];
+}
+
++ (NSArray<NSString *> *)cheatNamesInText:(NSString *)text {
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    NSRegularExpression *header = [NSRegularExpression
+        regularExpressionWithPattern:@"^\\s*\\*?\\s*\\[([^\\]]+)\\]"
+                             options:NSRegularExpressionAnchorsMatchLines
+                               error:nil];
+    for (NSTextCheckingResult *match in
+         [header matchesInString:text options:0
+                           range:NSMakeRange(0, text.length)]) {
+        NSString *name = [[text substringWithRange:[match rangeAtIndex:1]]
+            stringByTrimmingCharactersInSet:
+                NSCharacterSet.whitespaceCharacterSet];
+        if (name.length) [names addObject:name];
+    }
+    return names;
+}
+
++ (MKCheatImportResult)importCheatFileAtURL:(NSURL *)url
+                         toCheatsDirectory:(NSURL *)cheatsDirectory
+                                  titleID:(uint64_t)titleID
+                           forceOverwrite:(BOOL)forceOverwrite {
+    if (!url || !titleID) return MKCheatImportResultFailed;
+    // A file named <16 hex>.txt for a different title is a mistap
+    // (the update title ID counts as the base title).
+    NSString *base = url.lastPathComponent.stringByDeletingPathExtension;
+    if (MKIsTitleIDComponent(base) &&
+        !MKTitleIDMatchesGame(base.lowercaseString,
+            [NSString stringWithFormat:@"%016llx",
+                                       (unsigned long long)titleID]))
+        return MKCheatImportResultTitleMismatch;
+    NSNumber *cheatSize = nil;
+    [url getResourceValue:&cheatSize forKey:NSURLFileSizeKey error:nil];
+    if (cheatSize.longLongValue > 2 * 1024 * 1024)
+        return MKCheatImportResultInvalid;
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    NSString *text = data
+        ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
+        : nil;
+    if (!text && data)
+        text = [[NSString alloc] initWithData:data
+                                     encoding:NSISOLatin1StringEncoding];
+    if (![self isValidCheatText:text]) return MKCheatImportResultInvalid;
+    NSURL *dest = [cheatsDirectory URLByAppendingPathComponent:
+        [NSString stringWithFormat:@"%016llX.txt",
+                                   (unsigned long long)titleID]];
+    if (!forceOverwrite &&
+        [NSFileManager.defaultManager fileExistsAtPath:dest.path])
+        return MKCheatImportResultNeedsOverwrite;
+    [NSFileManager.defaultManager createDirectoryAtURL:cheatsDirectory
+                           withIntermediateDirectories:YES
+                                            attributes:nil error:nil];
+    return [data writeToURL:dest options:NSDataWritingAtomic error:nil]
+        ? MKCheatImportResultImported : MKCheatImportResultFailed;
 }
 
 @end

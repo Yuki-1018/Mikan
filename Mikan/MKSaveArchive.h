@@ -48,12 +48,43 @@ NS_ASSUME_NONNULL_BEGIN
 /// romfs_ext/..., load/mods/<tid>/exheader.bin, load/textures/<tid>/...,
 /// cheats/<tid>.txt. Accepts full load/ trees, mods/<tid>/ trees, bare
 /// exefs/romfs/romfs_ext/textures folders (any wrapper depth), loose
-/// code.ips/code.bps/exheader.bin, and texture-only zips (png/dds).
-/// Returns nil when nothing is recognized or an embedded title ID does
-/// not match titleID (16 hex digits, any case). Zip-slip entries are
-/// rejected.
+/// code.ips/code.bps (also .disabled forms), exheader.bin, a texture
+/// pack's pack.json, and texture-only zips (png/dds). An embedded
+/// update title ID (0004000E...) counts as the base title ID, matching
+/// how the core keys mods. Returns nil when nothing is recognized or an
+/// embedded title ID belongs to a different game (16 hex digits, any
+/// case). Zip-slip entries are rejected. Unrecognized entries are
+/// reported through skippedEntries (entry paths) instead of being
+/// dropped silently, so the UI can tell the user what did not land.
++ (nullable NSDictionary<NSString *, NSData *> *)modFilesFromZipAtURL:(NSURL *)url
+                                                           forTitleID:(NSString *)titleID
+                                                       skippedEntries:(NSArray<NSString *> *_Nullable *_Nullable)skippedEntries;
 + (nullable NSDictionary<NSString *, NSData *> *)modFilesFromZipAtURL:(NSURL *)url
                                                            forTitleID:(NSString *)titleID;
+
+/// Outcome of a cheat-file import attempt.
+typedef NS_ENUM(NSInteger, MKCheatImportResult) {
+    MKCheatImportResultImported,
+    /// A cheat file already exists and forceOverwrite was NO; nothing
+    /// was written. Ask the user, then retry with forceOverwrite YES.
+    MKCheatImportResultNeedsOverwrite,
+    MKCheatImportResultInvalid,
+    MKCheatImportResultTitleMismatch,
+    MKCheatImportResultFailed,
+};
+
+/// Gateway/Action Replay cheat text: [name] blocks followed by
+/// "XXXXXXXX YYYYYYYY" hex lines (at most 2 MiB).
++ (BOOL)isValidCheatText:(nullable NSString *)text;
+/// Cheat names from [name] / *[name] blocks, in file order.
++ (NSArray<NSString *> *)cheatNamesInText:(NSString *)text;
+/// Validate and install a cheat file as <cheatsDirectory>/<TID>.txt.
+/// A source file named <16 hex>.txt for a different title (the update
+/// title ID counts as the base title) is rejected as a mistap.
++ (MKCheatImportResult)importCheatFileAtURL:(NSURL *)url
+                         toCheatsDirectory:(NSURL *)cheatsDirectory
+                                  titleID:(uint64_t)titleID
+                           forceOverwrite:(BOOL)forceOverwrite;
 
 @end
 

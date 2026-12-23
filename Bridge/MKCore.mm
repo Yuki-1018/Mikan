@@ -1904,10 +1904,21 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
     return self.titleID == 0x00040000001B5000ULL &&
            MKModPatchURL(self.titleID, YES) != nil;
 }
-- (void)setSixtyFPSModEnabled:(BOOL)enabled {
-    if (self.titleID != 0x00040000001B5000ULL) return;
-    NSURL* src = MKModPatchURL(self.titleID, !enabled);
-    if (!src) return;
++ (BOOL)hasCodePatchForTitleID:(uint64_t)titleID enabled:(BOOL)enabled {
+    return titleID && MKModPatchURL(titleID, enabled) != nil;
+}
++ (BOOL)setCodePatchEnabled:(BOOL)enabled
+                 forTitleID:(uint64_t)titleID
+                      error:(NSString**)error {
+    if (error) *error = nil;
+    NSURL* src = titleID ? MKModPatchURL(titleID, !enabled) : nil;
+    if (!src) {
+        // Already in the requested state counts as success; no patch
+        // at all is a failure the caller should surface.
+        if (titleID && MKModPatchURL(titleID, enabled)) return YES;
+        if (error) *error = NSLocalizedString(@"mod.noCodePatch", nil);
+        return NO;
+    }
     NSString* name = src.lastPathComponent;
     NSString* destName = enabled
         ? [name stringByDeletingPathExtension] // code.ips.disabled -> code.ips
@@ -1915,7 +1926,37 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
     // stringByDeletingPathExtension on code.ips.disabled gives code.ips.
     NSURL* dest = [src.URLByDeletingLastPathComponent
         URLByAppendingPathComponent:destName];
-    [NSFileManager.defaultManager moveItemAtURL:src toURL:dest error:nil];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    // A stale twin at the destination (shadow file from an older
+    // import) would make the rename fail and leave the toggle stuck;
+    // the file being renamed is the one the user just chose.
+    if ([fm fileExistsAtPath:dest.path] &&
+        ![fm removeItemAtURL:dest error:nil]) {
+        if (error) *error = dest.lastPathComponent;
+        return NO;
+    }
+    NSError* moveError = nil;
+    if (![fm moveItemAtURL:src toURL:dest error:&moveError]) {
+        if (error) *error = moveError.localizedDescription;
+        return NO;
+    }
+    return YES;
+}
+- (BOOL)setSixtyFPSModEnabled:(BOOL)enabled error:(NSString**)error {
+    if (self.titleID != 0x00040000001B5000ULL) {
+        if (error) *error = NSLocalizedString(@"mod.noCodePatch", nil);
+        return NO;
+    }
+    return [MKCoreSession setCodePatchEnabled:enabled
+                                   forTitleID:self.titleID
+                                        error:error];
+}
++ (BOOL)needsUltraSunUpdateWarningForTitleID:(uint64_t)titleID {
+    if (titleID != 0x00040000001B5000ULL) return NO;
+    // installedContentInfoForTitleID reports the raw TMD version;
+    // nothing in the app decodes it into "v1.2", so only the
+    // no-update case (patch definitely targets different code) warns.
+    return [self installedContentInfoForTitleID:titleID][@"updateVersion"] == nil;
 }
 + (BOOL)installModPatchAtURL:(NSURL*)url forTitleID:(uint64_t)titleID {
     if (!titleID) return NO;
@@ -1961,6 +2002,7 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
     NSString* tid = [NSString stringWithFormat:@"%016llX",
                                                (unsigned long long)titleID];
     NSDictionary<NSString*, NSData*>* files = nil;
+    NSArray<NSString*>* skipped = @[];
     NSString* ext = url.pathExtension.lowercaseString;
     if ([ext isEqualToString:@"ips"] || [ext isEqualToString:@"bps"]) {
         NSData* data = [NSData dataWithContentsOfURL:url];
@@ -1968,16 +2010,21 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
         files = @{[NSString stringWithFormat:
                       @"load/mods/%@/exefs/code.%@", tid, ext]: data};
     } else if ([ext isEqualToString:@"zip"]) {
-        files = [MKSaveArchive modFilesFromZipAtURL:url forTitleID:tid];
+        files = [MKSaveArchive modFilesFromZipAtURL:url
+                                         forTitleID:tid
+                                     skippedEntries:&skipped];
     }
     if (!files.count) return nil;
     // Validate code patch magic so a wrong file cannot break boot.
     for (NSString* dest in files) {
         NSData* data = files[dest];
-        if ([dest hasSuffix:@"code.ips"] &&
+        NSString* name = dest.lastPathComponent;
+        if (([name isEqualToString:@"code.ips"] ||
+             [name isEqualToString:@"code.ips.disabled"]) &&
             (data.length < 8 || memcmp(data.bytes, "PATCH", 5) != 0))
             return nil;
-        if ([dest hasSuffix:@"code.bps"] &&
+        if (([name isEqualToString:@"code.bps"] ||
+             [name isEqualToString:@"code.bps.disabled"]) &&
             (data.length < 4 || memcmp(data.bytes, "BPS1", 4) != 0))
             return nil;
     }
@@ -1989,7 +2036,8 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
                 fileExistsAtPath:[coreDir stringByAppendingPathComponent:dest]])
             [conflicts addObject:dest];
     }
-    return @{@"files": files, @"conflicts": conflicts};
+    return @{@"files": files, @"conflicts": conflicts,
+             @"skipped": skipped ?: @[]};
 }
 + (BOOL)installModFiles:(NSDictionary<NSString*, NSData*>*)files {
     if (!files.count) return NO;
@@ -2000,15 +2048,84 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
         // Destinations are generated by modFilesFromZipAtURL, but never
         // trust a path blindly: no absolute, no parent traversal.
         if ([dest hasPrefix:@"/"] ||
-            [dest componentsSeparatedByString:@"/"].count &&
-                [[dest componentsSeparatedByString:@"/"]
-                    containsObject:@".."])
+            [[dest componentsSeparatedByString:@"/"] containsObject:@".."])
             return NO;
+    }
+    // Code patch variants (ips/bps x enabled/disabled) in exefs/ or
+    // the mods root shadow each other: the core applies the first it
+    // finds, and a stale twin blocks the enable/disable rename. Keep
+    // exactly one winner per title (core priority order) and delete
+    // every other variant, whether it came from this import or an
+    // older one. Textures and other files are never cleaned up.
+    static NSArray<NSString*>* kVariants;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        kVariants = @[@"code.ips", @"code.bps", @"code.ips.disabled",
+                      @"code.bps.disabled"];
+    });
+    // A patch destination is load/mods/<tid>/code.* or
+    // load/mods/<tid>/exefs/code.* -- not e.g. romfs/code.ips, which
+    // is layered game data and must be left alone.
+    BOOL (^isPatchDest)(NSString*) = ^BOOL(NSString* dest) {
+        if (![kVariants containsObject:dest.lastPathComponent]) return NO;
+        NSArray<NSString*>* parts = [dest componentsSeparatedByString:@"/"];
+        if (![parts.firstObject isEqualToString:@"load"] ||
+            parts.count < 4 || ![parts[1] isEqualToString:@"mods"])
+            return NO;
+        return parts.count == 4 ||
+               (parts.count == 5 && [parts[3] isEqualToString:@"exefs"]);
+    };
+    NSMutableDictionary<NSString*, NSString*>* winnerByModsRoot =
+        [NSMutableDictionary dictionary];
+    for (NSString* dest in files) {
+        NSString* name = dest.lastPathComponent;
+        NSUInteger variant = [kVariants indexOfObject:name];
+        if (variant == NSNotFound || !isPatchDest(dest)) continue;
+        NSString* parent = dest.stringByDeletingLastPathComponent;
+        NSString* modsRoot = [parent.lastPathComponent isEqualToString:@"exefs"]
+            ? parent.stringByDeletingLastPathComponent : parent;
+        if (![modsRoot hasPrefix:@"load/mods/"]) continue;
+        // Lower is better: exefs before mods root, then variant order.
+        NSInteger rank = ([parent.lastPathComponent isEqualToString:@"exefs"]
+                              ? 0 : 4) + (NSInteger)variant;
+        NSString* current = winnerByModsRoot[modsRoot];
+        if (!current) {
+            winnerByModsRoot[modsRoot] = dest;
+            continue;
+        }
+        NSString* currentParent = current.stringByDeletingLastPathComponent;
+        NSInteger currentRank =
+            ([currentParent.lastPathComponent isEqualToString:@"exefs"]
+                 ? 0 : 4) +
+            (NSInteger)[kVariants indexOfObject:current.lastPathComponent];
+        if (rank < currentRank) winnerByModsRoot[modsRoot] = dest;
+    }
+    NSSet<NSString*>* winners =
+        [NSSet setWithArray:winnerByModsRoot.allValues];
+    for (NSString* dest in files) {
+        if (isPatchDest(dest) && [dest hasPrefix:@"load/mods/"] &&
+            ![winners containsObject:dest])
+            continue; // shadow variant from the same import
         NSString* path = [coreDir stringByAppendingPathComponent:dest];
         if (![fm createDirectoryAtPath:path.stringByDeletingLastPathComponent
            withIntermediateDirectories:YES attributes:nil error:nil])
             return NO;
         if (![files[dest] writeToFile:path atomically:YES]) return NO;
+    }
+    // The winner is safely written; now remove the other variants.
+    for (NSString* modsRoot in winnerByModsRoot) {
+        NSString* winner = winnerByModsRoot[modsRoot];
+        for (NSString* dir in @[modsRoot,
+                                [modsRoot stringByAppendingPathComponent:@"exefs"]]) {
+            for (NSString* variant in kVariants) {
+                NSString* candidate =
+                    [dir stringByAppendingPathComponent:variant];
+                if ([candidate isEqualToString:winner]) continue;
+                [fm removeItemAtPath:
+                        [coreDir stringByAppendingPathComponent:candidate]
+                               error:nil];
+            }
+        }
     }
     return YES;
 }
