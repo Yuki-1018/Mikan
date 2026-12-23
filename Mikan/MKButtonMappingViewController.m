@@ -4,7 +4,6 @@
 #import <GameController/GameController.h>
 
 @interface MKButtonMappingViewController ()
-    <UIAdaptivePresentationControllerDelegate>
 @property (nonatomic, assign) MKButtonMappingMode mode;
 @property (nonatomic, copy) NSString *systemIdentifier;
 @property (nonatomic, copy) NSString *displayName;

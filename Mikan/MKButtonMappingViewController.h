@@ -18,6 +18,7 @@ typedef NS_ENUM(NSInteger, MKButtonMappingMode) {
 /// exit path (Done button or swipe-to-dismiss) so a paused game can
 /// resume and rebind its input handlers (listening replaces them).
 @interface MKButtonMappingViewController : UITableViewController
+    <UIAdaptivePresentationControllerDelegate>
 @property (nonatomic, copy, nullable) void (^onFinish)(void);
 - (instancetype)initWithMode:(MKButtonMappingMode)mode;
 /// systemIdentifier is an MKSystem identifier (@"3ds", @"gba",
