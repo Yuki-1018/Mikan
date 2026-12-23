@@ -753,7 +753,7 @@ titleForFooterInSection:(NSInteger)section {
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction
         actionWithTitle:NSLocalizedString(@"common.cancel", nil)
-                  style:UIAlertControllerStyleCancel handler:nil]];
+                  style:UIAlertActionStyleCancel handler:nil]];
     __weak MKGameAddonsViewController *weakSelf = self;
     [alert addAction:[UIAlertAction
         actionWithTitle:NSLocalizedString(@"common.delete", nil)

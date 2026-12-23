@@ -391,11 +391,12 @@ typedef NS_ENUM(NSInteger, MKLibrarySort) {
                 : [a.lastPathComponent
                       localizedStandardCompare:b.lastPathComponent];
         };
-    switch (self.sortMode) {
-    case MKLibrarySortName:
+    // if/else rather than switch: the RecentlyAdded branch declares
+    // and initialises a dictionary, and jumping from a switch to a
+    // later case label past that initialisation is a compile error.
+    if (self.sortMode == MKLibrarySortName) {
         [games sortUsingComparator:byName];
-        break;
-    case MKLibrarySortRecentlyPlayed:
+    } else if (self.sortMode == MKLibrarySortRecentlyPlayed) {
         [games sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
             NSNumber *da = weakSelf.lastPlayed[[weakSelf libraryKeyForURL:a]];
             NSNumber *db = weakSelf.lastPlayed[[weakSelf libraryKeyForURL:b]];
@@ -407,8 +408,7 @@ typedef NS_ENUM(NSInteger, MKLibrarySort) {
             }
             return byName(a, b);
         }];
-        break;
-    case MKLibrarySortRecentlyAdded: {
+    } else if (self.sortMode == MKLibrarySortRecentlyAdded) {
         // Creation date is when the file arrived in the library
         // (copying preserves the source modification date).
         NSMutableDictionary<NSString *, NSDate *> *added =
@@ -427,10 +427,8 @@ typedef NS_ENUM(NSInteger, MKLibrarySort) {
             NSComparisonResult byDate = [added[b.path] compare:added[a.path]];
             return byDate != NSOrderedSame ? byDate : byName(a, b);
         }];
-        break;
-    }
-    case MKLibrarySortSystem:
-    default:
+    } else {
+        // MKLibrarySortSystem (and any unknown mode)
         // Grouped by system, then name, so multi-system libraries
         // stay tidy.
         [games sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
@@ -439,7 +437,6 @@ typedef NS_ENUM(NSInteger, MKLibrarySort) {
             NSComparisonResult bySystem = [sa compare:sb];
             return bySystem != NSOrderedSame ? bySystem : byName(a, b);
         }];
-        break;
     }
 }
 
