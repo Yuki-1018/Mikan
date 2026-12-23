@@ -77,6 +77,8 @@ add_custom_command(
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch-cores.sh"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-cores.sh"
             "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/licenses/azahar-externals/nlohmann-json-LICENSE.MIT"
+            "${CMAKE_CURRENT_SOURCE_DIR}/licenses/azahar-externals/cpp-httplib-LICENSE"
     COMMENT "Collecting third-party license texts"
     VERBATIM)
 

@@ -120,7 +120,6 @@ for dep in \
     "dds-ktx:dds-ktx" \
     "fmt:fmt" \
     "inih:inih" \
-    "MicroProfile:microprofile" \
     "microtar:microtar" \
     "nihstro:nihstro" \
     "FAAD2:faad2" \
@@ -128,9 +127,7 @@ for dep in \
     "Teakra:teakra" \
     "Zstandard:zstd" \
     "ENet:enet" \
-    "nlohmann/json:json" \
     "LibreSSL:libressl" \
-    "cpp-httplib:httplib" \
     "lodepng:lodepng" \
     "SPIRV-Headers:spirv-headers" \
     "SPIRV-Tools:spirv-tools" \
@@ -143,18 +140,67 @@ do
     emit "${dep%%:*}" "$EXT/${dep##*:}" 3
 done
 
+# Three Azahar externals are single headers vendored in-tree with no
+# LICENSE file (verified at the pinned Azahar commit): MicroProfile
+# carries the full Unlicense text in microprofile.h, while
+# nlohmann/json and cpp-httplib carry only a copyright line and an
+# MIT identifier. Collect MicroProfile's text from the header itself;
+# for the two MIT headers, ship the vendored MIT text under
+# licenses/azahar-externals/ only after verifying the header still
+# carries the exact copyright/identifier that text belongs to, so an
+# upstream relicense fails here instead of shipping stale notices.
+if [ -f "$EXT/microprofile/microprofile.h" ] \
+        && grep -q 'unlicense\.org' "$EXT/microprofile/microprofile.h"; then
+    {
+        echo
+        echo "========================================================================"
+        echo "MicroProfile"
+        echo "========================================================================"
+        echo
+        echo "---- $EXT/microprofile/microprofile.h (license header) ----"
+        echo
+        sed -n '1,/unlicense\.org/p' "$EXT/microprofile/microprofile.h"
+        echo
+    } >> "$TMP"
+else
+    note_missing "MicroProfile" "$EXT/microprofile/microprofile.h (Unlicense header)"
+fi
+
+# emit_vendored_mit <name> <header> <copyright-marker> <mit-marker> <vendored>
+emit_vendored_mit() {
+    if [ -f "$2" ] && grep -Fq "$3" "$2" && grep -Fq "$4" "$2" \
+            && [ -f "$5" ]; then
+        emit_files "$1" "$5"
+    else
+        note_missing "$1" "$2 (markers) + $5"
+    fi
+}
+emit_vendored_mit "nlohmann/json" "$EXT/json/json.hpp" \
+    'SPDX-FileCopyrightText: 2013-2022 Niels Lohmann' \
+    'SPDX-License-Identifier: MIT' \
+    "$ROOT/licenses/azahar-externals/nlohmann-json-LICENSE.MIT"
+emit_vendored_mit "cpp-httplib" "$EXT/httplib/httplib.h" \
+    'Copyright (c) 2023 Yuji Hirose' \
+    'MIT License' \
+    "$ROOT/licenses/azahar-externals/cpp-httplib-LICENSE"
+
 # MPL-2.0 Exhibit B guard: if a pinned MPL core (mGBA, MeloCafe/Cemu)
-# carries an "Incompatible With Secondary Licenses" notice in a source
-# header, MPL-2.0 section 3.3 no longer permits distributing it under
-# GPL-3.0 terms as part of this larger work. The MPL license text
-# itself mentions the phrase, so license files are excluded. Fail the
-# build for human review instead of silently changing the legal basis.
+# carries the Exhibit B notice in a source header, MPL-2.0 section 3.3
+# no longer permits distributing it under GPL-3.0 terms as part of
+# this larger work. Match the Exhibit B notice sentence itself, not
+# the bare phrase: the MPL license text defines the phrase (section
+# 1.5), and mGBA's tools/debian/copyright embeds that full text, which
+# is not an Exhibit B notice attached to any source file. License and
+# copyright files are excluded as well. Fail the build for human
+# review instead of silently changing the legal basis.
 check_mpl_exhibit_b() {
     core=$1; dir="$CORES/$core"
     [ -d "$dir" ] || return 0
-    hits=$(grep -RIl --exclude='LICENSE*' --exclude='COPYING*' \
+    hits=$(grep -RIlE --exclude='LICENSE*' --exclude='COPYING*' \
+        --exclude='copyright' --exclude='NOTICE*' \
         --exclude-dir=.git --exclude-dir=dependencies \
-        'Incompatible With Secondary Licenses' "$dir" 2>/dev/null \
+        'Source Code Form is .{0,3}Incompatible With Secondary Licenses' \
+        "$dir" 2>/dev/null \
         | head -n 5 || true)
     if [ -n "$hits" ]; then
         echo "collect-licenses: ERROR MPL Exhibit B notice found in $core:" >&2

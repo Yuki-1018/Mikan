@@ -137,7 +137,7 @@ listed here, the collected text is the authoritative statement.
 | dds-ktx | see collected text |
 | fmt | MIT |
 | inih | BSD 3-Clause |
-| MicroProfile (profiling disabled in this build) | see collected text |
+| MicroProfile (profiling disabled in this build) | Unlicense (public domain; text in `microprofile.h`) |
 | microtar | MIT |
 | nihstro | see collected text |
 | FAAD2 | GNU General Public License v2.0 or later |
@@ -156,6 +156,12 @@ listed here, the collected text is the authoritative statement.
 | VulkanMemoryAllocator | MIT |
 | Vulkan-Headers | Apache License 2.0 |
 | xxHash | BSD 2-Clause |
+
+nlohmann/json and cpp-httplib are single headers vendored in the
+Azahar tree without a LICENSE file (only a copyright line and MIT
+identifier in the header); their MIT texts are vendored under
+`licenses/azahar-externals/` and collected only after the build
+verifies the header markers still match.
 
 LibreSSL acknowledgments (required by the OpenSSL/SSLeay terms that
 apply to the inherited parts of LibreSSL, including in advertising
