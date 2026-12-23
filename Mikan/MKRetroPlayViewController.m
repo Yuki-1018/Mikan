@@ -47,7 +47,7 @@
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSArray<NSValue *> *> *controllerAnalogStates;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *touchButtons;
 @property (nonatomic, strong) NSMutableSet<NSString *> *keyboardKeys;
-@property (nonatomic, strong) NSArray<NSMutableSet<NSNumber *> *> *appliedButtons;
+@property (nonatomic, strong) NSMutableArray<NSMutableSet<NSNumber *> *> *appliedButtons;
 @property (nonatomic) CGPoint touchAnalogLeft, touchAnalogRight;
 // Skin input feeds the same aggregation as touch/keyboard/pads, so
 // refreshInput never clobbers a skin-held button or stick (and vice
@@ -749,7 +749,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     self.touchButtons = [NSMutableSet set];
     self.skinButtons = [NSMutableSet set];
     self.keyboardKeys = [NSMutableSet set];
-    self.appliedButtons = @[[NSMutableSet set], [NSMutableSet set]];
+    self.appliedButtons = @[[NSMutableSet set], [NSMutableSet set]].mutableCopy;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(controllerConnected:)
         name:GCControllerDidConnectNotification object:nil];
@@ -995,7 +995,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     self.touchAnalogLeft = CGPointZero;
     self.touchAnalogRight = CGPointZero;
     [self.session clearAllInput];
-    self.appliedButtons = @[[NSMutableSet set], [NSMutableSet set]];
+    self.appliedButtons = @[[NSMutableSet set], [NSMutableSet set]].mutableCopy;
     [self.session setPointerX:0 y:0 pressed:NO];
 }
 
