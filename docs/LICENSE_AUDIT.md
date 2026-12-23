@@ -203,3 +203,194 @@ Open items (owners: App Store prep / code, not this docs pass):
 5. Legal review of GPL/App Store, nominative trademark use, and
    decryption/keys questions if the app is to be distributed
    commercially — outside this audit.
+
+---
+
+# Re-audit 2026-12-23 (HEAD `056dd0b`)
+
+Scope: core/console/skin/server naming, dependency inventory,
+LibreSSL, and the license collector. Primary sources were checked
+on 2026-12-23 (URLs below); the pinned upstream trees were **not**
+present locally in this pass either, so anything that needs the
+pinned tree or the built binary is marked **unverified** rather
+than assumed. This is an engineering audit, not legal advice.
+Where this section and the 2026-12-19 text disagree, this section
+is current.
+
+## Core names: per-name verdict
+
+Rule applied to every name: factual nominative use to identify the
+bundled core is acceptable in the in-app per-system settings row,
+the Licenses screen, README, and website credits, with attribution
+and a no-affiliation statement. Branding use is not: no core name
+or logo in the app name, icon, subtitle, store keywords, or
+promotional text, no "official"/"powered by" framing, no logos
+anywhere. Neither GPL nor MPL grants trademark rights (MPL-2.0
+§2.3 grants none except as needed for §3.4 notices; GPL-3.0 §7(e)
+permits licensors to decline trademark grants, and no upstream
+here grants one), so identification-plus-attribution is the whole
+basis. Current UI already follows this (`MKSettingsViewController`
+core-name rows are plain text; store metadata contains no core
+names at all — re-verified 2026-12-23 across all 11 locales).
+
+| Name | License (source) | Verdict / conditions |
+| --- | --- | --- |
+| Azahar | GPL-3.0-or-later; upstream relicensed GPLv2+ → GPLv3+ and told downstreams to update metadata (https://github.com/azahar-emu/azahar , https://github.com/azahar-emu/azahar/releases) | Nominative use OK as above. Extra care: Pretendo supports Azahar as a client, not Mikan — never let "Azahar core" copy imply Pretendo support for Mikan (see below). |
+| mGBA | MPL-2.0 (https://mgba.io/faq.html , https://github.com/mgba-emu/mgba ; copyright Jeffrey Pfau, inih BSD-3 + LZMA public domain per upstream README) | Nominative OK. MPL duties: §3.1/3.2 source availability (pinned commit in notices), §3.4 notices preserved, Exhibit A headers stay in source. Exhibit B status **unverified** per-file; collector now fails the build if an Exhibit B notice appears in a source header. |
+| Mesen | GPL-3.0-or-later per upstream README text (https://github.com/SourMesen/Mesen ; Mikan pins the libretro port) | Nominative OK. Keep exact capitalization. Per-file headers in the pinned libretro tree **unverified**. |
+| bsnes | GPL-3.0 (recorded; no primary name/trademark policy found 2026-12-23) | Nominative OK, exact lowercase. Name policy **unverified** — attribution-only use is the mitigation. |
+| melonDS (melonDS DS) | GPL-3.0 (pinned tree LICENSE; upstream attribution template enumerates sub-deps) | Nominative OK. UI says "melonDS", notices say "melonDS DS" (the libretro core's actual name) — keep both accurate, do not imply the standalone melonDS project released this core. |
+| Mupen64Plus-Next | Recorded GPL-2.0-or-later, but public sources conflict: libretro docs say GPLv3, Steam core page says GPL 2.0 and lists incorporated projects mupen64plus/GLideN64/cxd4/parallel-rsp/angrylion-rdp-plus (https://store.steampowered.com/app/1227440) | Nominative OK. **License-version risk unverified:** if any compiled component is GPL-2.0-only, combining it in one GPL-3.0-or-later distribution needs the separate-framework/aggregation analysis or removal. Verify per-file headers at the pin before submission; do not repeat "GPL-2.0-or-later" as settled until then. |
+| SwanStation | GPL-3.0-era DuckStation fork (recorded) | Nominative OK and important: always "SwanStation", never "DuckStation" — current DuckStation is under non-commercial terms and must not be merged or implied. |
+| PPSSPP | GPL-2.0-or-later; upstream itself disclaims Sony affiliation (https://www.ppsspp.dev/) | Nominative OK. The name embeds Sony's PSP mark; keep it factual and out of store identity fields. PSPSDK BSD notice in `LICENSE.TXT` must ship (collector recurses `ext/` and the tree root). |
+| Dolphin | GPL-2.0-or-later upstream (relicensed 2015); libretro license list says GPLv2 (https://docs.libretro.com/development/licenses/) | Nominative OK, no logo (a forum post claims the logo is CC0; that is not a trademark policy — do not rely on it). **Unverified:** whether the parallel-gx1 fork base contains GPL-2.0-only files, same analysis as Mupen64Plus-Next. |
+| MeloCafe | MPL-2.0 inherited from Cemu, dependencies/files excepted per headers (https://github.com/cemu-project/Cemu README license section; MeloCafe is stossy11's Cemu fork) | Nominative OK in-app/notices only. Highest confusion risk of the list because MeloCafe is also a standalone iOS app: keep it out of store description headlines and marketing entirely (currently absent from metadata), always pair with "(Cemu fork)" on first mention, never imply MeloCafe's developer supports Mikan. MPL duties as mGBA; Mikan's new `PPCNoJITStubs.cpp` now carries the Exhibit A header (patch updated 2026-12-23). |
+
+MPL-2.0 text reference: https://spdx.org/licenses/preview/MPL-2.0.html#licenseText
+(§1.5 Exhibit B definition, §2.3 no trademark grant, §3.1–3.4
+source/notice duties, §3.3 larger-work/secondary-license terms).
+
+Where attribution must appear (now implemented): in-app Licenses
+screen (`THIRD_PARTY_NOTICES.md` + `LICENSE` +
+`ThirdPartyLicenses.txt`), per-system settings core-name row,
+README credits, website credits, and the store description's
+source-URL line. Screenshots must not turn a core/console name
+into a headline.
+
+## Console / manufacturer names
+
+- In-app system labels (`MKSystem.m`: "Nintendo 3DS", "Game Boy
+  Advance", "PlayStation Portable", …) are descriptive category
+  names for user-supplied files, plain text, no logos or hardware
+  imagery: nominative use, low but non-zero risk, unchanged.
+- Store metadata re-audited 2026-12-23 (`docs/appstore/metadata.md`,
+  11 locales): name/subtitle/keywords/promotional text contain no
+  console, company, core, or other-app terms (Apple Guideline
+  2.3.7 identity-field rule; 5.2.1 protected material —
+  https://developer.apple.com/app-store/review/guidelines/ ,
+  recheck at submission). Console names appear only in the
+  description compatibility list; every locale ends with the
+  not-affiliated disclaimer; every description now also carries
+  the GPL corresponding-source URL (closing the 2026-12-19 gap (c)).
+  Description character counts in that file predate the URL line
+  and must be re-validated at entry.
+- Website (outside this repo, checked in site source): disclaimer
+  present on the home page; core names in credits are nominative.
+  Site copy must keep the same identity-field discipline (no
+  console/core names in page titles used as branding, no logos).
+
+## Skin compatibility and custom servers: naming guidance
+
+- Skins: user-imported images only; nothing bundled. If Delta (or
+  Manic/RetroArch) skin-format import is described, wording is
+  factual compatibility only — e.g. "imports .deltaskin files you
+  made or obtained" — never "Delta skins" as a feature brand, no
+  Delta logo/name in store identity fields, no bundled third-party
+  skins, and no copying Delta code/assets (AGPL). Delta's own
+  store listing disclaims Nintendo affiliation; Mikan's disclaimer
+  must not be weaker. Format facts: `.deltaskin` is a zip with
+  `info.json` + images (DeltaCore wiki, moved; mirror checked
+  2026-12-23: https://github-wiki-see.page/m/rileytestut/DeltaCore/wiki/Skins).
+  Whether Mikan currently parses that format is a code question
+  outside this audit; do not advertise compatibility that does not
+  exist.
+- Custom servers (Pretendo, Wiimmfi, WiiLink, AltWFC, …): name the
+  service only to state user-configured compatibility, always as
+  an unofficial third-party service, no logos, no "online play
+  powered by …", no implication the service endorses or supports
+  Mikan. Hard constraint from Pretendo's own terms (checked
+  2026-12-23, https://pretendo.network/terms/terms-of-service):
+  "The only unofficial clients we support are highly accurate, and
+  well understood, emulators such as Cemu and Azahar" and no
+  third-party service is endorsed — so Mikan copy must say
+  Pretendo does not support Mikan connections (site already does;
+  keep it), and account creation is on Pretendo's service, not in
+  Mikan. Wiimmfi is a closed-source community replacement; naming
+  it nominatively is the limit, no bundled patcher/server code
+  without a separate license audit.
+
+## Dependency inventory and collector (fixed 2026-12-23)
+
+`scripts/collect-licenses.sh` now: recurses nested dependency
+trees (depth 6 for cores: PPSSPP `ext/`, Dolphin `Externals/`,
+GLideN64 licenses, mGBA `third-party/`, MeloCafe `dependencies/`
+submodules), collects melonDS DS FetchContent deps + upstream's
+generated `melondsds-LICENSE.txt`, collects MeloCafe vcpkg package
+copyrights, requires license texts for every packaged core
+(framework present or `MIKAN_BUILD_WIIU=1`) and for MoltenVK/
+robin_map, runs the MPL Exhibit B guard, and **exits 1 with a
+single `::error::` annotation on any MISSING** (annotation budget:
+one line). CMake custom-command dependencies now include
+fetch-cores/build-cores/notices. CI cores cache now also carries
+`build-cores/melonds/_deps`, `melondsds-LICENSE.txt`, and
+`build-cores/melocafe-vcpkg/packages`, with the cache key bumped
+(`cores2-…`) so a pre-fix cache cannot satisfy a build whose
+collector would fail — expect one full core rebuild on the first
+run after this change. Verified locally against a synthetic
+fixture (nested license collected; packaged-core-without-tree and
+missing vcpkg copyrights fail with exit 1); **not** yet verified
+against the real pinned trees in CI.
+
+Inventory status: `THIRD_PARTY_NOTICES.md` now has a per-core
+sub-dependency table from the fetch/build scripts and upstream
+attribution files (mGBA inih/LZMA/zlib; melonDS DS list incl.
+libslirp/FatFs/Teakra/FreeBIOS/Open Sans OFL; Mupen64Plus-Next
+GLideN64/cxd4/libpng/zlib with ParaLLEl excluded; PPSSPP `ext/`
+list; MeloCafe vcpkg/submodules with cubeb excluded). Still
+**unverified**: Mesen/bsnes/SwanStation/Dolphin per-component
+lists, whether PPSSPP's FFmpeg/miniupnp are compiled into the iOS
+libretro build, the full MeloCafe vcpkg port list at the pin, and
+any per-translation-unit mapping. A single GPL-2.0-only or
+non-commercial sub-dependency in a compiled component would still
+break the combination; the collector shipping its license text
+does not by itself prove compatibility.
+
+## LibreSSL
+
+Claim retained: compiled in. Evidence chain: Azahar's
+`.gitmodules` carries `externals/libressl` →
+`azahar-emu/ext-libressl-portable`; Mikan forces `ENABLE_ROOM=ON`
+and links Azahar's `network` target; `docs/appstore/
+export-compliance.md` already asserts LibreSSL TLS/crypto is
+compiled in. **Not directly verified** in this pass against the
+pinned tree or a built binary (neither was present), so the claim
+rests on that chain — confirm from the CI build tree (link map /
+`nm` for `SSL_`/`tls_` symbols) before submission, or remove the
+claim everywhere (notices, export compliance, privacy) if it is
+not actually linked.
+License risk stands: LibreSSL is per-file ISC/public-domain for
+new code, but inherited OpenSSL/SSLeay code keeps those licenses,
+including advertising-acknowledgment clauses (COPYING text:
+https://www.boqpod.ch/licenses/libressl-4.2.1-LICENSE.txt ;
+per-file mixture confirmed by upstream issue
+https://github.com/libressl/openbsd/issues/123). The required
+acknowledgments are now in `THIRD_PARTY_NOTICES.md`. No GPL
+OpenSSL-exception was found for Azahar/Mikan; if OpenSSL/SSLeay-
+licensed files are linked into the GPL-3.0-or-later combination,
+that is the classic GPL/OpenSSL incompatibility and needs either
+a per-file check showing only ISC/public-domain files are
+compiled, an exception from the relevant copyright holders, or
+replacing the TLS path. Do not describe this as resolved.
+
+## Remaining risks (honest list)
+
+1. Pinned-tree verification still owed: per-file license headers
+   (MPL Exhibit B, Mupen64Plus-Next/Dolphin GPL-2.0-only files,
+   SwanStation/bsnes/Mesen sub-deps), LibreSSL compiled-file set,
+   PPSSPP FFmpeg/miniupnp, MeloCafe vcpkg port list, MoltenVK
+   version recording, robin_map pin-by-commit.
+2. Collector behavior against real trees in CI (first `cores2-`
+   cache run): recursion may surface license files that reveal
+   incompatible components, or miss components whose licenses live
+   outside the searched depths/names; either outcome needs review,
+   not a workaround that silences the gate.
+3. GPL/App Store tension and nominative-trademark risk are
+   mitigated, not eliminated; a contributor or trademark-owner
+   complaint remains possible. Legal review before commercial
+   distribution is still recommended.
+4. Store metadata: re-validate description lengths after the
+   source-URL line; re-verify system list against the signed
+   build; keep core/console/service names out of identity fields
+   in every locale and in screenshots.
+5. Source-offer durability: tag/embed the Mikan commit per
+   distributed build (still open from 2026-12-19).

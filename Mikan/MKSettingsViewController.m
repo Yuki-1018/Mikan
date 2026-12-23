@@ -7,6 +7,8 @@
 #import "MKButtonMappingViewController.h"
 #import "MKExternalDisplay.h"
 #import "MKSystem.h"
+#import "MKSkin.h"
+#import "MKSkinListViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 /// Settings is a shallow hierarchy so the top level stays simple for
@@ -23,7 +25,29 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     MKSettingsPageSystem,
 };
 
-@interface MKSettingsViewController () <UIDocumentPickerDelegate>
+typedef NS_ENUM(NSInteger, MKSettingsSearchAction) {
+    MKSettingsSearchAppearance,
+    MKSettingsSearchOpenFiles,
+    MKSettingsSearchCloud,
+    MKSettingsSearchLayoutEditor,
+    MKSettingsSearchTouchMapping,
+    MKSettingsSearchControllerMapping,
+    MKSettingsSearchKeyboardMapping,
+    MKSettingsSearchSkins,
+    MKSettingsSearchExternalDisplay,
+    MKSettingsSearchLicenses,
+    MKSettingsSearchSystemPage, // system identifier in the entry
+    MKSettingsSearch3DSPage,    // keys / auto save / room / online / rewind
+};
+
+@interface MKSettingsViewController ()
+    <UIDocumentPickerDelegate, UISearchResultsUpdating>
+/// Top page only: flat search results over every settings entry,
+/// so a setting is findable by name without knowing which section
+/// or system page holds it. Entries are rebuilt from the same
+/// localized titles the rows use, so they cannot drift from the UI.
+@property (nonatomic, copy) NSString *searchText;
+@property (nonatomic, copy) NSArray<NSDictionary *> *searchResults;
 @property (nonatomic, assign) MKSettingsPage page;
 /// Set only for MKSettingsPageSystem.
 @property (nonatomic, strong) MKSystem *system;
@@ -58,6 +82,21 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     return self.page == MKSettingsPageSystem && self.system.is3DS;
 }
 
+/// Controller skins apply to libretro systems; 3DS and Wii U keep
+/// their own play screens and layouts.
+- (BOOL)systemSupportsSkins {
+    return self.page == MKSettingsPageSystem &&
+           self.system.backend == MKSystemBackendLibretro;
+}
+
+- (NSString *)importedSkinCountText {
+    NSUInteger count = MKSkinStore.allSkins.count;
+    return count ? [NSString stringWithFormat:
+                       NSLocalizedString(@"skins.count", nil),
+                       (unsigned long)count]
+                 : nil;
+}
+
 /// Plain core name for the per-system list/info rows (from
 /// THIRD_PARTY_NOTICES / README), never the framework identifier.
 - (NSString *)coreDisplayNameForSystem:(MKSystem *)system {
@@ -67,6 +106,7 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         @"melonds": @"melonDS", @"mupen64": @"Mupen64Plus-Next",
         @"swanstation": @"SwanStation", @"ppsspp": @"PPSSPP",
         @"dolphin": @"Dolphin", @"melocafe": @"MeloCafe",
+        @"armsx2": @"ARMSX2",
     };
     return names[system.coreFrameworkName] ?: system.coreFrameworkName ?: @"";
 }
@@ -98,6 +138,170 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         self.page == MKSettingsPageTop
             ? UINavigationItemLargeTitleDisplayModeAlways
             : UINavigationItemLargeTitleDisplayModeNever;
+    if (self.page == MKSettingsPageTop) {
+        UISearchController *search = [[UISearchController alloc]
+            initWithSearchResultsController:nil];
+        search.searchResultsUpdater = self;
+        search.obscuresBackgroundDuringPresentation = NO;
+        search.searchBar.placeholder =
+            NSLocalizedString(@"settings.search", nil);
+        self.navigationItem.searchController = search;
+    }
+}
+
+- (BOOL)isSearching {
+    return self.page == MKSettingsPageTop && self.searchText.length > 0;
+}
+
+- (void)updateSearchResultsForSearchController:
+    (UISearchController *)searchController {
+    self.searchText = searchController.searchBar.text;
+    self.searchResults = [self buildSearchResults];
+    [self.tableView reloadData];
+}
+
+/// One entry per reachable setting. Destructive actions (reset
+/// layout / system files) are deliberately not search results:
+/// finding them should still go through their section, where the
+/// surrounding context and confirmation live.
+- (NSArray<NSDictionary *> *)buildSearchResults {
+    if (!self.isSearching) return @[];
+    NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
+    void (^add)(NSString *, NSString *, NSString *,
+                MKSettingsSearchAction, NSString *) =
+        ^(NSString *title, NSString *detail, NSString *keywords,
+          MKSettingsSearchAction action, NSString *systemID) {
+            [entries addObject:@{
+                @"title": title ?: @"", @"detail": detail ?: @"",
+                @"keywords": keywords ?: @"",
+                @"action": @(action),
+                @"system": systemID ?: @"",
+            }];
+        };
+    NSString *general = NSLocalizedString(@"settings.general", nil);
+    NSString *appearance =
+        NSLocalizedString(@"settings.appearance.row", nil);
+    NSString *library = NSLocalizedString(@"tab.library", nil);
+    NSString *controls = NSLocalizedString(@"settings.controls", nil);
+    NSString *systems = NSLocalizedString(@"settings.systems", nil);
+    NSString *about = NSLocalizedString(@"settings.about", nil);
+    add(appearance, general, @"appearance theme color",
+        MKSettingsSearchAppearance, nil);
+    add(NSLocalizedString(@"settings.accent", nil), appearance,
+        @"accent color orange theme", MKSettingsSearchAppearance, nil);
+    add(NSLocalizedString(@"settings.controllerOpacity", nil), appearance,
+        @"opacity transparency controller",
+        MKSettingsSearchAppearance, nil);
+    add(NSLocalizedString(@"settings.controllerSize", nil), appearance,
+        @"size scale controller buttons", MKSettingsSearchAppearance, nil);
+    add(NSLocalizedString(@"settings.openInFiles", nil), library,
+        @"files documents folder games", MKSettingsSearchOpenFiles, nil);
+    add(NSLocalizedString(@"settings.cloud", nil), library,
+        @"icloud sync backup", MKSettingsSearchCloud, nil);
+    add(NSLocalizedString(@"play.editLayout", nil), controls,
+        @"layout position drag controller",
+        MKSettingsSearchLayoutEditor, nil);
+    add(NSLocalizedString(@"mapping.touch.title", nil), controls,
+        @"touch button mapping remap", MKSettingsSearchTouchMapping, nil);
+    add(NSLocalizedString(@"mapping.controller.title", nil), controls,
+        @"gamepad controller button mapping remap",
+        MKSettingsSearchControllerMapping, nil);
+    add(NSLocalizedString(@"mapping.keyboard.title", nil), controls,
+        @"keyboard key mapping remap", MKSettingsSearchKeyboardMapping, nil);
+    add(NSLocalizedString(@"skins.title", nil), controls,
+        @"skin controller overlay deltaskin manicskin retroarch",
+        MKSettingsSearchSkins, nil);
+    add(NSLocalizedString(@"external.title", nil),
+        [NSString stringWithFormat:@"%@ · %@", controls,
+            NSLocalizedString(
+                MKPrefs.externalDisplayMode ==
+                        MKExternalDisplayModeBothScreens
+                    ? @"external.bothScreens" : @"external.topScreen",
+                nil)],
+        @"external display hdmi airplay tv",
+        MKSettingsSearchExternalDisplay, nil);
+    for (MKSystem *system in MKSystemRegistry.allSystems)
+        add(system.displayName,
+            [NSString stringWithFormat:@"%@ · %@", systems,
+                [self coreDisplayNameForSystem:system]],
+            [self coreDisplayNameForSystem:system],
+            MKSettingsSearchSystemPage, system.identifier);
+    NSString *ds = @"Nintendo 3DS";
+    add(@"aes_keys.txt", ds, @"aes keys encrypted system files",
+        MKSettingsSearch3DSPage, nil);
+    add(NSLocalizedString(@"settings.autoSave", nil), ds,
+        @"auto save state", MKSettingsSearch3DSPage, nil);
+    add(NSLocalizedString(@"settings.room", nil), ds,
+        @"room local multiplayer wifi host join",
+        MKSettingsSearch3DSPage, nil);
+    add(NSLocalizedString(@"settings.online", nil), ds,
+        @"online pretendo nimbus artic system files",
+        MKSettingsSearch3DSPage, nil);
+    add(NSLocalizedString(@"settings.rewind", nil), ds,
+        @"rewind snapshot", MKSettingsSearch3DSPage, nil);
+    add(NSLocalizedString(@"settings.licenses", nil), about,
+        @"license open source gpl", MKSettingsSearchLicenses, nil);
+
+    NSStringCompareOptions options =
+        NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
+    NSMutableArray<NSDictionary *> *matches = [NSMutableArray array];
+    for (NSDictionary *entry in entries) {
+        NSString *haystack = [NSString stringWithFormat:@"%@ %@ %@",
+            entry[@"title"], entry[@"detail"], entry[@"keywords"]];
+        if ([haystack rangeOfString:self.searchText
+                            options:options].location != NSNotFound)
+            [matches addObject:entry];
+    }
+    return matches;
+}
+
+- (void)openInFiles {
+    // Open this app's Documents folder in the Files app.
+    NSURL *docs = MKLibrary.sharedLibrary.documentsDirectory;
+    NSString *path = [docs.path stringByAddingPercentEncodingWithAllowedCharacters:
+        NSCharacterSet.URLPathAllowedCharacterSet];
+    NSURL *url = [NSURL URLWithString:[@"shareddocuments://" stringByAppendingString:path]];
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+
+- (void)toggleExternalDisplayMode {
+    [MKPrefs setExternalDisplayMode:
+        MKPrefs.externalDisplayMode == MKExternalDisplayModeBothScreens
+            ? MKExternalDisplayModeTopScreen
+            : MKExternalDisplayModeBothScreens];
+    [MKExternalDisplay.sharedDisplay refresh];
+}
+
+- (void)pushLicenses {
+    UIViewController *vc = [UIViewController new];
+    vc.title = NSLocalizedString(@"settings.licenses", nil);
+    vc.view.backgroundColor = UIColor.systemBackgroundColor;
+    UITextView *text = [[UITextView alloc] initWithFrame:vc.view.bounds];
+    text.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    text.editable = NO;
+    text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    NSMutableString *combined = [NSMutableString string];
+    for (NSArray<NSString *> *resource in @[
+             @[@"THIRD_PARTY_NOTICES", @"md"],
+             @[@"LICENSE", @""],
+             @[@"ThirdPartyLicenses", @"txt"]]) {
+        NSURL *url = [NSBundle.mainBundle
+            URLForResource:resource[0]
+             withExtension:resource[1].length ? resource[1] : nil];
+        NSString *contents = url
+            ? [NSString stringWithContentsOfURL:url
+                                       encoding:NSUTF8StringEncoding
+                                          error:nil]
+            : nil;
+        if (contents.length) {
+            if (combined.length)
+                [combined appendString:@"\n\n========================================\n\n"];
+            [combined appendString:contents];
+        }
+    }
+    text.text = combined.length ? combined : @"GPLv3+";
+    [vc.view addSubview:text];
+    [self.navigationController pushViewController:vc animated:YES];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -128,11 +332,15 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
                      queue:NSOperationQueue.mainQueue
                 usingBlock:^(__unused NSNotification *note) {
                     if (weakSelf.view.window &&
-                        weakSelf.page != MKSettingsPageSystem)
-                        [weakSelf.tableView
-                            reloadSections:[NSIndexSet indexSetWithIndex:
-                                weakSelf.page == MKSettingsPageCloud ? 0 : 1]
-                          withRowAnimation:UITableViewRowAnimationNone];
+                        weakSelf.page != MKSettingsPageSystem) {
+                        if (weakSelf.isSearching)
+                            [weakSelf.tableView reloadData];
+                        else
+                            [weakSelf.tableView
+                                reloadSections:[NSIndexSet indexSetWithIndex:
+                                    weakSelf.page == MKSettingsPageCloud ? 0 : 1]
+                              withRowAnimation:UITableViewRowAnimationNone];
+                    }
                 }];
     self.cloudSettingsObserver = [NSNotificationCenter.defaultCenter
         addObserverForName:MKCloudSyncSettingsDidChangeNotification
@@ -174,21 +382,34 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    if (self.isSearching) return 1;
     switch (self.page) {
     case MKSettingsPageTop: return 5;
-    case MKSettingsPageSystem: return self.is3DSPage ? 5 : 1;
+    case MKSettingsPageSystem:
+        // 3DS: files/auto-save/room/online/rewind. Other systems:
+        // info, online, per-system mapping, plus skins on libretro.
+        return self.is3DSPage ? 5 : self.systemSupportsSkins ? 4 : 3;
     default: return 1; // appearance, cloud
     }
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (self.isSearching)
+        return MAX(1, (NSInteger)self.searchResults.count);
     switch (self.page) {
     case MKSettingsPageAppearance:
         return 3; // accent, controller opacity, controller size
     case MKSettingsPageCloud:
         return 3; // toggle, status, sync now
     case MKSettingsPageSystem:
-        if (!self.is3DSPage) return 2; // core, file types
+        if (!self.is3DSPage) {
+            // 0 info (core, file types), 1 online (per-system rows),
+            // 2 mapping (touch/controller/keyboard), 3 skins (libretro)
+            if (section == 0) return 2;
+            if (section == 1) return (NSInteger)self.onlineRowKinds.count;
+            if (section == 2) return 3;
+            return self.systemSupportsSkins ? 1 : 0;
+        }
         // 0 system files, 1 auto save, 2 room, 3 online, 4 rewind
         if (section < 0 || section > 4) return 0;
         return [@[@1, @1, @6, @9, @3][(NSUInteger)section] integerValue];
@@ -197,18 +418,26 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         if (section == 3)
             return (NSInteger)MKSystemRegistry.allSystems.count;
         if (section < 0 || section > 4) return 0;
-        return [@[@1, @2, @5, @0, @2][(NSUInteger)section] integerValue];
+        return [@[@1, @2, @7, @0, @2][(NSUInteger)section] integerValue];
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (self.isSearching) return nil;
     switch (self.page) {
     case MKSettingsPageAppearance:
         return NSLocalizedString(@"settings.appearance", nil);
     case MKSettingsPageCloud:
         return NSLocalizedString(@"settings.cloud", nil);
     case MKSettingsPageSystem:
-        if (!self.is3DSPage) return nil;
+        if (!self.is3DSPage) {
+            switch (section) {
+            case 1: return NSLocalizedString(@"online.section", nil);
+            case 2: return NSLocalizedString(@"settings.controls", nil);
+            case 3: return NSLocalizedString(@"skins.title", nil);
+            default: return nil;
+            }
+        }
         return @[NSLocalizedString(@"settings.systemFiles", nil),
                  NSLocalizedString(@"settings.autoSave", nil),
                  NSLocalizedString(@"settings.room", nil),
@@ -224,6 +453,7 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (self.isSearching) return nil;
     switch (self.page) {
     case MKSettingsPageAppearance:
         return NSLocalizedString(@"settings.appearance.footer", nil);
@@ -231,6 +461,12 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         return NSLocalizedString(@"settings.cloud.footer", nil);
     case MKSettingsPageSystem:
         if (!self.is3DSPage) {
+            if (section == 1)
+                return NSLocalizedString(@"online.footer", nil);
+            if (section == 2)
+                return NSLocalizedString(@"settings.controls.footer", nil);
+            if (section == 3)
+                return NSLocalizedString(@"skins.footer", nil);
             NSString *footer =
                 NSLocalizedString(@"settings.system.autoFooter", nil);
             if (self.system.experimental)
@@ -267,10 +503,29 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     // Reused cells may carry a disabled (dark) label from the room
     // rows; always reset so unrelated rows never inherit it.
     cell.textLabel.enabled = YES;
+    cell.textLabel.numberOfLines = 1;
     cell.detailTextLabel.enabled = YES;
     cell.textLabel.textColor = UIColor.labelColor;
+    cell.textLabel.numberOfLines = 1;
     cell.imageView.image = nil;
     NSInteger section = indexPath.section, row = indexPath.row;
+
+    if (self.isSearching) {
+        if (self.searchResults.count == 0) {
+            cell.textLabel.text =
+                NSLocalizedString(@"settings.search.noResults", nil);
+            cell.textLabel.numberOfLines = 0;
+            cell.textLabel.textColor = UIColor.secondaryLabelColor;
+            cell.detailTextLabel.text = nil;
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            return cell;
+        }
+        NSDictionary *entry = self.searchResults[(NSUInteger)row];
+        cell.textLabel.text = entry[@"title"];
+        cell.detailTextLabel.text = entry[@"detail"];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return cell;
+    }
 
     if (self.page == MKSettingsPageAppearance) {
         cell.textLabel.text = NSLocalizedString(@"settings.accent", nil);
@@ -281,8 +536,31 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (self.page == MKSettingsPageCloud) {
         [self configureCloudCell:cell row:row];
+    } else if (self.page == MKSettingsPageSystem && !self.is3DSPage &&
+               section == 1) {
+        [self configureSystemOnlineCell:cell row:row];
+    } else if (self.page == MKSettingsPageSystem && !self.is3DSPage &&
+               section == 2) {
+        // Per-system touch/controller/keyboard mapping.
+        cell.textLabel.text = NSLocalizedString(
+            row == 0 ? @"mapping.touch.title"
+            : row == 1 ? @"mapping.controller.title"
+                     : @"mapping.keyboard.title", nil);
+        cell.detailTextLabel.text = nil;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if (self.page == MKSettingsPageSystem && !self.is3DSPage &&
+               section == 3) {
+        cell.textLabel.text = NSLocalizedString(@"skins.title", nil);
+        MKSkin *selected =
+            [MKSkinStore selectedSkinForSystem:self.system.identifier];
+        NSString *selection =
+            [MKSkinStore selectionForSystem:self.system.identifier];
+        cell.detailTextLabel.text = selected ? selected.name
+            : [selection isEqualToString:@"__background__"]
+                ? NSLocalizedString(@"skins.background", nil)
+                : NSLocalizedString(@"skins.default", nil);
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (self.page == MKSettingsPageSystem && !self.is3DSPage) {
-        // Info only: this system needs no setup and exposes no options.
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         if (row == 0) {
             cell.textLabel.text =
@@ -303,13 +581,18 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     } else if (self.is3DSPage) {
         if (section == 0) {
             cell.textLabel.text = @"aes_keys.txt";
-            cell.detailTextLabel.text = MKLibrary.sharedLibrary.hasAESKeys ? NSLocalizedString(@"settings.keys.imported", nil) : NSLocalizedString(@"settings.keys.notImported", nil);
+            cell.detailTextLabel.text = MKLibrary.sharedLibrary.hasImportedAESKeys
+                ? NSLocalizedString(@"settings.keys.imported", nil)
+                : MKLibrary.sharedLibrary.hasAESKeys
+                      ? NSLocalizedString(@"settings.keys.manual", nil)
+                      : NSLocalizedString(@"settings.keys.notImported", nil);
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         } else if (section == 1) {
             cell.textLabel.text = NSLocalizedString(@"settings.autoSave", nil);
             cell.detailTextLabel.text = nil;
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             UISwitch *toggle = [UISwitch new];
+            toggle.accessibilityLabel = cell.textLabel.text;
             NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
             toggle.on = [defaults objectForKey:@"MKAutoStateSave"]
                             ? [defaults boolForKey:@"MKAutoStateSave"] : YES;
@@ -345,18 +628,20 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
             NSLocalizedString(@"play.editLayout", nil),
             NSLocalizedString(@"mapping.touch.title", nil),
             NSLocalizedString(@"mapping.controller.title", nil),
+            NSLocalizedString(@"mapping.keyboard.title", nil),
             NSLocalizedString(@"external.title", nil),
+            NSLocalizedString(@"skins.title", nil),
             NSLocalizedString(@"layout.resetAll", nil)];
         cell.textLabel.text = titles[(NSUInteger)row];
-        cell.detailTextLabel.text = row == 3
+        cell.detailTextLabel.text = row == 4
             ? NSLocalizedString(
                   MKPrefs.externalDisplayMode ==
                           MKExternalDisplayModeBothScreens
                       ? @"external.bothScreens"
                       : @"external.topScreen",
                   nil)
-            : nil;
-        if (row == 4) {
+            : row == 5 ? [self importedSkinCountText] : nil;
+        if (row == 6) {
             cell.textLabel.textColor = MKPrefs.hasCustomControlLayout
                 ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
         } else {
@@ -439,6 +724,7 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     [slider addTarget:self action:@selector(appearanceSliderChanged:)
      forControlEvents:UIControlEventValueChanged];
     slider.accessibilityLabel = title.text;
+    slider.accessibilityValue = value.text;
     return cell;
 }
 
@@ -454,6 +740,7 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     UILabel *value = [cell.contentView viewWithTag:12];
     value.text = [NSString stringWithFormat:@"%ld%%",
                   (long)lround(slider.value * 100)];
+    slider.accessibilityValue = value.text;
 }
 
 - (void)accentRowSelected {
@@ -527,6 +814,7 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         cell.detailTextLabel.text = nil;
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         UISwitch *toggle = [UISwitch new];
+        toggle.accessibilityLabel = cell.textLabel.text;
         toggle.on = sync.enabled;
         [toggle addTarget:self action:@selector(cloudSyncToggled:)
          forControlEvents:UIControlEventValueChanged];
@@ -563,6 +851,7 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         cell.detailTextLabel.text = nil;
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         UISwitch *toggle = [UISwitch new];
+        toggle.accessibilityLabel = cell.textLabel.text;
         toggle.on = MKPrefs.rewindEnabled;
         [toggle addTarget:self action:@selector(rewindToggled:)
          forControlEvents:UIControlEventValueChanged];
@@ -633,6 +922,78 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSInteger section = indexPath.section, row = indexPath.row;
 
+    if (self.isSearching) {
+        if (row < 0 || row >= (NSInteger)self.searchResults.count) return;
+        NSDictionary *entry = self.searchResults[(NSUInteger)row];
+        switch ((MKSettingsSearchAction)[entry[@"action"] integerValue]) {
+        case MKSettingsSearchAppearance:
+            [self pushPage:MKSettingsPageAppearance system:nil];
+            break;
+        case MKSettingsSearchOpenFiles:
+            [self openInFiles];
+            break;
+        case MKSettingsSearchCloud:
+            [self pushPage:MKSettingsPageCloud system:nil];
+            break;
+        case MKSettingsSearchLayoutEditor: {
+            MKPlayViewController *editor =
+                [[MKPlayViewController alloc] initForLayoutEditing];
+            [self presentViewController:editor animated:YES completion:nil];
+            break;
+        }
+        case MKSettingsSearchTouchMapping: {
+            MKButtonMappingViewController *mapping =
+                [[MKButtonMappingViewController alloc]
+                    initWithMode:MKButtonMappingModeTouch];
+            [self.navigationController pushViewController:mapping
+                                                 animated:YES];
+            break;
+        }
+        case MKSettingsSearchControllerMapping: {
+            MKButtonMappingViewController *mapping =
+                [[MKButtonMappingViewController alloc]
+                    initWithMode:MKButtonMappingModeController];
+            [self.navigationController pushViewController:mapping
+                                                 animated:YES];
+            break;
+        }
+        case MKSettingsSearchKeyboardMapping: {
+            MKButtonMappingViewController *mapping =
+                [[MKButtonMappingViewController alloc]
+                    initWithMode:MKButtonMappingModeKeyboard];
+            [self.navigationController pushViewController:mapping
+                                                 animated:YES];
+            break;
+        }
+        case MKSettingsSearchSkins: {
+            MKSkinSystemListViewController *list =
+                [MKSkinSystemListViewController new];
+            [self.navigationController pushViewController:list
+                                                 animated:YES];
+            break;
+        }
+        case MKSettingsSearchExternalDisplay:
+            [self toggleExternalDisplayMode];
+            // Refresh the row's detail so the toggle is visible.
+            self.searchResults = [self buildSearchResults];
+            [self.tableView reloadData];
+            break;
+        case MKSettingsSearchLicenses:
+            [self pushLicenses];
+            break;
+        case MKSettingsSearchSystemPage:
+            [self pushPage:MKSettingsPageSystem
+                    system:[MKSystemRegistry
+                               systemWithIdentifier:entry[@"system"]]];
+            break;
+        case MKSettingsSearch3DSPage:
+            [self pushPage:MKSettingsPageSystem
+                    system:[MKSystemRegistry systemWithIdentifier:@"3ds"]];
+            break;
+        }
+        return;
+    }
+
     if (self.page == MKSettingsPageAppearance) {
         if (row == 0) [self accentRowSelected];
         return;
@@ -642,7 +1003,29 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
         return;
     }
     if (self.page == MKSettingsPageSystem) {
-        if (!self.is3DSPage) return;
+        if (!self.is3DSPage) {
+            if (section == 1) {
+                [self systemOnlineRowSelected:row];
+            } else if (section == 2) {
+                MKButtonMappingViewController *mapping =
+                    [[MKButtonMappingViewController alloc]
+                        initWithMode:row == 0
+                            ? MKButtonMappingModeTouch
+                            : row == 1 ? MKButtonMappingModeController
+                            : MKButtonMappingModeKeyboard
+                        systemIdentifier:self.system.identifier
+                             displayName:self.system.displayName];
+                [self.navigationController pushViewController:mapping
+                                                     animated:YES];
+            } else if (section == 3) {
+                MKSkinListViewController *list =
+                    [[MKSkinListViewController alloc]
+                        initWithSystem:self.system];
+                [self.navigationController pushViewController:list
+                                                     animated:YES];
+            }
+            return;
+        }
         if (section == 0) {
             UIDocumentPickerViewController *picker =
                 [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypePlainText, UTTypeData]
@@ -663,12 +1046,7 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
     if (section == 0) {
         [self pushPage:MKSettingsPageAppearance system:nil];
     } else if (section == 1 && row == 0) {
-        // Open this app's Documents folder in the Files app.
-        NSURL *docs = MKLibrary.sharedLibrary.documentsDirectory;
-        NSString *path = [docs.path stringByAddingPercentEncodingWithAllowedCharacters:
-            NSCharacterSet.URLPathAllowedCharacterSet];
-        NSURL *url = [NSURL URLWithString:[@"shareddocuments://" stringByAppendingString:path]];
-        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+        [self openInFiles];
     } else if (section == 1) {
         [self pushPage:MKSettingsPageCloud system:nil];
     } else if (section == 2 && row == 0) {
@@ -686,51 +1064,48 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
                 initWithMode:MKButtonMappingModeController];
         [self.navigationController pushViewController:mapping animated:YES];
     } else if (section == 2 && row == 3) {
-        [MKPrefs setExternalDisplayMode:
-            MKPrefs.externalDisplayMode ==
-                    MKExternalDisplayModeBothScreens
-                ? MKExternalDisplayModeTopScreen
-                : MKExternalDisplayModeBothScreens];
-        [MKExternalDisplay.sharedDisplay refresh];
-        [tableView reloadRowsAtIndexPaths:@[indexPath]
-                         withRowAnimation:UITableViewRowAnimationNone];
+        MKButtonMappingViewController *mapping =
+            [[MKButtonMappingViewController alloc]
+                initWithMode:MKButtonMappingModeKeyboard];
+        [self.navigationController pushViewController:mapping animated:YES];
     } else if (section == 2 && row == 4) {
-        [MKPrefs resetAllControlLayouts];
+        [self toggleExternalDisplayMode];
         [tableView reloadRowsAtIndexPaths:@[indexPath]
                          withRowAnimation:UITableViewRowAnimationNone];
+    } else if (section == 2 && row == 5) {
+        MKSkinSystemListViewController *list =
+            [MKSkinSystemListViewController new];
+        [self.navigationController pushViewController:list animated:YES];
+    } else if (section == 2 && row == 6) {
+        // Destructive and previously unconfirmed, unlike every
+        // other reset/delete in the app.
+        if (!MKPrefs.hasCustomControlLayout) return;
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:
+                NSLocalizedString(@"confirm.resetLayout.title", nil)
+                             message:NSLocalizedString(
+                                         @"confirm.resetLayout.message", nil)
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+                      style:UIAlertActionStyleCancel handler:nil]];
+        __weak MKSettingsViewController *weakSelf = self;
+        [alert addAction:[UIAlertAction
+            actionWithTitle:NSLocalizedString(@"layout.resetAll", nil)
+                      style:UIAlertActionStyleDestructive
+                    handler:^(__unused UIAlertAction *a) {
+                        [MKPrefs resetAllControlLayouts];
+                        [weakSelf.tableView
+                            reloadRowsAtIndexPaths:@[indexPath]
+                                  withRowAnimation:
+                                      UITableViewRowAnimationNone];
+                    }]];
+        [self presentViewController:alert animated:YES completion:nil];
     } else if (section == 3) {
         [self pushPage:MKSettingsPageSystem
                 system:MKSystemRegistry.allSystems[(NSUInteger)row]];
     } else if (section == 4 && row == 1) {
-        UIViewController *vc = [UIViewController new];
-            vc.title = NSLocalizedString(@"settings.licenses", nil);
-            vc.view.backgroundColor = UIColor.systemBackgroundColor;
-            UITextView *text = [[UITextView alloc] initWithFrame:vc.view.bounds];
-            text.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            text.editable = NO;
-            text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-            NSMutableString *combined = [NSMutableString string];
-            for (NSArray<NSString *> *resource in @[
-                     @[@"THIRD_PARTY_NOTICES", @"md"],
-                     @[@"LICENSE", @""],
-                     @[@"ThirdPartyLicenses", @"txt"]]) {
-                NSURL *url = [NSBundle.mainBundle
-                    URLForResource:resource[0]
-                     withExtension:resource[1].length ? resource[1] : nil];
-                NSString *contents = url
-                    ? [NSString stringWithContentsOfURL:url
-                                               encoding:NSUTF8StringEncoding
-                                                  error:nil]
-                    : nil;
-                if (contents.length) {
-                    if (combined.length)
-                        [combined appendString:@"\n\n========================================\n\n"];
-                    [combined appendString:contents];
-                }
-            }
-            text.text = combined.length ? combined : @"GPLv3+";
-            [vc.view addSubview:text];
-            [self.navigationController pushViewController:vc animated:YES];
+        [self pushLicenses];
     }
 }
 
@@ -1039,6 +1414,266 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
 - (void)showSystemFileIssues {
     [self showAlertWithTitle:NSLocalizedString(@"syscheck.title", nil)
                      message:[self systemFileIssuesDetailText]];
+}
+
+// MARK: Per-system online (custom servers / netplay guide)
+//
+// Only rows the pinned core actually supports are shown as controls
+// (evidence in docs/ONLINE.md). Systems whose core exposes no online
+// setting get an honest status row + guide instead of a fake toggle.
+// NSUserDefaults keys here must stay in sync with
+// MKLibretroSession.applyOnlineCoreOptions.
+
+- (NSArray<NSString *> *)onlineRowKinds {
+    NSString *system = self.system.identifier;
+    if ([system isEqualToString:@"nds"])
+        return @[@"ndsMode", @"ndsDNS", @"guide"];
+    if ([system isEqualToString:@"psp"])
+        return @[@"pspWLAN", @"pspServer", @"pspBuiltin", @"pspUPnP", @"guide"];
+    if ([system isEqualToString:@"gc"])
+        return @[@"gcBBA", @"gcBBADNS", @"guide"];
+    if ([@[@"nes", @"snes", @"n64", @"psx"] containsObject:system])
+        return @[@"guide"]; // lockstep netplay, started from the play menu
+    return @[@"status", @"guide"]; // wii, gb/gbc/gba, ps2, wiiu
+}
+
+- (NSString *)onlineGuideBodyKey {
+    NSString *system = self.system.identifier;
+    if ([@[@"nes", @"snes", @"n64", @"psx"] containsObject:system])
+        return @"online.guide.lockstep.body";
+    if ([@[@"gb", @"gbc", @"gba"] containsObject:system])
+        return @"online.guide.gb.body";
+    return [NSString stringWithFormat:@"online.guide.%@.body", system];
+}
+
+- (void)pushGuideWithTitleKey:(NSString *)titleKey bodyKey:(NSString *)bodyKey {
+    UIViewController *vc = [UIViewController new];
+    vc.title = NSLocalizedString(titleKey, nil);
+    vc.view.backgroundColor = UIColor.systemBackgroundColor;
+    UITextView *text = [[UITextView alloc] initWithFrame:vc.view.bounds];
+    text.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    text.editable = NO;
+    text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    text.text = NSLocalizedString(bodyKey, nil);
+    [vc.view addSubview:text];
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)configureSystemOnlineCell:(UITableViewCell *)cell row:(NSInteger)row {
+    NSString *kind = self.onlineRowKinds[(NSUInteger)row];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    cell.detailTextLabel.text = nil;
+    if ([kind isEqualToString:@"guide"]) {
+        cell.textLabel.text = NSLocalizedString(@"online.guide", nil);
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if ([kind isEqualToString:@"status"]) {
+        NSString *key = [NSString stringWithFormat:@"online.status.%@",
+                         [@[@"gb", @"gbc", @"gba"] containsObject:
+                              self.system.identifier]
+                             ? @"gb" : self.system.identifier];
+        cell.textLabel.text = NSLocalizedString(key, nil);
+        cell.textLabel.numberOfLines = 0;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    } else if ([kind isEqualToString:@"ndsMode"]) {
+        cell.textLabel.text = NSLocalizedString(@"online.nds.mode", nil);
+        cell.detailTextLabel.text = NSLocalizedString(
+            [[defaults stringForKey:@"MKOnlineNDSMode"]
+                isEqualToString:@"disabled"]
+                ? @"online.off" : @"online.nds.mode.indirect", nil);
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if ([kind isEqualToString:@"ndsDNS"]) {
+        cell.textLabel.text = NSLocalizedString(@"online.nds.dns", nil);
+        NSString *dns = [defaults stringForKey:@"MKOnlineNDSDNS"]
+            ?: @"178.62.43.212";
+        NSDictionary<NSString *, NSString *> *names = @{
+            @"178.62.43.212": @"Kaeru WFC",
+            @"172.104.88.237": @"AltWFC",
+            @"95.217.77.181": @"Wiimmfi",
+        };
+        cell.detailTextLabel.text = [dns isEqualToString:@"default"]
+            ? NSLocalizedString(@"online.nds.dns.none", nil)
+            : (names[dns] ?: dns);
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if ([kind isEqualToString:@"pspServer"]) {
+        cell.textLabel.text = NSLocalizedString(@"online.psp.server", nil);
+        cell.detailTextLabel.text =
+            [defaults stringForKey:@"MKOnlinePSPServer"] ?: @"socom.cc";
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if ([kind isEqualToString:@"gcBBADNS"]) {
+        cell.textLabel.text = NSLocalizedString(@"online.gc.dns", nil);
+        cell.detailTextLabel.text =
+            [defaults stringForKey:@"MKOnlineGCBBADNS"] ?: @"3.18.217.27";
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else { // toggles: pspWLAN, pspBuiltin, pspUPnP, gcBBA
+        NSDictionary<NSString *, NSArray<NSString *> *> *info = @{
+            @"pspWLAN": @[@"online.psp.wlan", @"MKOnlinePSPWLAN"],
+            @"pspBuiltin": @[@"online.psp.builtin", @"MKOnlinePSPBuiltinServer"],
+            @"pspUPnP": @[@"online.psp.upnp", @"MKOnlinePSPUPnP"],
+            @"gcBBA": @[@"online.gc.bba", @"MKOnlineGCBBA"],
+        };
+        cell.textLabel.text = NSLocalizedString(info[kind][0], nil);
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *toggle = [UISwitch new];
+        toggle.accessibilityIdentifier = info[kind][1];
+        toggle.on = [defaults boolForKey:info[kind][1]];
+        [toggle addTarget:self action:@selector(systemOnlineToggled:)
+         forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+    }
+}
+
+- (void)systemOnlineToggled:(UISwitch *)toggle {
+    [NSUserDefaults.standardUserDefaults setBool:toggle.on
+        forKey:toggle.accessibilityIdentifier];
+}
+
+- (BOOL)isValidIPv4Address:(NSString *)value {
+    NSArray<NSString *> *parts = [value componentsSeparatedByString:@"."];
+    if (parts.count != 4) return NO;
+    for (NSString *part in parts) {
+        if (!part.length || part.length > 3) return NO;
+        if ([part rangeOfCharacterFromSet:
+                NSCharacterSet.decimalDigitCharacterSet.invertedSet].location
+                != NSNotFound)
+            return NO;
+        if (part.integerValue > 255) return NO;
+    }
+    return YES;
+}
+
+- (BOOL)isValidHostname:(NSString *)value {
+    if (!value.length || value.length > 253) return NO;
+    NSCharacterSet *allowed = [NSCharacterSet
+        characterSetWithCharactersInString:
+            @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-."];
+    return [value rangeOfCharacterFromSet:allowed.invertedSet].location
+               == NSNotFound &&
+           ![value hasPrefix:@"."] && ![value hasSuffix:@"."] &&
+           ![value containsString:@".."];
+}
+
+/// Choice sheet: titles[i] stores values[i] under defaultsKey; a nil
+/// value means "ask for a custom entry" handled by customHandler.
+- (void)showOnlineChoicesWithTitleKey:(NSString *)titleKey
+                               titles:(NSArray<NSString *> *)titles
+                               values:(NSArray<NSString *> *)values
+                          defaultsKey:(NSString *)defaultsKey
+                        customHandler:(void (^)(void))customHandler {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(titleKey, nil)
+                         message:nil
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    // Unset means the first choice (each list starts with the core
+    // default), so mark that one.
+    NSString *current = [NSUserDefaults.standardUserDefaults
+        stringForKey:defaultsKey] ?: values.firstObject;
+    __weak typeof(self) weakSelf = self;
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        NSString *value = values[i];
+        NSString *title = [NSString stringWithFormat:@"%@%@",
+            [value isEqualToString:current] ? @"✓ " : @"　",
+            titles[i]];
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+            style:UIAlertActionStyleDefault
+            handler:^(__unused UIAlertAction *a) {
+                if ([value isEqualToString:@"__custom__"]) {
+                    if (customHandler) customHandler();
+                } else {
+                    [NSUserDefaults.standardUserDefaults setObject:value
+                        forKey:defaultsKey];
+                    [weakSelf.tableView reloadData];
+                }
+            }]];
+    }
+    [sheet addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+        style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(CGRectGetMidX(self.view.bounds),
+                   CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)promptCustomOnlineValueWithTitleKey:(NSString *)titleKey
+                                placeholder:(NSString *)placeholder
+                                defaultsKey:(NSString *)defaultsKey
+                                     ipv4Only:(BOOL)ipv4Only {
+    __weak typeof(self) weakSelf = self;
+    [self promptTextWithTitle:NSLocalizedString(titleKey, nil)
+        message:NSLocalizedString(@"online.custom.message", nil)
+        placeholder:placeholder
+        initial:[NSUserDefaults.standardUserDefaults stringForKey:defaultsKey]
+        handler:^(NSString *text) {
+            NSString *value = [text stringByTrimmingCharactersInSet:
+                NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            BOOL valid = ipv4Only ? [weakSelf isValidIPv4Address:value]
+                                  : [weakSelf isValidHostname:value];
+            if (!valid) {
+                [weakSelf showAlertWithTitle:
+                    NSLocalizedString(titleKey, nil)
+                    message:NSLocalizedString(@"online.invalid", nil)];
+                return;
+            }
+            [NSUserDefaults.standardUserDefaults setObject:value
+                forKey:defaultsKey];
+            [weakSelf.tableView reloadData];
+        }];
+}
+
+- (void)systemOnlineRowSelected:(NSInteger)row {
+    NSString *kind = self.onlineRowKinds[(NSUInteger)row];
+    __weak typeof(self) weakSelf = self;
+    if ([kind isEqualToString:@"guide"]) {
+        [self pushGuideWithTitleKey:@"online.guide"
+                            bodyKey:self.onlineGuideBodyKey];
+    } else if ([kind isEqualToString:@"ndsMode"]) {
+        [self showOnlineChoicesWithTitleKey:@"online.nds.mode"
+            titles:@[NSLocalizedString(@"online.nds.mode.indirect", nil),
+                     NSLocalizedString(@"online.off", nil)]
+            values:@[@"indirect", @"disabled"]
+            defaultsKey:@"MKOnlineNDSMode" customHandler:nil];
+    } else if ([kind isEqualToString:@"ndsDNS"]) {
+        [self showOnlineChoicesWithTitleKey:@"online.nds.dns"
+            titles:@[@"Kaeru WFC (178.62.43.212)", @"AltWFC (172.104.88.237)",
+                     @"Wiimmfi (95.217.77.181)",
+                     NSLocalizedString(@"online.nds.dns.none", nil),
+                     NSLocalizedString(@"online.custom", nil)]
+            values:@[@"178.62.43.212", @"172.104.88.237", @"95.217.77.181",
+                     @"default", @"__custom__"]
+            defaultsKey:@"MKOnlineNDSDNS"
+            customHandler:^{
+                [weakSelf promptCustomOnlineValueWithTitleKey:@"online.nds.dns"
+                    placeholder:@"192.0.2.1" defaultsKey:@"MKOnlineNDSDNS"
+                    ipv4Only:YES];
+            }];
+    } else if ([kind isEqualToString:@"pspServer"]) {
+        [self showOnlineChoicesWithTitleKey:@"online.psp.server"
+            titles:@[@"socom.cc", @"psp.gameplayer.club",
+                     @"myneighborsushicat.com", @"localhost",
+                     NSLocalizedString(@"online.custom", nil)]
+            values:@[@"socom.cc", @"psp.gameplayer.club",
+                     @"myneighborsushicat.com", @"localhost", @"__custom__"]
+            defaultsKey:@"MKOnlinePSPServer"
+            customHandler:^{
+                [weakSelf promptCustomOnlineValueWithTitleKey:@"online.psp.server"
+                    placeholder:@"example.com" defaultsKey:@"MKOnlinePSPServer"
+                    ipv4Only:NO];
+            }];
+    } else if ([kind isEqualToString:@"gcBBADNS"]) {
+        [self showOnlineChoicesWithTitleKey:@"online.gc.dns"
+            titles:@[@"3.18.217.27 (Schthack)",
+                     NSLocalizedString(@"online.custom", nil)]
+            values:@[@"3.18.217.27", @"__custom__"]
+            defaultsKey:@"MKOnlineGCBBADNS"
+            customHandler:^{
+                [weakSelf promptCustomOnlineValueWithTitleKey:@"online.gc.dns"
+                    placeholder:@"192.0.2.1" defaultsKey:@"MKOnlineGCBBADNS"
+                    ipv4Only:YES];
+            }];
+    }
+    // status and toggle rows need no selection handling.
 }
 
 - (void)configureOnlineCell:(UITableViewCell *)cell row:(NSInteger)row {
@@ -1362,6 +1997,9 @@ typedef NS_ENUM(NSInteger, MKSettingsPage) {
 - (void)importKeysAtURL:(NSURL *)url {
     NSError *error = nil;
     if ([MKLibrary.sharedLibrary importAESKeysAtURL:url error:&error]) {
+        // Copy into sysdata and reload the in-core keys now, so the new
+        // keys work without restarting the app.
+        [MKCoreSession reloadAESKeys];
         [self.tableView
             reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0
                                                         inSection:0]]

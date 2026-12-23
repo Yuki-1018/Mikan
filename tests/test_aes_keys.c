@@ -61,6 +61,37 @@ int main(void) {
     assert(parse("slot0x25KeyX=xyz\n", &out) == -1);
     assert(parse("slot0x25KeyX=001\n", &out) == -1); // odd hex length
 
+    // Missing-entry report for encrypted-CIA installs.
+    const char *hex32 = "00112233445566778899aabbccddeeff";
+    char full[4096];
+    snprintf(full, sizeof(full),
+             ":AES\ngeneratorConstant=%s\nslot0x3DKeyX=%s\ncommon0=%s\n"
+             "slot0x2CKeyX=%s\nslot0x25KeyX=%s\nslot0x18KeyX=%s\n"
+             "slot0x1BKeyX=%s\n:RSA\nesRootExp=010001\nesRootMod=%s\n"
+             "accessDescExp=010001\naccessDescMod=%s\n"
+             "ncchCfaExp=010001\nncchCfaMod=%s\n",
+             hex32, hex32, hex32, hex32, hex32, hex32, hex32, hex32, hex32,
+             hex32);
+    assert(MKKeysMissingInstallEntries((const unsigned char *)full,
+                                       strlen(full)) == 0);
+    // Legacy plain file: common2 counts, RSA section absent, short
+    // values and values containing '=' do not count (core rules).
+    const char *partial =
+        "generatorConstant=0011\n"
+        "common2=00112233445566778899aabbccddeeff\n"
+        ":RSA\nesRootMod=abcd=ef01\n";
+    unsigned missing = MKKeysMissingInstallEntries(
+        (const unsigned char *)partial, strlen(partial));
+    assert(missing & MKKeysMissingGeneratorConstant); // too short
+    assert(!(missing & MKKeysMissingCommonKey));
+    assert(missing & MKKeysMissingSlot0x3DKeyX);
+    assert(missing & MKKeysMissingEsRootMod); // '=' in value: core skips
+    assert((missing & MKKeysMissingTitleKeyMask) ==
+           (MKKeysMissingGeneratorConstant | MKKeysMissingSlot0x3DKeyX));
+    // No parseable keys at all: everything missing.
+    assert(MKKeysMissingInstallEntries((const unsigned char *)"junk", 4) ==
+           MKKeysMissingAll);
+
     printf("test_aes_keys: all passed\n");
     return 0;
 }

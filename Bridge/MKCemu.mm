@@ -1,4 +1,5 @@
 #import "MKCemu.h"
+#import "MKPrefs.h"
 #import <GameController/GameController.h>
 #import <dlfcn.h>
 #import <fcntl.h>
@@ -66,6 +67,9 @@ typedef void (*MKGCNotifyFn)(void);
 @property (nonatomic, strong) NSLock *stateLock;
 @property (nonatomic) void *virtualHandle;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSValue *> *externalHandles;
+@property (nonatomic) uint32_t keyboardButtons;
+@property (nonatomic) BOOL inputSuspended;
+@property (nonatomic) BOOL observingControllers;
 @end
 
 static MKCemuInitializeFn fnInitialize;
@@ -85,6 +89,7 @@ static MKGCSetOrderFn fnGCSetOrder;
 static MKGCNotifyFn fnGCNotify;
 static MKCemuOfferDonatedMemoryFn fnOfferDonatedMemory;
 static BOOL gCoreInitialized;
+static __weak MKCemuSession *gInputSession;
 
 // File-backed guest RAM (upstream MeloCafe's GuestSwap): a 4 GiB
 // MAP_SHARED file mapping offered to the core before initialize, so
@@ -223,8 +228,14 @@ static void *MKSym(void *handle, const char *name) {
 
 static MKGCState MKPollVirtual(void *context) {
     MKCemuSession *self = (__bridge MKCemuSession *)context;
+    MKGCState state;
+    memset(&state, 0, sizeof(state));
+    if (self.inputSuspended) return state;
     [self.stateLock lock];
-    MKGCState state = self.virtualState;
+    state = self.virtualState;
+    state.buttons |= self.keyboardButtons;
+    if (self.keyboardButtons & (1u << 6)) state.leftTrigger = 1;
+    if (self.keyboardButtons & (1u << 7)) state.rightTrigger = 1;
     [self.stateLock unlock];
     return state;
 }
@@ -234,25 +245,57 @@ static MKGCState MKPollExternal(void *context) {
     GCExtendedGamepad *pad = controller.extendedGamepad;
     MKGCState s;
     memset(&s, 0, sizeof(s));
-    if (!pad) return s;
-    struct { BOOL pressed; int bit; } map[] = {
-        {pad.buttonA.isPressed, 0}, {pad.buttonB.isPressed, 1},
-        {pad.buttonX.isPressed, 2}, {pad.buttonY.isPressed, 3},
-        {pad.leftShoulder.isPressed, 4}, {pad.rightShoulder.isPressed, 5},
-        {pad.leftTrigger.value > 0.1f, 6}, {pad.rightTrigger.value > 0.1f, 7},
-        {pad.buttonOptions.isPressed, 8}, {pad.buttonMenu.isPressed, 9},
-        {pad.leftThumbstickButton.isPressed, 10},
-        {pad.rightThumbstickButton.isPressed, 11},
-        {pad.dpad.up.isPressed, 16}, {pad.dpad.down.isPressed, 17},
-        {pad.dpad.left.isPressed, 18}, {pad.dpad.right.isPressed, 19},
+    if (!pad || gInputSession.inputSuspended) return s;
+    // Remapped per MKPrefs (system "wiiu"): physical input ->
+    // GamePad bit, JP/US swap applied, stick directions digital.
+    struct { NSString *inputID; BOOL pressed; } map[] = {
+        {@"A", pad.buttonA.isPressed}, {@"B", pad.buttonB.isPressed},
+        {@"X", pad.buttonX.isPressed}, {@"Y", pad.buttonY.isPressed},
+        {@"L", pad.leftShoulder.isPressed},
+        {@"R", pad.rightShoulder.isPressed},
+        {@"ZL", pad.leftTrigger.value > 0.1f},
+        {@"ZR", pad.rightTrigger.value > 0.1f},
+        {@"menu", pad.buttonMenu.isPressed},
+        {@"options", pad.buttonOptions.isPressed},
+        {@"home", pad.buttonHome.isPressed},
+        {@"L3", pad.leftThumbstickButton.isPressed},
+        {@"R3", pad.rightThumbstickButton.isPressed},
+        {@"dpadUp", pad.dpad.up.isPressed},
+        {@"dpadDown", pad.dpad.down.isPressed},
+        {@"dpadLeft", pad.dpad.left.isPressed},
+        {@"dpadRight", pad.dpad.right.isPressed},
+        {@"leftStickUp", pad.leftThumbstick.yAxis.value > 0.5f},
+        {@"leftStickDown", pad.leftThumbstick.yAxis.value < -0.5f},
+        {@"leftStickLeft", pad.leftThumbstick.xAxis.value < -0.5f},
+        {@"leftStickRight", pad.leftThumbstick.xAxis.value > 0.5f},
+        {@"rightStickUp", pad.rightThumbstick.yAxis.value > 0.5f},
+        {@"rightStickDown", pad.rightThumbstick.yAxis.value < -0.5f},
+        {@"rightStickLeft", pad.rightThumbstick.xAxis.value < -0.5f},
+        {@"rightStickRight", pad.rightThumbstick.xAxis.value > 0.5f},
     };
-    for (auto &entry : map) if (entry.pressed) s.buttons |= (1u << entry.bit);
-    s.leftStick = {(float)pad.leftThumbstick.xAxis.value,
-                   (float)pad.leftThumbstick.yAxis.value};
-    s.rightStick = {(float)pad.rightThumbstick.xAxis.value,
-                    (float)pad.rightThumbstick.yAxis.value};
-    s.leftTrigger = (float)pad.leftTrigger.value;
-    s.rightTrigger = (float)pad.rightTrigger.value;
+    for (auto &entry : map) {
+        if (!entry.pressed) continue;
+        NSInteger target = [MKPrefs targetForInput:entry.inputID
+                                            system:@"wiiu"
+                                              kind:MKInputKindController];
+        target = [MKPrefs swappedTarget:target system:@"wiiu"];
+        if (target >= 0) s.buttons |= (1u << (unsigned)target);
+    }
+    BOOL swap = [MKPrefs stickSwapForSystem:@"wiiu"];
+    GCControllerDirectionPad *left = swap ? pad.rightThumbstick
+                                          : pad.leftThumbstick;
+    GCControllerDirectionPad *right = swap ? pad.leftThumbstick
+                                           : pad.rightThumbstick;
+    s.leftStick = {(float)left.xAxis.value, (float)left.yAxis.value};
+    s.rightStick = {(float)right.xAxis.value, (float)right.yAxis.value};
+    // Analog trigger values follow whichever physical trigger is
+    // assigned to ZL/ZR (digital bit above covers remapped ones).
+    if ([MKPrefs targetForInput:@"ZL" system:@"wiiu"
+                            kind:MKInputKindController] == 6)
+        s.leftTrigger = (float)pad.leftTrigger.value;
+    if ([MKPrefs targetForInput:@"ZR" system:@"wiiu"
+                            kind:MKInputKindController] == 7)
+        s.rightTrigger = (float)pad.rightTrigger.value;
     return s;
 }
 
@@ -284,9 +327,15 @@ static MKGCState MKPollExternal(void *context) {
         if (handle) self.externalHandles[key] = [NSValue valueWithPointer:handle];
         else CFRelease(desc.context);
     }
+    // Deterministic order: virtual GamePad first, then external
+    // pads in GCController connect order.
     NSMutableArray<NSValue *> *order = [NSMutableArray array];
     if (self.virtualHandle) [order addObject:[NSValue valueWithPointer:self.virtualHandle]];
-    [order addObjectsFromArray:self.externalHandles.allValues];
+    for (GCController *controller in GCController.controllers) {
+        NSValue *handle = self.externalHandles[
+            [NSString stringWithFormat:@"%p", controller]];
+        if (handle) [order addObject:handle];
+    }
     if (fnGCSetOrder && order.count) {
         void **handles = (void **)malloc(sizeof(void *) * order.count);
         for (NSUInteger i = 0; i < order.count; i++)
@@ -295,6 +344,56 @@ static MKGCState MKPollExternal(void *context) {
         free(handles);
     }
     if (fnGCNotify) fnGCNotify();
+}
+
+- (void)controllerConnected:(NSNotification *)note {
+    [self registerControllers];
+}
+
+- (void)controllerDisconnected:(NSNotification *)note {
+    GCController *controller = note.object;
+    NSString *key = [NSString stringWithFormat:@"%p", controller];
+    NSValue *handle = self.externalHandles[key];
+    if (handle && fnGCRemove) {
+        fnGCRemove(handle.pointerValue);
+        [self.externalHandles removeObjectForKey:key];
+    }
+    // Re-register to refresh the order without the departed pad;
+    // its poll state can no longer stick in the core.
+    [self registerControllers];
+}
+
+- (void)observeControllers {
+    if (self.observingControllers) return;
+    self.observingControllers = YES;
+    gInputSession = self;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(controllerConnected:)
+        name:GCControllerDidConnectNotification object:nil];
+    [center addObserver:self selector:@selector(controllerDisconnected:)
+        name:GCControllerDidDisconnectNotification object:nil];
+}
+
+- (void)setKeyboardButton:(NSInteger)bit pressed:(BOOL)pressed {
+    if (bit < 0 || bit > 19) return;
+    [self.stateLock lock];
+    if (pressed) self.keyboardButtons |= (1u << (unsigned)bit);
+    else self.keyboardButtons &= ~(1u << (unsigned)bit);
+    [self.stateLock unlock];
+}
+
+- (void)clearVirtualInput {
+    [self.stateLock lock];
+    MKGCState zero;
+    memset(&zero, 0, sizeof(zero));
+    self.virtualState = zero;
+    self.keyboardButtons = 0;
+    [self.stateLock unlock];
+}
+
+- (void)setInputSuspended:(BOOL)suspended {
+    _inputSuspended = suspended;
+    if (suspended) [self clearVirtualInput];
 }
 
 - (void)setVirtualButton:(NSInteger)bit pressed:(BOOL)pressed {
@@ -340,6 +439,7 @@ static MKGCState MKPollExternal(void *context) {
     fnSetPadView(padView);
     [self updateViewSizes];
     [self setVisibleTV:YES pad:YES drcPrimary:NO];
+    [self observeControllers];
     [self registerControllers];
 
     unsigned long long titleId = fnLoadFile(self.gameURL.path.UTF8String, true);
@@ -383,6 +483,9 @@ static MKGCState MKPollExternal(void *context) {
 }
 
 - (void)shutdown {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    self.observingControllers = NO;
+    [self clearVirtualInput];
     if (fnGCRemove) {
         if (self.virtualHandle) { fnGCRemove(self.virtualHandle); self.virtualHandle = NULL; }
         for (NSValue *value in self.externalHandles.allValues)

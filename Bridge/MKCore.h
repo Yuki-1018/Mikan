@@ -244,10 +244,20 @@ typedef NS_ENUM(NSInteger, MKStateSlotStatus) {
 - (void)setSwapScreen:(BOOL)swap;
 - (void)setSingleScreen:(BOOL)single;
 
-/// Install a CIA (game / update / DLC) into the core SD card. Runs the
-/// install on a background queue; progress (0..1) and completion are
-/// called on the main queue. Updates and DLC land next to the base game
-/// and are picked up automatically at boot.
+/// Reload the core's AES/RSA/ECC keys from the current keys file
+/// (imported copy copied to sysdata, manual sysdata file normalized).
+/// Call after importing keys so they take effect without an app restart;
+/// installCIAAtURL also reloads before installing.
++ (void)reloadAESKeys;
+
+/// Install a CIA (game / update / DLC, encrypted with the user's keys or
+/// decrypted) into the core SD card. Runs the install on a background
+/// queue; progress (0..1) and completion are called on the main queue.
+/// Completion message is always set: on success it names the installed
+/// update/DLC version when known, on failure it is the specific reason
+/// (missing key entries by name, decryption failure, signature/content
+/// verification failure, invalid file). Updates and DLC land next to
+/// the base game and are picked up automatically at boot.
 + (void)installCIAAtURL:(NSURL *)url
                progress:(nullable void (^)(double fraction))progress
              completion:(void (^)(BOOL success, NSString *_Nullable message))completion;

@@ -88,8 +88,12 @@ FastInterp, PPSSPP IR interpreter are the proof points).
    bundled rather than shipped fake. Update 2026-12-18 (MeloCafe
    research): Wii U is now wired as an opt-in direct core
    (interpreter-only patch, GamePad frontend, hidden unless built);
-   PS2/ARMSX2 assessed and still not bundled. See docs/WIIU.md. RetroAchievements and native online beyond 3DS
-   (WFC replacements, PSP adhoc, PS2 DEV9) remain unimplemented.
+   PS2/ARMSX2 assessed and still not bundled. See docs/WIIU.md.
+   RetroAchievements remains unimplemented. Native online beyond 3DS
+   is implemented where the pinned core exposes it (DS WFC DNS, PSP
+   PRO adhoc, GC BBA) and documented as core-blocked where it does
+   not (Wii DNS, PSP infrastructure, GB link cable); see
+   docs/ONLINE.md for the per-system evidence.
 
 ## Settings organization
 

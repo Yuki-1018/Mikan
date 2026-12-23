@@ -150,7 +150,11 @@ new file mode 100644
 index 0000000..208793c
 --- /dev/null
 +++ b/src/Cafe/HW/Espresso/Recompiler/PPCNoJITStubs.cpp
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,50 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at http://mozilla.org/MPL/2.0/.
++//
 +// Mikan: no-op replacements for the PPC recompiler API surface.
 +// The recompiler/JIT sources are excluded from this build; execution
 +// always stays in the interpreter. Names are renamed by defines in

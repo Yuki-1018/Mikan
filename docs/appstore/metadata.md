@@ -12,8 +12,19 @@ Rules applied (see research report 2026-12-17, guidelines 2.3.7/5.2):
 - No claim of game downloads, ROM/BIOS/key availability, or full-speed
   performance. Experimental systems are labelled experimental.
 - Plain factual copy; no superlatives or unverifiable claims.
+- Core/project names (Azahar, mGBA, PPSSPP, Delta, Pretendo, ...)
+  likewise stay out of name/subtitle/keywords/promotional text;
+  they may appear only in the description body as factual
+  compatibility/attribution statements, never as branding.
+- Re-audited 2026-12-23: name/subtitle/keywords/promotional text in
+  all 11 locales contain no console, company, core, or other-app
+  trademark terms. Console names appear only in the description
+  compatibility list, each locale ends with the not-affiliated
+  disclaimer, and each description now carries the GPL
+  corresponding-source URL.
 
-Field limits validated by script: name/subtitle <= 30 characters,
+Field limits validated by script (description counts below predate
+the 2026-12-23 source-URL line; re-validate at entry): name/subtitle <= 30 characters,
 promotional text <= 170 characters, description <= 4000 characters,
 keywords <= 100 bytes UTF-8.
 
@@ -49,6 +60,8 @@ MikanはiPhoneとiPad向けのマルチシステムゲームエミュレータ�
 
 Mikanはインタプリタのみで動作し、JITコンパイルは使用しません。そのため性能はゲームと端末によって異なります。自分が合法的に所有し、自分でダンプしたゲームファイルとシステムファイルのみを使用してください。
 
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
+
 Mikanは任天堂、ソニー・インタラクティブエンタテインメント、その他のゲーム機メーカーとは関係ありません。すべての商標は各所有者に帰属します。
 ```
 
@@ -73,6 +86,8 @@ Supported systems: Nintendo 3DS, Nintendo DS, Game Boy, Game Boy Color, Game Boy
 Features: library, save states, cheats you enter or import, rewind, speed control, per-system touch layouts, external controllers and keyboards, local and online multiplayer where the emulated system supports it, iCloud sync of saves and settings, external display output, and screenshots and video recording.
 
 Mikan uses interpreters only and does not use JIT compilation, so performance varies by game and device. Use only game files and system files that you legally own and have dumped yourself.
+
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
 
 Mikan is not affiliated with Nintendo, Sony Interactive Entertainment, or any other console manufacturer. All trademarks belong to their respective owners.
 ```
@@ -99,6 +114,8 @@ Mikan 是一款适用于 iPhone 和 iPad 的多系统游戏模拟器。它运行
 
 Mikan 仅使用解释器，不使用 JIT 编译，因此性能因游戏和设备而异。请仅使用你合法拥有并自行转储的游戏文件和系统文件。
 
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
+
 Mikan 与任天堂、索尼互动娱乐或其他任何主机厂商无关。所有商标归其各自所有者所有。
 ```
 
@@ -123,6 +140,8 @@ Mikan 是一款適用於 iPhone 和 iPad 的多系統遊戲模擬器。它執行
 功能：遊戲庫、即時存檔、自行輸入或匯入的金手指、倒轉、速度調節、依系統劃分的觸控佈局、外接控制器和鍵盤、所模擬系統支援時的本機與線上多人遊戲、存檔與設定的 iCloud 同步、外接顯示輸出、截圖和錄影。
 
 Mikan 僅使用直譯器，不使用 JIT 編譯，因此效能因遊戲和裝置而異。請僅使用你合法擁有並自行轉儲的遊戲檔案和系統檔案。
+
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
 
 Mikan 與任天堂、索尼互動娛樂或其他任何主機廠商無關。所有商標歸其各自所有者所有。
 ```
@@ -149,6 +168,8 @@ Mikan은 iPhone과 iPad용 멀티 시스템 게임 에뮬레이터입니다. '�
 
 Mikan은 인터프리터만 사용하고 JIT 컴파일을 사용하지 않으므로 성능은 게임과 기기에 따라 다릅니다. 합법적으로 소유하고 직접 덤프한 게임 파일과 시스템 파일만 사용하세요.
 
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
+
 Mikan은 Nintendo, Sony Interactive Entertainment 또는 기타 콘솔 제조사와 관련이 없습니다. 모든 상표는 각 소유자에게 귀속됩니다.
 ```
 
@@ -173,6 +194,8 @@ Sistemas compatibles: Nintendo 3DS, Nintendo DS, Game Boy, Game Boy Color, Game 
 Funciones: biblioteca, guardado rápido, trucos que introduces o importas, rebobinado, control de velocidad, diseños táctiles por sistema, mandos y teclados externos, multijugador local y en línea cuando el sistema emulado lo permite, sincronización de partidas y ajustes con iCloud, salida a pantalla externa, capturas y grabación de vídeo.
 
 Mikan usa solo intérpretes y no usa compilación JIT, por lo que el rendimiento varía según el juego y el dispositivo. Usa solo archivos de juego y de sistema que poseas legalmente y hayas volcado tú mismo.
+
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
 
 Mikan no está afiliado a Nintendo, Sony Interactive Entertainment ni a ningún otro fabricante de consolas. Todas las marcas pertenecen a sus respectivos propietarios.
 ```
@@ -199,6 +222,8 @@ Fonctions : bibliothèque, sauvegarde rapide, astuces saisies ou importées, ret
 
 Mikan n'utilise que des interpréteurs, sans compilation JIT ; les performances varient donc selon le jeu et l'appareil. N'utilisez que des fichiers de jeu et système que vous possédez légalement et avez extraits vous-même.
 
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
+
 Mikan n'est affilié ni à Nintendo, ni à Sony Interactive Entertainment, ni à aucun autre fabricant de consoles. Toutes les marques appartiennent à leurs propriétaires respectifs.
 ```
 
@@ -223,6 +248,8 @@ Unterstützte Systeme: Nintendo 3DS, Nintendo DS, Game Boy, Game Boy Color, Game
 Funktionen: Bibliothek, Savestates, selbst eingegebene oder importierte Cheats, Rückspulen, Geschwindigkeitssteuerung, Touch-Layouts pro System, externe Controller und Tastaturen, lokaler und Online-Mehrspielermodus, wo das emulierte System ihn unterstützt, iCloud-Synchronisierung von Spielständen und Einstellungen, externe Anzeige, Screenshots und Videoaufzeichnung.
 
 Mikan nutzt nur Interpreter und keine JIT-Kompilierung, daher hängt die Leistung von Spiel und Gerät ab. Verwende nur Spieldateien und Systemdateien, die du legal besitzt und selbst ausgelesen hast.
+
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
 
 Mikan ist weder mit Nintendo noch mit Sony Interactive Entertainment oder einem anderen Konsolenhersteller verbunden. Alle Marken gehören ihren jeweiligen Eigentümern.
 ```
@@ -249,6 +276,8 @@ Recursos: biblioteca, save states, trapaças inseridas ou importadas por você, 
 
 O Mikan usa apenas interpretadores e não usa compilação JIT, por isso o desempenho varia conforme o jogo e o aparelho. Use apenas arquivos de jogo e de sistema que você possua legalmente e tenha extraído você mesmo.
 
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
+
 O Mikan não é afiliado à Nintendo, à Sony Interactive Entertainment nem a qualquer outro fabricante de consoles. Todas as marcas pertencem aos respectivos proprietários.
 ```
 
@@ -274,6 +303,8 @@ Funzioni: libreria, salvataggi rapidi, trucchi inseriti o importati, riavvolgime
 
 Mikan usa solo interpreti e nessuna compilazione JIT, quindi le prestazioni variano in base a gioco e dispositivo. Usa solo file di gioco e di sistema che possiedi legalmente e hai estratto personalmente.
 
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
+
 Mikan non è affiliato a Nintendo, Sony Interactive Entertainment o altri produttori di console. Tutti i marchi appartengono ai rispettivi proprietari.
 ```
 
@@ -298,6 +329,8 @@ Mikan — мультисистемный игровой эмулятор для 
 Возможности: библиотека, сейв-стейты, читы, вводимые или импортируемые вами, перемотка назад, управление скоростью, сенсорные раскладки для каждой системы, внешние контроллеры и клавиатуры, локальный и сетевой мультиплеер, где это поддерживает эмулируемая система, синхронизация сохранений и настроек через iCloud, вывод на внешний дисплей, скриншоты и запись видео.
 
 Mikan использует только интерпретаторы и не использует JIT-компиляцию, поэтому производительность зависит от игры и устройства. Используйте только файлы игр и системы, которыми вы владеете законно и которые извлекли сами.
+
+Open source (GPL-3.0-or-later), corresponding source: https://github.com/Yuki-1018/Mikan
 
 Mikan не связан с Nintendo, Sony Interactive Entertainment или другими производителями консолей. Все товарные знаки принадлежат их владельцам.
 ```

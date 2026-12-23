@@ -1,0 +1,231 @@
+diff --git a/src/core/hle/service/am/am.cpp b/src/core/hle/service/am/am.cpp
+index dd66e4f..92cccc2 100644
+--- a/src/core/hle/service/am/am.cpp
++++ b/src/core/hle/service/am/am.cpp
+@@ -1503,9 +1503,36 @@ InstallStatus InstallCIA(const std::string& path,
+                 Core::System::GetInstance(),
+                 Service::AM::GetTitleMediaType(container.GetTitleMetadata().GetTitleID()));
+ 
+-            if (container.GetTitleMetadata().HasEncryptedContent(container.GetHeader())) {
+-                LOG_ERROR(Service_AM, "File {} is encrypted! Aborting...", path);
+-                return InstallStatus::ErrorEncrypted;
++            // Mikan: a frontend install of an encrypted CIA (base game,
++            // update 0004000E and DLC alike) is authorized to decrypt with
++            // the user's own keys, exactly like an authorized HLE install.
++            // AuthorizeDecryptionFromHLE also turns signature checks on, so
++            // only legitimately signed titles install this way; fake-signed
++            // or personalized-to-another-console CIAs fail verification
++            // below instead of installing. Decrypted CIAs keep the previous
++            // behaviour (no decryption, no signature checks).
++            const bool encrypted =
++                container.GetTitleMetadata().HasEncryptedContent(container.GetHeader());
++            if (encrypted) {
++                // Keys may have been imported/placed after an earlier core
++                // touch froze the key set for this process; reload them
++                // (AES, RSA and ECC) from sysdata/keys.txt first.
++                HW::AES::InitKeys(true);
++                // The title key is derived from the ticket with the common
++                // key (slot 0x3D). If that derivation is impossible the
++                // required key entries are missing; say so distinctly
++                // instead of failing later as a generic abort. The derived
++                // value is discarded here (a personalized ticket is only
++                // unwrapped during WriteTicket); this checks availability.
++                if (!container.GetTicket().GetTitleKey()) {
++                    LOG_ERROR(Service_AM,
++                              "File {} is encrypted but the keys needed to decrypt its "
++                              "ticket title key are missing! Aborting...",
++                              path);
++                    return InstallStatus::ErrorMissingKeys;
++                }
++                installFile.AuthorizeDecryptionFromHLE();
++                LOG_INFO(Service_AM, "Installing encrypted CIA {} with user keys...", path);
+             }
+ 
+             std::vector<u8> buffer;
+@@ -1523,6 +1550,18 @@ InstallStatus InstallCIA(const std::string& path,
+                 if (result.Failed()) {
+                     LOG_ERROR(Service_AM, "CIA file installation aborted with error code {:08x}",
+                               result.Code().raw);
++                    if (encrypted) {
++                        const Result code = result.Code();
++                        if (code == ResultVerificationFailed ||
++                            code == ResultConsoleIDMismatch ||
++                            code == ResultInvalidSignatureType ||
++                            code == ResultInvalidTicketVersion ||
++                            code == ResultInvalidTMDVersion || code == ResultInvalidNCCH ||
++                            code == ResultESInvalidArgument) {
++                            return InstallStatus::ErrorSignatureVerificationFailed;
++                        }
++                        return InstallStatus::ErrorDecryptionFailed;
++                    }
+                     return InstallStatus::ErrorAborted;
+                 }
+                 total_bytes_read += bytes_read;
+diff --git a/src/core/hle/service/am/am.h b/src/core/hle/service/am/am.h
+index bb3e9ae..3f2ccbf 100644
+--- a/src/core/hle/service/am/am.h
++++ b/src/core/hle/service/am/am.h
+@@ -80,6 +80,16 @@ enum class InstallStatus : u32 {
+     ErrorInvalid,
+     ErrorEncrypted,
+     ErrorCannotCheckBundle,
++    // Mikan: encrypted CIA install with user-supplied keys. MissingKeys means
++    // the ticket title key cannot be derived from the loaded keys at all;
++    // DecryptionFailed means decryption was attempted but a content/NCCH
++    // layer could not be decrypted (missing NCCH slot key or seed, or an
++    // unusable unique-crypto store); SignatureVerificationFailed means the
++    // certificate/ticket/TMD/content/NCCH signature or content hash did not
++    // verify (fake-signed, corrupted, or key values that do not match).
++    ErrorMissingKeys,
++    ErrorDecryptionFailed,
++    ErrorSignatureVerificationFailed,
+ };
+ 
+ enum class ImportTitleContextState : u8 {
+diff --git a/src/core/hw/aes/key.cpp b/src/core/hw/aes/key.cpp
+index b3a49b1..160eb61 100644
+--- a/src/core/hw/aes/key.cpp
++++ b/src/core/hw/aes/key.cpp
+@@ -303,10 +303,14 @@ std::string GetBuiltInKeys() {
+ #endif // ENABLE_BUILTIN_KEYBLOB
+ }
+ 
+-#ifndef ENABLE_DEVELOPER_OPTIONS
++#if !defined(ENABLE_DEVELOPER_OPTIONS) && defined(ENABLE_BUILTIN_KEYBLOB)
+ // A few keys are protected from being replaced by the keys.txt in release builds.
+ // If you want to experiment with custom keys compile with ENABLE_DEVELOPER_OPTIONS
+ // so that these keys can be replaced by keys.txt
++// Mikan builds without the builtin keyblob, so there is nothing to protect:
++// esRoot/accessDesc/ncchCfa must be taken from the user's own keys.txt or
++// ticket/TMD/NCCH signature verification of an encrypted CIA install could
++// never succeed.
+ constexpr std::array<std::string_view, 6> ProtectedKeys = {
+     "esRootExp", "esRootMod", "accessDescExp", "accessDescMod", "ncchCfaExp", "ncchCfaMod",
+ };
+@@ -329,7 +333,7 @@ std::string RemoveProtectedKeys(const std::string& keys_file) {
+     logged = true;
+     return result;
+ }
+-#endif // ENABLE_DEVELOPER_OPTIONS
++#endif // !ENABLE_DEVELOPER_OPTIONS && ENABLE_BUILTIN_KEYBLOB
+ 
+ } // namespace
+ 
+@@ -344,9 +348,9 @@ std::istringstream GetKeysStream() {
+     if (file.is_open()) {
+         std::string file_keys(std::istreambuf_iterator<char>(file), {});
+ 
+-#ifndef ENABLE_DEVELOPER_OPTIONS
++#if !defined(ENABLE_DEVELOPER_OPTIONS) && defined(ENABLE_BUILTIN_KEYBLOB)
+         file_keys = RemoveProtectedKeys(file_keys);
+-#endif // ENABLE_DEVELOPER_OPTIONS
++#endif // !ENABLE_DEVELOPER_OPTIONS && ENABLE_BUILTIN_KEYBLOB
+ 
+         keys += "\n:\n" + file_keys;
+     }
+@@ -358,13 +362,30 @@ void InitKeys(bool force) {
+     if (initialized && !force) {
+         return;
+     }
++    if (initialized && force) {
++        // Reloading after the user imported/replaced keys.txt: entries the
++        // new file no longer contains must not survive from the old one.
++        for (auto& slot : key_slots) {
++            slot.Clear();
++        }
++        common_key_y_slots.fill(std::nullopt);
++        dlp_nfc_key_y_slots.fill(std::nullopt);
++        nfc_secrets = {};
++        nfc_iv = {};
++        generator_constant = {};
++        otp_key = {};
++        otp_iv = {};
++        movable_key.Clear();
++        movable_cmac.Clear();
++        dlp_checksum_mod_iv = {};
++    }
+     initialized = true;
+     LoadPresetKeys();
+     movable_key.SetKeyX(key_slots[0x35].x);
+     movable_cmac.SetKeyX(key_slots[0x35].x);
+ 
+-    HW::RSA::InitSlots();
+-    HW::ECC::InitSlots();
++    HW::RSA::InitSlots(force);
++    HW::ECC::InitSlots(force);
+ }
+ 
+ void SetKeyX(std::size_t slot_id, const AESKey& key) {
+diff --git a/src/core/hw/ecc.cpp b/src/core/hw/ecc.cpp
+index 7e52b45..1a8f588 100644
+--- a/src/core/hw/ecc.cpp
++++ b/src/core/hw/ecc.cpp
+@@ -56,10 +56,13 @@ std::vector<u8> HexToVector(const std::string& hex) {
+     return vector;
+ }
+ 
+-void InitSlots() {
++void InitSlots(bool force) {
+     static bool initialized = false;
+-    if (initialized)
++    if (initialized && !force)
+         return;
++    if (initialized && force) {
++        root_public.xy.fill(0);
++    }
+     initialized = true;
+ 
+     auto s = HW::AES::GetKeysStream();
+diff --git a/src/core/hw/ecc.h b/src/core/hw/ecc.h
+index b811987..f6c690c 100644
+--- a/src/core/hw/ecc.h
++++ b/src/core/hw/ecc.h
+@@ -51,7 +51,7 @@ union Signature {
+     std::array<u8, INT_SIZE * 2> rs;
+ };
+ 
+-void InitSlots();
++void InitSlots(bool force = false);
+ 
+ PrivateKey CreateECCPrivateKey(std::span<const u8> private_key_x, bool fix_up = false);
+ PublicKey CreateECCPublicKey(std::span<const u8> public_key_xy);
+diff --git a/src/core/hw/rsa/rsa.cpp b/src/core/hw/rsa/rsa.cpp
+index 85d84fa..64a6aad 100644
+--- a/src/core/hw/rsa/rsa.cpp
++++ b/src/core/hw/rsa/rsa.cpp
+@@ -100,10 +100,20 @@ std::optional<std::pair<std::size_t, char>> ParseKeySlotName(const std::string&
+     }
+ }
+ 
+-void InitSlots() {
++void InitSlots(bool force) {
+     static bool initialized = false;
+-    if (initialized)
++    if (initialized && !force)
+         return;
++    if (initialized && force) {
++        // Drop slots from a previously loaded keys.txt before reloading.
++        rsa_slots.fill(RsaSlot{});
++        ticket_wrap_slot = RsaSlot{};
++        secure_info_slot = RsaSlot{};
++        local_friend_code_seed_slot = RsaSlot{};
++        es_root_slot = RsaSlot{};
++        access_desc_slot = RsaSlot{};
++        ncch_cfa_slot = RsaSlot{};
++    }
+     initialized = true;
+ 
+     auto s = HW::AES::GetKeysStream();
+diff --git a/src/core/hw/rsa/rsa.h b/src/core/hw/rsa/rsa.h
+index 1070faf..68ca0ec 100644
+--- a/src/core/hw/rsa/rsa.h
++++ b/src/core/hw/rsa/rsa.h
+@@ -65,7 +65,7 @@ private:
+     std::vector<u8> private_d;
+ };
+ 
+-void InitSlots();
++void InitSlots(bool force = false);
+ 
+ const RsaSlot& GetSlot(std::size_t slot_id);
+ 

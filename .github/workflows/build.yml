@@ -76,10 +76,13 @@ jobs:
           path: |
             ThirdParty/Cores
             Frameworks
+            build-cores/melonds/_deps
+            build-cores/melonds/melondsds-LICENSE.txt
+            build-cores/melocafe-vcpkg/packages
           # The wiiu flag is part of the key: a cache saved without
           # melocafe must not satisfy a Wii U build (and vice versa,
           # a melocafe framework must not leak into a non-Wii U IPA).
-          key: cores-wiiu${{ env.MIKAN_BUILD_WIIU }}-${{ hashFiles('scripts/fetch-cores.sh', 'scripts/build-cores.sh', 'patches/**/*.patch') }}
+          key: cores2-wiiu${{ env.MIKAN_BUILD_WIIU }}-${{ hashFiles('scripts/fetch-cores.sh', 'scripts/build-cores.sh', 'patches/**/*.patch') }}
 
       # vcpkg binary cache for MeloCafe's ports: without it every
       # cores-cache miss rebuilds ~30 ports (openssl/glslang/boost/
@@ -108,6 +111,9 @@ jobs:
           path: |
             ThirdParty/Cores
             Frameworks
+            build-cores/melonds/_deps
+            build-cores/melonds/melondsds-LICENSE.txt
+            build-cores/melocafe-vcpkg/packages
           key: ${{ steps.cores-cache.outputs.cache-primary-key }}
 
       - name: Save MeloCafe vcpkg binary cache (even on failure)

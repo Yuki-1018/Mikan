@@ -1,6 +1,8 @@
 #import "MKCemuPlayViewController.h"
 #import "MKCemu.h"
 #import "MKPrefs.h"
+#import "MKButtonMappingViewController.h"
+#import <GameController/GameController.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -105,6 +107,8 @@
 @property (nonatomic, strong) NSMutableArray<UIPanGestureRecognizer *> *editPans;
 @property (nonatomic) BOOL editingLayout;
 @property (nonatomic, strong) UIView *layoutEditBarView;
+@property (nonatomic, strong) UIButton *menuButton;
+@property (nonatomic, strong) NSMutableSet<NSString *> *keyboardKeys;
 @end
 
 static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
@@ -133,6 +137,8 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
     [self.view addSubview:self.padView];
     [self buildControls];
     UIButton *menu = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.menuButton = menu;
+    self.keyboardKeys = [NSMutableSet set];
     [menu setImage:[UIImage systemImageNamed:@"ellipsis.circle.fill"]
           forState:UIControlStateNormal];
     menu.tintColor = [UIColor colorWithWhite:1 alpha:0.8];
@@ -143,10 +149,90 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
     [menu addTarget:self action:@selector(menuTapped)
         forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:menu];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(controllersChanged)
+        name:GCControllerDidConnectNotification object:nil];
+    [center addObserver:self selector:@selector(controllersChanged)
+        name:GCControllerDidDisconnectNotification object:nil];
+    [center addObserver:self selector:@selector(appWillResignActive)
+        name:UIApplicationWillResignActiveNotification object:nil];
+    [self controllersChanged];
+}
+
+- (BOOL)canBecomeFirstResponder { return YES; }
+
+// Touch GamePad hides while an external pad is connected (the
+// GamePad screen itself stays for touch input); it returns on
+// disconnect. Held virtual state is cleared either way.
+- (void)controllersChanged {
+    BOOL external = NO;
+    for (GCController *controller in GCController.controllers)
+        if (controller.extendedGamepad) external = YES;
+    [self.session clearVirtualInput];
+    self.leftStick = CGPointZero;
+    self.rightStick = CGPointZero;
+    self.controlsView.hidden = external && !self.editingLayout;
+    if (self.menuButton) [self.view bringSubviewToFront:self.menuButton];
+}
+
+- (void)appWillResignActive {
+    [self.keyboardKeys removeAllObjects];
+    [self.session clearVirtualInput];
+    [self.session setPadTouchPoint:CGPointZero down:NO];
+}
+
+// Hardware keyboard with real key-down/up; per-system assignments
+// in MKPrefs (system "wiiu"), JP/US swap applied.
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses) {
+        if (!press.key) continue;
+        NSString *keyID = @(press.key.keyCode).stringValue;
+        [self.keyboardKeys addObject:keyID];
+        NSInteger target = [MKPrefs targetForInput:keyID system:@"wiiu"
+                                              kind:MKInputKindKeyboard];
+        target = [MKPrefs swappedTarget:target system:@"wiiu"];
+        if (target >= 0)
+            [self.session setKeyboardButton:target pressed:YES];
+    }
+}
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses) {
+        if (!press.key) continue;
+        NSString *keyID = @(press.key.keyCode).stringValue;
+        [self.keyboardKeys removeObject:keyID];
+        NSInteger target = [MKPrefs targetForInput:keyID system:@"wiiu"
+                                              kind:MKInputKindKeyboard];
+        target = [MKPrefs swappedTarget:target system:@"wiiu"];
+        if (target >= 0)
+            [self.session setKeyboardButton:target pressed:NO];
+    }
+}
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    [self pressesEnded:presses withEvent:event];
+}
+
+- (void)showButtonMapping:(MKButtonMappingMode)mode {
+    // No core pause API: suspend input so assignment presses do
+    // not drive the game behind the mapping screen.
+    [self.session setInputSuspended:YES];
+    MKButtonMappingViewController *mapping =
+        [[MKButtonMappingViewController alloc]
+            initWithMode:mode systemIdentifier:@"wiiu" displayName:@"Wii U"];
+    __weak typeof(self) weakSelf = self;
+    mapping.onFinish = ^{
+        [weakSelf.session setInputSuspended:NO];
+        [weakSelf becomeFirstResponder];
+    };
+    UINavigationController *nav =
+        [[UINavigationController alloc] initWithRootViewController:mapping];
+    [self presentViewController:nav animated:YES completion:^{
+        nav.presentationController.delegate = mapping;
+    }];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self becomeFirstResponder];
     if (self.started) return;
     self.started = YES;
     [self.view layoutIfNeeded];
@@ -232,15 +318,19 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
     button.layer.borderWidth = 1;
     __weak typeof(self) weakSelf = self;
     [button addAction:[UIAction actionWithHandler:^(__unused UIAction *a) {
-        if (!weakSelf.editingLayout)
-            [weakSelf.session setVirtualButton:bit pressed:YES];
+        if (weakSelf.editingLayout) return;
+        NSInteger mapped = [MKPrefs touchTargetForSlot:bit system:@"wiiu"];
+        if (mapped >= 0)
+            [weakSelf.session setVirtualButton:mapped pressed:YES];
     }] forControlEvents:UIControlEventTouchDown];
     UIControlEvents upEvents[] = {UIControlEventTouchUpInside,
                                   UIControlEventTouchUpOutside,
                                   UIControlEventTouchCancel};
     for (UIControlEvents event : upEvents) {
         [button addAction:[UIAction actionWithHandler:^(__unused UIAction *a) {
-            [weakSelf.session setVirtualButton:bit pressed:NO];
+            NSInteger mapped = [MKPrefs touchTargetForSlot:bit system:@"wiiu"];
+            if (mapped >= 0)
+                [weakSelf.session setVirtualButton:mapped pressed:NO];
         }] forControlEvents:event];
     }
     return button;
@@ -381,6 +471,7 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
 }
 - (void)enterLayoutEditing {
     self.editingLayout = YES;
+    self.controlsView.hidden = NO;
     for (UIPanGestureRecognizer *pan in self.editPans) pan.enabled = YES;
     UIView *bar = [UIView new];
     bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
@@ -414,6 +505,7 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
 }
 - (void)exitLayoutEditing {
     self.editingLayout = NO;
+    [self controllersChanged];
     for (UIPanGestureRecognizer *pan in self.editPans) pan.enabled = NO;
     [self.layoutEditBarView removeFromSuperview];
     self.layoutEditBarView = nil;
@@ -438,6 +530,24 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
             [weakSelf.view setNeedsLayout];
         }]];
     [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"mapping.touch.title", nil)
+        style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *a) {
+            [weakSelf showButtonMapping:MKButtonMappingModeTouch];
+        }]];
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"mapping.controller.title", nil)
+        style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *a) {
+            [weakSelf showButtonMapping:MKButtonMappingModeController];
+        }]];
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"mapping.keyboard.title", nil)
+        style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *a) {
+            [weakSelf showButtonMapping:MKButtonMappingModeKeyboard];
+        }]];
+    [menu addAction:[UIAlertAction
         actionWithTitle:NSLocalizedString(@"play.editLayout", nil)
         style:UIAlertActionStyleDefault
         handler:^(__unused UIAlertAction *a) {
@@ -453,6 +563,7 @@ static const void *MKCemuLayoutIDKey = &MKCemuLayoutIDKey;
         actionWithTitle:NSLocalizedString(@"retro.quit", nil)
         style:UIAlertActionStyleDestructive
         handler:^(__unused UIAlertAction *a) {
+            [NSNotificationCenter.defaultCenter removeObserver:weakSelf];
             [weakSelf.session shutdown];
             [weakSelf dismissViewControllerAnimated:YES completion:nil];
         }]];

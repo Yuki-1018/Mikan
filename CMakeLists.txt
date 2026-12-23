@@ -74,6 +74,9 @@ add_custom_command(
             "${MIKAN_THIRD_PARTY_LICENSES}" "${CMAKE_BINARY_DIR}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/collect-licenses.sh"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch-azahar.sh"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch-cores.sh"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-cores.sh"
+            "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
     COMMENT "Collecting third-party license texts"
     VERBATIM)
 

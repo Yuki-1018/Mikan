@@ -223,4 +223,114 @@ static inline int MKParseKeysFile(const unsigned char *data, size_t len,
     return aesCount;
 }
 
+// Entries an encrypted-CIA install needs, by name, so a failure can say
+// what is missing instead of "keys are wrong". Evidence (Azahar core):
+//  - ticket title key: HW::AES slot 0x3D normal key, generated from
+//    slot0x3DKeyX + common<ticket's common_key_index> (KeyY) +
+//    generatorConstant (core/file_sys/ticket.cpp GetTitleKey,
+//    core/hw/aes/key.cpp SelectCommonKeyIndex / GenerateNormalKey).
+//    Any one common0..common5 counts here; which index a given ticket
+//    needs is only known to the core, which reports missing-keys itself.
+//  - NCCH contents: slot0x2CKeyX (Secure1, primary) and one secondary
+//    slot depending on the NCCH header (0x2C/0x25/0x18/0x1B).
+//  - signature verification (turned on with decryption): esRootExp/Mod
+//    (certificate chain to Root), accessDescExp/Mod (CXI exheader) and
+//    ncchCfaExp/Mod (CFA header) from the ":RSA" section.
+// Presence is judged by core rules on the normalized form: AES entries
+// only under ":AES" with at least 32 hex chars (HexToKey rejects
+// shorter), RSA entries only under ":RSA" with a plain hex value (the
+// core splits on '=' and skips lines that do not yield exactly two
+// parts, so a value containing '=' never reaches the RSA slots).
+enum {
+    MKKeysMissingGeneratorConstant = 1u << 0,
+    MKKeysMissingSlot0x3DKeyX      = 1u << 1,
+    MKKeysMissingCommonKey         = 1u << 2,
+    MKKeysMissingSlot0x2CKeyX      = 1u << 3,
+    MKKeysMissingSlot0x25KeyX      = 1u << 4,
+    MKKeysMissingSlot0x18KeyX      = 1u << 5,
+    MKKeysMissingSlot0x1BKeyX      = 1u << 6,
+    MKKeysMissingEsRootExp         = 1u << 7,
+    MKKeysMissingEsRootMod         = 1u << 8,
+    MKKeysMissingAccessDescExp     = 1u << 9,
+    MKKeysMissingAccessDescMod     = 1u << 10,
+    MKKeysMissingNcchCfaExp        = 1u << 11,
+    MKKeysMissingNcchCfaMod        = 1u << 12,
+    MKKeysMissingAll               = (1u << 13) - 1,
+    // The subset without which no ticket title key can be derived.
+    MKKeysMissingTitleKeyMask      = MKKeysMissingGeneratorConstant |
+                                     MKKeysMissingSlot0x3DKeyX |
+                                     MKKeysMissingCommonKey,
+    MKKeysMissingNCCHMask          = MKKeysMissingSlot0x2CKeyX |
+                                     MKKeysMissingSlot0x25KeyX |
+                                     MKKeysMissingSlot0x18KeyX |
+                                     MKKeysMissingSlot0x1BKeyX,
+    MKKeysMissingRSAMask           = MKKeysMissingEsRootExp |
+                                     MKKeysMissingEsRootMod |
+                                     MKKeysMissingAccessDescExp |
+                                     MKKeysMissingAccessDescMod |
+                                     MKKeysMissingNcchCfaExp |
+                                     MKKeysMissingNcchCfaMod,
+};
+
+static inline unsigned MKKeysMissingInstallEntries(const unsigned char *data,
+                                                   size_t len) {
+    char *normalized = NULL;
+    if (MKParseKeysFile(data, len, &normalized) < 0 || !normalized) {
+        free(normalized);
+        return MKKeysMissingAll;
+    }
+    static const struct { const char *name; unsigned flag; int rsa; } kEntries[] = {
+        {"generatorConstant", MKKeysMissingGeneratorConstant, 0},
+        {"slot0x3DKeyX", MKKeysMissingSlot0x3DKeyX, 0},
+        {"slot0x2CKeyX", MKKeysMissingSlot0x2CKeyX, 0},
+        {"slot0x25KeyX", MKKeysMissingSlot0x25KeyX, 0},
+        {"slot0x18KeyX", MKKeysMissingSlot0x18KeyX, 0},
+        {"slot0x1BKeyX", MKKeysMissingSlot0x1BKeyX, 0},
+        {"esRootExp", MKKeysMissingEsRootExp, 1},
+        {"esRootMod", MKKeysMissingEsRootMod, 1},
+        {"accessDescExp", MKKeysMissingAccessDescExp, 1},
+        {"accessDescMod", MKKeysMissingAccessDescMod, 1},
+        {"ncchCfaExp", MKKeysMissingNcchCfaExp, 1},
+        {"ncchCfaMod", MKKeysMissingNcchCfaMod, 1},
+    };
+    unsigned missing = MKKeysMissingAll;
+    int inAES = 0, inRSA = 0;
+    for (char *line = normalized, *next = NULL; line; line = next) {
+        next = strchr(line, '\n');
+        if (next) *next++ = '\0';
+        if (next && *next == '\0') next = NULL;
+        if (line[0] == ':') {
+            inAES = strcmp(line, ":AES") == 0;
+            inRSA = strcmp(line, ":RSA") == 0;
+            continue;
+        }
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        const char *value = eq + 1;
+        size_t vn = strlen(value);
+        if (inAES && vn >= 32) {
+            for (size_t i = 0; i < sizeof(kEntries) / sizeof(kEntries[0]); i++) {
+                if (!kEntries[i].rsa && strcmp(line, kEntries[i].name) == 0)
+                    missing &= ~kEntries[i].flag;
+            }
+            // common0..common5 (core: ParseCommonKeyName, MaxCommonKeySlot 6)
+            if (strncmp(line, "common", 6) == 0 && line[6] >= '0' &&
+                line[6] <= '5' && line[7] == '\0')
+                missing &= ~(unsigned)MKKeysMissingCommonKey;
+        } else if (inRSA && vn > 0 && (vn % 2) == 0) {
+            int hex = 1;
+            for (size_t i = 0; i < vn; i++)
+                if (!isxdigit((unsigned char)value[i])) { hex = 0; break; }
+            if (!hex) continue;
+            for (size_t i = 0; i < sizeof(kEntries) / sizeof(kEntries[0]); i++) {
+                if (kEntries[i].rsa && strcmp(line, kEntries[i].name) == 0)
+                    missing &= ~kEntries[i].flag;
+            }
+        }
+    }
+    free(normalized);
+    return missing;
+}
+
 #endif // MK_KEYS_PARSER_H

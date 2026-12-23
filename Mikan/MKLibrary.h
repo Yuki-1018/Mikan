@@ -42,8 +42,30 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)removeGameFileAtURL:(NSURL *)url error:(NSError **)error;
 
 /// aes_keys.txt handling. The app never bundles keys; the user supplies them.
+/// Imported copy (Documents/System/keys.txt, normalized on import).
 @property (nonatomic, readonly) NSURL *aesKeysURL;
+/// Where the core actually reads keys: Documents/Core/sysdata/keys.txt.
+/// Users may also place a file there manually via Files.
+@property (nonatomic, readonly) NSURL *sysdataKeysURL;
+/// YES when an imported copy exists in Documents/System.
+@property (nonatomic, readonly) BOOL hasImportedAESKeys;
+/// YES when keys exist in either place (imported or manually placed in
+/// sysdata). This is what prompts/settings must use: a manual sysdata
+/// file is fully usable by the core.
 @property (nonatomic, readonly) BOOL hasAESKeys;
+/// Rewrite a manually placed sysdata/keys.txt in the canonical form the
+/// core parses (":AES" header, UTF-8/LF, trimmed name=hex) when it is not
+/// already in that form, so legacy/BOM/UTF-16/spacing variants are not
+/// silently ignored by the core. Unparseable files are left untouched.
+/// Returns YES when the file was rewritten.
+- (BOOL)normalizeManualKeysFileIfNeeded;
+/// Bitmask (MKKeysMissing* in MKKeysParser.h) of entries an encrypted-CIA
+/// install needs that the effective keys file (sysdata, else imported)
+/// does not contain. All bits set when there is no usable keys file.
+- (unsigned)missingInstallKeyMask;
+/// Entry names for a missingInstallKeyMask subset, for error messages.
+/// Names only, never key material.
++ (NSArray<NSString *> *)namesForMissingKeyMask:(unsigned)mask;
 /// Validates format (name=hex lines) without logging key material.
 /// Returns the number of parsed keys, or -1 if the file is invalid.
 - (NSInteger)validateAESKeysAtURL:(NSURL *)url;

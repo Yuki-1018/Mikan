@@ -13,6 +13,8 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <cerrno>
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/ES3/gl.h>
 #import <dlfcn.h>
@@ -200,8 +202,9 @@ static MKLibretroSession *g_activeSession = nil;
     std::atomic<bool> _stop;
     std::atomic<bool> _paused;
     std::atomic<double> _speed;
-    std::atomic<uint32_t> _buttons;
-    std::atomic<int16_t> _analog[4];
+    std::atomic<uint32_t> _buttons[2];
+    std::atomic<int16_t> _analog[2][4];
+    std::atomic<int16_t> _remoteAnalog[4];
     std::atomic<int16_t> _pointer[2];
     std::atomic<bool> _pointerPressed;
     int _pixelFormat;
@@ -210,6 +213,8 @@ static MKLibretroSession *g_activeSession = nil;
     NSMutableDictionary<NSString *, NSString *> *_options;
     NSLock *_coreLock; // serializes core calls vs the run loop
     int _netSocket;
+    std::atomic<int> _netListener;
+    std::atomic<bool> _netplayCancelled;
     BOOL _netplayHost;
     std::atomic<uint32_t> _remoteButtons;
     EAGLContext *_glContext;
@@ -235,6 +240,8 @@ static MKLibretroSession *g_activeSession = nil;
 - (uintptr_t)currentFramebuffer;
 - (void)ensureGLFramebufferWidth:(unsigned)w height:(unsigned)h;
 - (void)applyDefaultCoreOptions;
+- (void)applyOnlineCoreOptions;
+- (BOOL)netplayHandshake:(NSError **)error;
 - (void)restoreSaveRAM;
 @end
 
@@ -267,10 +274,14 @@ static void logTrampoline(int, const char *, ...) {}
         _pixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
         _coreLock = [NSLock new];
         _options = [NSMutableDictionary dictionary];
-        _stop = false; _paused = false; _speed = 1.0; _buttons = 0;
-        _netSocket = -1; _remoteButtons = 0;
+        _stop = false; _paused = false; _speed = 1.0;
+        _buttons[0] = 0; _buttons[1] = 0;
+        _netSocket = -1; _netListener = -1; _netplayCancelled = false;
+        _remoteButtons = 0;
         _rewindBuffer = [NSMutableArray array];
-        for (int i = 0; i < 4; i++) _analog[i] = 0;
+        for (int p = 0; p < 2; p++)
+            for (int i = 0; i < 4; i++) _analog[p][i] = 0;
+        for (int i = 0; i < 4; i++) _remoteAnalog[i] = 0;
         _pointer[0] = 0; _pointer[1] = 0; _pointerPressed = false;
         _framesPerSecond = 60.0;
         _sampleRate = 48000.0;
@@ -438,16 +449,49 @@ static void logTrampoline(int, const char *, ...) {}
                 continue;
             }
             if (session->_netSocket >= 0) {
-                // Lockstep: send local mask, wait for the peer's mask.
-                // Both sides advance one frame per exchange, keeping
-                // deterministic cores in sync without state transfer.
-                uint32_t local = htonl(session->_buttons.load());
-                uint32_t remote = 0;
-                if (send(session->_netSocket, &local, 4, 0) != 4 ||
-                    recv(session->_netSocket, &remote, 4, MSG_WAITALL) != 4) {
-                    session->_netSocket = -1; // peer left; continue solo
+                // Lockstep: exchange the local player's joypad mask +
+                // both analog sticks (12 bytes, network order: BE u32
+                // mask, then 4 BE int16 axes) and advance one frame
+                // per exchange, after the handshake in
+                // netplayHandshake:. Analog must be exchanged too:
+                // returning the local stick for Player 1 on both sides
+                // desyncs N64/PS1 immediately. The socket has a
+                // receive timeout, so a vanished peer is reported via
+                // onError instead of freezing the game forever.
+                NSInteger localPlayer = session->_netplayHost ? 0 : 1;
+                uint8_t out[12], in[12];
+                uint32_t local = htonl(session->_buttons[localPlayer].load());
+                memcpy(out, &local, 4);
+                for (int i = 0; i < 4; i++) {
+                    uint16_t v = htons((uint16_t)session->_analog[localPlayer][i].load());
+                    memcpy(out + 4 + i * 2, &v, 2);
+                }
+                ssize_t sent = 0;
+                while (sent < 12) {
+                    ssize_t n = send(session->_netSocket, out + sent,
+                                     12 - (size_t)sent, 0);
+                    if (n <= 0) break;
+                    sent += n;
+                }
+                ssize_t got = sent == 12
+                    ? recv(session->_netSocket, in, 12, MSG_WAITALL) : -1;
+                if (got != 12) {
+                    close(session->_netSocket);
+                    session->_netSocket = -1;
+                    session->_remoteButtons = 0;
+                    for (int i = 0; i < 4; i++) session->_remoteAnalog[i] = 0;
+                    if (session.onError)
+                        session.onError(NSLocalizedString(
+                            @"retro.netplayPeerLost", nil));
                 } else {
+                    uint32_t remote;
+                    memcpy(&remote, in, 4);
                     session->_remoteButtons = ntohl(remote);
+                    for (int i = 0; i < 4; i++) {
+                        uint16_t v;
+                        memcpy(&v, in + 4 + i * 2, 2);
+                        session->_remoteAnalog[i] = (int16_t)ntohs(v);
+                    }
                 }
             }
             if (session->_glContext)
@@ -492,6 +536,8 @@ static void logTrampoline(int, const char *, ...) {}
 }
 
 - (void)stop {
+    [self clearAllInput];
+    _remoteButtons = 0;
     if (_netSocket >= 0) { shutdown(_netSocket, SHUT_RDWR); close(_netSocket); _netSocket = -1; }
     if (!_running) return;
     _stop = true;
@@ -510,14 +556,40 @@ static void logTrampoline(int, const char *, ...) {}
 - (double)speedMultiplier { return _speed.load(); }
 - (void)setSpeedMultiplier:(double)speed { _speed = MAX(0.25, MIN(5.0, speed)); }
 
+- (NSInteger)localPlayerIndex {
+    return _netSocket >= 0 && !_netplayHost ? 1 : 0;
+}
 - (void)setButton:(MKRetroButton)button pressed:(BOOL)pressed {
+    // Local sources drive the local player: player 0 offline/host,
+    // player 1 as netplay joiner (whose packet is sent from slot 1).
+    [self setButton:button pressed:pressed player:self.localPlayerIndex];
+}
+- (void)setButton:(MKRetroButton)button pressed:(BOOL)pressed
+           player:(NSInteger)player {
+    if (player < 0 || player > 1 || (NSInteger)button < 0 || button > 15)
+        return;
     uint32_t mask = 1u << (unsigned)button;
-    if (pressed) _buttons |= mask; else _buttons &= ~mask;
+    if (pressed) _buttons[player] |= mask; else _buttons[player] &= ~mask;
 }
 - (void)setAnalogX:(float)x y:(float)y rightStick:(BOOL)right {
+    [self setAnalogX:x y:y rightStick:right player:self.localPlayerIndex];
+}
+- (void)setAnalogX:(float)x y:(float)y rightStick:(BOOL)right
+            player:(NSInteger)player {
+    if (player < 0 || player > 1) return;
     int base = right ? 2 : 0;
-    _analog[base] = (int16_t)(MAX(-1.0f, MIN(1.0f, x)) * 32767);
-    _analog[base + 1] = (int16_t)(MAX(-1.0f, MIN(1.0f, y)) * 32767);
+    _analog[player][base] = (int16_t)(MAX(-1.0f, MIN(1.0f, x)) * 32767);
+    _analog[player][base + 1] = (int16_t)(MAX(-1.0f, MIN(1.0f, y)) * 32767);
+}
+- (void)clearInputForPlayer:(NSInteger)player {
+    if (player < 0 || player > 1) return;
+    _buttons[player] = 0;
+    for (int i = 0; i < 4; i++) _analog[player][i] = 0;
+}
+- (void)clearAllInput {
+    [self clearInputForPlayer:0];
+    [self clearInputForPlayer:1];
+    _pointer[0] = 0; _pointer[1] = 0; _pointerPressed = false;
 }
 
 - (void)setPointerX:(float)x y:(float)y pressed:(BOOL)pressed {
@@ -766,21 +838,21 @@ static void logTrampoline(int, const char *, ...) {}
 }
 
 - (int16_t)inputStatePort:(unsigned)port device:(unsigned)device index:(unsigned)index id:(unsigned)id {
+    if (port > 1) return 0;
+    BOOL netplay = _netSocket >= 0;
+    BOOL isLocalPort = !netplay || (NSInteger)port == self.localPlayerIndex;
     if (device == RETRO_DEVICE_JOYPAD) {
-        uint32_t mask;
-        if (_netSocket >= 0) {
-            BOOL localIsPlayer1 = _netplayHost;
-            mask = ((port == 0) == localIsPlayer1) ? _buttons.load() : _remoteButtons.load();
-        } else {
-            if (port != 0) return 0;
-            mask = _buttons.load();
-        }
+        uint32_t mask = isLocalPort ? _buttons[port].load()
+                                    : _remoteButtons.load();
         if (id == 256) return (int16_t)mask; // RETRO_DEVICE_ID_JOYPAD_MASK
+        if (id > 15) return 0;
         return (mask >> id) & 1;
     }
+    if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2) {
+        return isLocalPort ? _analog[port][index * 2 + id].load()
+                           : _remoteAnalog[index * 2 + id].load();
+    }
     if (port != 0) return 0;
-    if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2)
-        return _analog[index * 2 + id].load();
     if (device == RETRO_DEVICE_POINTER) {
         if (id == 0) return _pointer[0].load();
         if (id == 1) return _pointer[1].load();
@@ -792,7 +864,124 @@ static void logTrampoline(int, const char *, ...) {}
 
 - (BOOL)netplayActive { return _netSocket >= 0; }
 
++ (BOOL)netplaySupportedForSystemIdentifier:(NSString *)identifier {
+    // Real Player-2 port + interpreter core that can plausibly stay
+    // deterministic under input-only sync. Everything else is refused
+    // rather than offered as a control that does nothing or desyncs:
+    // GB/GBC/GBA (link cable is not a controller port; mGBA libretro
+    // exposes no link), DS/PSP (single player; native online instead),
+    // GC/Wii (Dolphin dual-core + Wiimote IR, JIT-less speed), PS2
+    // (DEV9, multi-threaded), Wii U/3DS (direct cores, own online).
+    static NSSet<NSString *> *supported;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        supported = [NSSet setWithArray:@[@"nes", @"snes", @"n64", @"psx"]];
+    });
+    return [supported containsObject:identifier ?: @""];
+}
+
+static NSError *MKNetplayError(NSInteger code, NSString *key) {
+    return [NSError errorWithDomain:@"MKLibretro" code:code userInfo:@{
+        NSLocalizedDescriptionKey: NSLocalizedString(key, nil)}];
+}
+
+static void MKSetNetplayTimeouts(int fd, int seconds) {
+    timeval tv{seconds, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    int noDelay = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
+}
+
+static BOOL MKSendAll(int fd, const void *buf, size_t len) {
+    const uint8_t *p = (const uint8_t *)buf;
+    while (len) {
+        ssize_t n = send(fd, p, len, 0);
+        if (n <= 0) return NO;
+        p += n; len -= (size_t)n;
+    }
+    return YES;
+}
+
+/// FNV-1a over the file size plus head/middle/tail samples. Enough to
+/// catch "different game / different dump" without hashing a whole
+/// disc image before connecting; it is an identity check between two
+/// cooperating peers, not a security mechanism.
+static uint64_t MKGameIdentityHash(NSURL *url, uint64_t *outSize) {
+    uint64_t hash = 1469598103934665603ull;
+    auto mix = [&hash](const uint8_t *p, size_t n) {
+        for (size_t i = 0; i < n; i++) { hash ^= p[i]; hash *= 1099511628211ull; }
+    };
+    NSNumber *sizeNum = nil;
+    [url getResourceValue:&sizeNum forKey:NSURLFileSizeKey error:nil];
+    uint64_t size = sizeNum.unsignedLongLongValue;
+    if (outSize) *outSize = size;
+    mix((const uint8_t *)&size, sizeof(size));
+    NSFileHandle *fh = [NSFileHandle fileHandleForReadingFromURL:url error:nil];
+    if (!fh) return hash;
+    const uint64_t sample = 256 * 1024;
+    uint64_t offsets[3] = {0, size > sample ? (size - sample) / 2 : 0,
+                           size > sample ? size - sample : 0};
+    for (int i = 0; i < 3; i++) {
+        @try {
+            [fh seekToFileOffset:offsets[i]];
+            NSData *data = [fh readDataOfLength:(NSUInteger)MIN(sample, size)];
+            mix((const uint8_t *)data.bytes, data.length);
+        } @catch (NSException *) { break; }
+    }
+    [fh closeFile];
+    return hash;
+}
+
+- (BOOL)netplayHandshake:(NSError **)error {
+    // Fixed 40-byte hello: magic, protocol version, role, game size,
+    // game identity hash, system identifier. Both sides send first,
+    // then read, so neither blocks the other.
+    struct __attribute__((packed)) Hello {
+        char magic[8]; uint32_t version; uint32_t role;
+        uint64_t gameSize; uint64_t gameHash; char system[8];
+    } mine{}, theirs{};
+    memcpy(mine.magic, "MIKANNP1", 8);
+    mine.version = htonl(1);
+    mine.role = htonl(_netplayHost ? 1 : 2);
+    uint64_t size = 0;
+    uint64_t hash = MKGameIdentityHash(self.gameURL, &size);
+    mine.gameSize = ((uint64_t)htonl((uint32_t)(size >> 32)) << 32) |
+                    htonl((uint32_t)size);
+    mine.gameHash = ((uint64_t)htonl((uint32_t)(hash >> 32)) << 32) |
+                    htonl((uint32_t)hash);
+    const char *sys = self.system.identifier.UTF8String ?: "";
+    memcpy(mine.system, sys, MIN(strlen(sys), sizeof(mine.system)));
+    if (!MKSendAll(_netSocket, &mine, sizeof(mine)) ||
+        recv(_netSocket, &theirs, sizeof(theirs), MSG_WAITALL) !=
+            (ssize_t)sizeof(theirs)) {
+        if (error) *error = MKNetplayError(14, @"retro.netplayFailed");
+        return NO;
+    }
+    BOOL ok = memcmp(theirs.magic, "MIKANNP1", 8) == 0 &&
+              ntohl(theirs.version) == 1 &&
+              ntohl(theirs.role) == (_netplayHost ? 2u : 1u) &&
+              theirs.gameSize == mine.gameSize &&
+              theirs.gameHash == mine.gameHash &&
+              memcmp(theirs.system, mine.system, sizeof(mine.system)) == 0;
+    if (!ok && error) *error = MKNetplayError(15, @"retro.netplayMismatch");
+    return ok;
+}
+
+- (void)cancelNetplay {
+    _netplayCancelled = true;
+    int listener = _netListener.exchange(-1);
+    if (listener >= 0) { shutdown(listener, SHUT_RDWR); close(listener); }
+    if (_netSocket >= 0) { shutdown(_netSocket, SHUT_RDWR); close(_netSocket); _netSocket = -1; }
+}
+
 - (BOOL)hostNetplayOnPort:(uint16_t)port error:(NSError **)error {
+    if (![MKLibretroSession netplaySupportedForSystemIdentifier:
+            self.system.identifier]) {
+        if (error) *error = MKNetplayError(16, @"retro.netplayUnsupported");
+        return NO;
+    }
+    _netplayCancelled = false;
     int listener = socket(AF_INET, SOCK_STREAM, 0);
     int yes = 1;
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
@@ -800,51 +989,102 @@ static void logTrampoline(int, const char *, ...) {}
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = INADDR_ANY;
     addr.sin_port = htons(port);
-    if (bind(listener, (sockaddr *)&addr, sizeof(addr)) != 0 ||
+    if (listener < 0 || bind(listener, (sockaddr *)&addr, sizeof(addr)) != 0 ||
         listen(listener, 1) != 0) {
-        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:10 userInfo:@{
-            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
-        close(listener);
+        if (error) *error = MKNetplayError(10, @"retro.netplayFailed");
+        if (listener >= 0) close(listener);
         return NO;
     }
-    _netSocket = accept(listener, nullptr, nullptr);
-    close(listener);
-    if (_netSocket < 0) {
-        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:11 userInfo:@{
-            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
+    _netListener = listener;
+    // Wait up to 60 s for the joiner, in slices so Cancel works.
+    int accepted = -1;
+    for (int waited = 0; waited < 600 && !_netplayCancelled.load(); waited++) {
+        fd_set rfds; FD_ZERO(&rfds); FD_SET(listener, &rfds);
+        timeval tv{0, 100000};
+        int ready = select(listener + 1, &rfds, nullptr, nullptr, &tv);
+        if (ready > 0) { accepted = accept(listener, nullptr, nullptr); break; }
+        if (ready < 0 && errno != EINTR) break;
+    }
+    // cancelNetplay may already have closed the listener; only close
+    // it here if we still own it (avoid closing a reused fd).
+    if (_netListener.exchange(-1) == listener) close(listener);
+    if (accepted < 0) {
+        if (error) *error = MKNetplayError(11, _netplayCancelled.load()
+            ? @"retro.netplayCancelled" : @"retro.netplayTimeout");
         return NO;
     }
-    int noDelay = 1;
-    setsockopt(_netSocket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
+    _netSocket = accepted;
     _netplayHost = YES;
+    MKSetNetplayTimeouts(_netSocket, 10);
+    if (![self netplayHandshake:error]) {
+        close(_netSocket); _netSocket = -1;
+        return NO;
+    }
+    MKSetNetplayTimeouts(_netSocket, 5);
     return YES;
 }
 
 - (BOOL)joinNetplayAtHost:(NSString *)host port:(uint16_t)port error:(NSError **)error {
+    if (![MKLibretroSession netplaySupportedForSystemIdentifier:
+            self.system.identifier]) {
+        if (error) *error = MKNetplayError(16, @"retro.netplayUnsupported");
+        return NO;
+    }
+    NSString *trimmed = [host stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!trimmed.length) {
+        if (error) *error = MKNetplayError(17, @"retro.netplayAddress");
+        return NO;
+    }
+    _netplayCancelled = false;
     addrinfo hints{};
-    hints.ai_family = AF_INET;
+    hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     addrinfo *result = nullptr;
     NSString *portString = [NSString stringWithFormat:@"%u", port];
-    if (getaddrinfo(host.UTF8String, portString.UTF8String, &hints, &result) != 0) {
-        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:12 userInfo:@{
-            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
+    if (getaddrinfo(trimmed.UTF8String, portString.UTF8String,
+                    &hints, &result) != 0) {
+        if (error) *error = MKNetplayError(12, @"retro.netplayFailed");
         return NO;
     }
-    _netSocket = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
-    BOOL ok = _netSocket >= 0 &&
-        connect(_netSocket, result->ai_addr, result->ai_addrlen) == 0;
+    BOOL connected = NO;
+    for (addrinfo *ai = result; ai && !connected && !_netplayCancelled.load();
+         ai = ai->ai_next) {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) continue;
+        int flags = fcntl(fd, F_GETFL, 0);
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+        if (rc != 0 && errno == EINPROGRESS) {
+            fd_set wfds; FD_ZERO(&wfds); FD_SET(fd, &wfds);
+            timeval tv{10, 0};
+            rc = select(fd + 1, nullptr, &wfds, nullptr, &tv) > 0 ? 0 : -1;
+            if (rc == 0) {
+                int soError = 0; socklen_t len = sizeof(soError);
+                getsockopt(fd, SOL_SOCKET, SO_ERROR, &soError, &len);
+                if (soError) rc = -1;
+            }
+        }
+        fcntl(fd, F_SETFL, flags);
+        if (rc == 0 && !_netplayCancelled.load()) {
+            _netSocket = fd; connected = YES;
+        }
+        else close(fd);
+    }
     freeaddrinfo(result);
-    if (!ok) {
-        if (_netSocket >= 0) close(_netSocket);
+    if (!connected) {
         _netSocket = -1;
-        if (error) *error = [NSError errorWithDomain:@"MKLibretro" code:13 userInfo:@{
-            NSLocalizedDescriptionKey: NSLocalizedString(@"retro.netplayFailed", nil)}];
+        if (error) *error = MKNetplayError(13, _netplayCancelled.load()
+            ? @"retro.netplayCancelled" : @"retro.netplayTimeout");
         return NO;
     }
-    int noDelay = 1;
-    setsockopt(_netSocket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
     _netplayHost = NO;
+    MKSetNetplayTimeouts(_netSocket, 10);
+    if (![self netplayHandshake:error]) {
+        close(_netSocket); _netSocket = -1;
+        return NO;
+    }
+    MKSetNetplayTimeouts(_netSocket, 5);
     return YES;
 }
 
@@ -972,6 +1212,127 @@ static void logTrampoline(int, const char *, ...) {}
     NSDictionary *table = defaults[self.system.identifier];
     for (NSString *key in table)
         if (!_options[key]) _options[key] = table[key];
+    [self applyOnlineCoreOptions];
+}
+
+/// User-configured custom-server options (Settings > By System >
+/// <system> > Online). Keys in NSUserDefaults must stay in sync with
+/// MKSettingsViewController. Only options the pinned cores actually
+/// expose are set; see docs/ONLINE.md for the per-system evidence.
+/// Nothing here bundles a server, firmware, keys, or accounts: these
+/// are addresses the user chose, passed to the core at load time.
+/// Real-server connections are unverified on device.
+- (void)applyOnlineCoreOptions {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *system = self.system.identifier;
+    if ([system isEqualToString:@"nds"]) {
+        // melonDS DS (JesseTG/melonds-ds): melonds_network_mode
+        // (indirect = libslirp, compiled in by default; direct/pcap
+        // is not offered, iOS apps cannot capture raw frames) and
+        // melonds_firmware_wfc_dns, whose parser accepts any IPv4
+        // address, not only the listed presets. "default" in our
+        // defaults means: leave the firmware DNS alone, so the core
+        // option is not set at all.
+        NSString *mode = [defaults stringForKey:@"MKOnlineNDSMode"];
+        _options[@"melonds_network_mode"] =
+            [mode isEqualToString:@"disabled"] ? @"disabled" : @"indirect";
+        NSString *dns = [defaults stringForKey:@"MKOnlineNDSDNS"];
+        if (!dns.length) dns = @"178.62.43.212"; // Kaeru WFC, the core default
+        if (![dns isEqualToString:@"default"])
+            _options[@"melonds_firmware_wfc_dns"] = dns;
+    } else if ([system isEqualToString:@"psp"]) {
+        // PPSSPP libretro network options. WLAN defaults off in the
+        // core ("Beta, may break games"), so it stays off until the
+        // user turns it on. The adhoc server option's parser copies
+        // any string verbatim into sProAdhocServer (only the literal
+        // "IP address" switches to per-digit options), so a custom
+        // hostname/IP can be passed directly.
+        BOOL wlan = [defaults boolForKey:@"MKOnlinePSPWLAN"];
+        _options[@"ppsspp_enable_wlan"] = wlan ? @"enabled" : @"disabled";
+        NSString *server = [defaults stringForKey:@"MKOnlinePSPServer"];
+        _options[@"ppsspp_change_pro_ad_hoc_server_address"] =
+            server.length ? server : @"socom.cc"; // core default
+        _options[@"ppsspp_enable_builtin_pro_ad_hoc_server"] =
+            [defaults boolForKey:@"MKOnlinePSPBuiltinServer"]
+                ? @"enabled" : @"disabled";
+        _options[@"ppsspp_enable_upnp"] =
+            [defaults boolForKey:@"MKOnlinePSPUPnP"] ? @"enabled" : @"disabled";
+        _options[@"ppsspp_wlan_channel"] = @"Auto";
+        // Stable MAC: unset, the core invents a random MAC every launch
+        // (and tries to write it back via SET_VARIABLE, which this host
+        // refuses), so adhoc identity would change each session.
+        // Generate one locally-administered MAC once and reuse it.
+        NSString *mac = [defaults stringForKey:@"MKOnlinePSPMAC"];
+        if (mac.length != 12) {
+            NSMutableString *generated = [NSMutableString string];
+            for (int i = 0; i < 6; i++) {
+                uint8_t byte = (uint8_t)arc4random_uniform(256);
+                if (i == 0) byte = (byte & 0xFE) | 0x02;
+                [generated appendFormat:@"%02x", byte];
+            }
+            mac = generated;
+            [defaults setObject:mac forKey:@"MKOnlinePSPMAC"];
+        }
+        for (int i = 0; i < 12; i++) {
+            NSString *key = [NSString stringWithFormat:
+                @"ppsspp_change_mac_address%02d", i + 1];
+            _options[key] = [mac substringWithRange:NSMakeRange(i, 1)];
+        }
+    } else if ([system isEqualToString:@"gc"]) {
+        // Dolphin (parallel-gx1): the only network-related libretro
+        // option is the GC SP1 device. "12" is EthernetBuiltIn, the
+        // slirp-based broadband adapter compiled into the core; its
+        // DNS comes from Dolphin.ini [Core] BBA_BUILTIN_DNS (core
+        // default 3.18.217.27, Schthack PSO), which Boot.cpp does not
+        // override, so writing that one key in the user config the
+        // core already reads is the supported user-config path.
+        BOOL bba = [defaults boolForKey:@"MKOnlineGCBBA"];
+        _options[@"dolphin_gc_sp1"] = bba ? @"12" : @"255";
+        if (bba && _saveDir.size()) {
+            NSString *dns = [defaults stringForKey:@"MKOnlineGCBBADNS"];
+            if (!dns.length) dns = @"3.18.217.27";
+            NSString *configDir = [[NSString stringWithUTF8String:_saveDir.c_str()]
+                stringByAppendingPathComponent:@"User/Config"];
+            [NSFileManager.defaultManager createDirectoryAtPath:configDir
+                withIntermediateDirectories:YES attributes:nil error:nil];
+            NSString *iniPath = [configDir
+                stringByAppendingPathComponent:@"Dolphin.ini"];
+            NSString *existing = [NSString stringWithContentsOfFile:iniPath
+                encoding:NSUTF8StringEncoding error:nil] ?: @"";
+            NSMutableArray<NSString *> *lines = [[existing
+                componentsSeparatedByString:@"\n"] mutableCopy];
+            NSString *entry = [@"BBA_BUILTIN_DNS = " stringByAppendingString:dns];
+            BOOL inCore = NO, replaced = NO;
+            NSInteger coreHeader = -1;
+            for (NSUInteger i = 0; i < lines.count; i++) {
+                NSString *line = [lines[i] stringByTrimmingCharactersInSet:
+                    NSCharacterSet.whitespaceCharacterSet];
+                if ([line hasPrefix:@"["]) {
+                    inCore = [line isEqualToString:@"[Core]"];
+                    if (inCore) coreHeader = (NSInteger)i;
+                } else if (inCore && [line hasPrefix:@"BBA_BUILTIN_DNS"]) {
+                    lines[i] = entry; replaced = YES; break;
+                }
+            }
+            if (!replaced) {
+                if (coreHeader >= 0)
+                    [lines insertObject:entry atIndex:(NSUInteger)coreHeader + 1];
+                else {
+                    if (existing.length && ![existing hasSuffix:@"\n"])
+                        [lines addObject:@""];
+                    [lines addObject:@"[Core]"];
+                    [lines addObject:entry];
+                }
+            }
+            [[lines componentsJoinedByString:@"\n"] writeToFile:iniPath
+                atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+    }
+    // wii: no libretro network/DNS option exists in parallel-gx1 and
+    // Wii network settings live in the user-supplied NAND, so there
+    // is nothing honest to set here (docs/ONLINE.md). gb/gbc/gba/
+    // nes/snes/n64/psx have no native online; nes/snes/n64/psx use
+    // lockstep netplay instead. ps2/wiiu are excluded/blocked.
 }
 
 @end

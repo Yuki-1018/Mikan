@@ -3,6 +3,7 @@
 
 NSString *const MKCoreDidStopNotification = @"MKCoreDidStopNotification";
 #import "MKLibrary.h"
+#import "MKKeysParser.h"
 #import "MKPrefs.h"
 #import "MKSaveArchive.h"
 #import <AVFoundation/AVFoundation.h>
@@ -18,6 +19,7 @@ NSString *const MKCoreDidStopNotification = @"MKCoreDidStopNotification";
 #include <thread>
 #include <vector>
 
+#include "common/file_derived.h"
 #include "common/file_util.h"
 #include "common/logging/log.h"
 #include "common/param_package.h"
@@ -32,7 +34,9 @@ NSString *const MKCoreDidStopNotification = @"MKCoreDidStopNotification";
 #include "core/frontend/camera/interface.h"
 #include "core/frontend/emu_window.h"
 #include "core/frontend/input.h"
+#include "core/file_sys/cia_container.h"
 #include "core/file_sys/title_metadata.h"
+#include "core/hw/aes/key.h"
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/cam/cam.h"
 #include "core/loader/loader.h"
@@ -653,16 +657,23 @@ void PrepareUserDirectory() {
     std::string root = core.path.UTF8String;
     if (root.empty() || root.back() != '/') root += '/';
     FileUtil::SetUserPath(root);
+    // A manually placed sysdata/keys.txt is normalized in place first:
+    // legacy/BOM/UTF-16/spacing variants parse here but would be
+    // silently ignored by the core, which only reads AES entries
+    // under a ":AES" header in plain UTF-8.
+    [library normalizeManualKeysFileIfNeeded];
     // Copy the imported keys.txt into sysdata only when the imported
     // file changed since the last copy (fingerprint: size + mtime).
     // A manually placed/edited sysdata/keys.txt is therefore never
     // overwritten by rendering Settings or starting a game; it is
     // only replaced after the user re-imports keys. If sysdata has
-    // no keys.txt at all, the imported copy is restored.
-    if (library.hasAESKeys) {
-        NSURL* dest = [NSURL fileURLWithPath:
-            [NSString stringWithUTF8String:
-                (FileUtil::GetUserPath(FileUtil::UserPath::SysDataDir) + "keys.txt").c_str()]];
+    // no keys.txt at all, the imported copy is restored. This must
+    // key off the imported copy existing, not hasAESKeys (which now
+    // also recognises a manual sysdata file): with only a manual
+    // file present there is nothing to copy, and copying from the
+    // missing imported path would delete the manual file.
+    if (library.hasImportedAESKeys) {
+        NSURL* dest = library.sysdataKeysURL;
         NSDictionary* srcAttrs =
             [fm attributesOfItemAtPath:library.aesKeysURL.path error:nil];
         NSString* fingerprint = [NSString stringWithFormat:@"%llu-%f",
@@ -2277,13 +2288,45 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
 }
 
 
++ (void)reloadAESKeys {
+    // After a keys import (or manual placement) the in-core key set must
+    // be reloaded: InitKeys is otherwise once-per-process, so keys added
+    // after any earlier core touch would stay invisible until restart.
+    // PrepareUserDirectory copies the imported file into sysdata (and
+    // normalizes a manual sysdata file) before the reload reads it.
+    PrepareUserDirectory();
+    HW::AES::InitKeys(true);
+}
+
 + (void)installCIAAtURL:(NSURL*)url
                progress:(void (^)(double))progress
              completion:(void (^)(BOOL, NSString*))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         RegisterFactoriesOnce();
         PrepareUserDirectory();
+        // Encrypted CIA installs decrypt with the user's keys; make sure
+        // the core has the current sysdata/keys.txt loaded even if keys
+        // were imported/placed after an earlier core touch in this
+        // process (InitKeys is once-per-process without force).
+        HW::AES::InitKeys(true);
         ApplyMaxPerformanceSettings();
+        // Identify the title up front (plain/zcia; a bcia bundle simply
+        // gets the generic success message) so success can name the
+        // installed update/DLC version instead of saying nothing.
+        uint64_t ciaTitleID = 0;
+        uint16_t ciaVersion = 0;
+        {
+            auto inFile = std::make_unique<FileUtil::IOFile>(url.path.UTF8String, "rb");
+            std::unique_ptr<FileUtil::IOFileBase> file = std::move(inFile);
+            if (FileUtil::Z3DSReadIOFile::GetUnderlyingFileMagic(file.get()) != std::nullopt) {
+                file = std::make_unique<FileUtil::Z3DSReadIOFile>(std::move(file));
+            }
+            FileSys::CIAContainer container;
+            if (container.Load(file.get()) == Loader::ResultStatus::Success) {
+                ciaTitleID = container.GetTitleMetadata().GetTitleID();
+                ciaVersion = container.GetTitleMetadata().GetTitleVersion();
+            }
+        }
         std::function<Service::AM::ProgressCallback> callback =
             [progress](std::size_t written, std::size_t total) {
                 if (progress && total > 0) {
@@ -2295,8 +2338,66 @@ static NSURL* MKModPatchURL(uint64_t titleID, BOOL enabled) {
             Service::AM::InstallCIA(url.path.UTF8String, std::move(callback));
         BOOL ok = status == Service::AM::InstallStatus::Success;
         NSString* message = nil;
-        if (!ok) {
+        if (ok) {
+            const uint64_t high = ciaTitleID >> 32;
+            if (high == 0x0004000E) {
+                message = [NSString stringWithFormat:
+                    NSLocalizedString(@"import.cia.updateInstalled", nil),
+                    @(ciaVersion)];
+            } else if (high == 0x0004008C) {
+                message = [NSString stringWithFormat:
+                    NSLocalizedString(@"import.cia.dlcInstalled", nil),
+                    @(ciaVersion)];
+            } else {
+                message = NSLocalizedString(@"import.cia.installed", nil);
+            }
+        } else {
+            // Name the entries the effective keys file is missing (names
+            // only, never key material) when that explains the failure:
+            // no title-key entries at all, no NCCH slot keys, or no RSA
+            // entries for the signature checks decryption turns on.
+            const unsigned missing = MKLibrary.sharedLibrary.missingInstallKeyMask;
+            auto missingNames = [](unsigned mask) {
+                return [[MKLibrary namesForMissingKeyMask:mask]
+                    componentsJoinedByString:@", "];
+            };
             switch (status) {
+            case Service::AM::InstallStatus::ErrorMissingKeys: {
+                unsigned mask = missing & MKKeysMissingTitleKeyMask;
+                // Universal entries present: the ticket needs a specific
+                // common<index> this file does not contain.
+                NSString* names = mask ? missingNames(mask) : @"common0-common5";
+                message = [NSString stringWithFormat:
+                    NSLocalizedString(@"error.cia.missingKeys", nil), names];
+                break;
+            }
+            case Service::AM::InstallStatus::ErrorDecryptionFailed: {
+                message = NSLocalizedString(@"error.cia.decryptFailed", nil);
+                unsigned mask = missing & MKKeysMissingNCCHMask;
+                if (mask) {
+                    message = [message stringByAppendingFormat:@"\n%@",
+                        [NSString stringWithFormat:
+                            NSLocalizedString(@"error.cia.missingEntries", nil),
+                            missingNames(mask)]];
+                }
+                break;
+            }
+            case Service::AM::InstallStatus::ErrorSignatureVerificationFailed: {
+                unsigned mask =
+                    missing & (MKKeysMissingTitleKeyMask | MKKeysMissingRSAMask);
+                if (mask) {
+                    // e.g. generatorConstant absent (title key derived
+                    // wrongly, content hash then mismatches) or the RSA
+                    // entries signature verification needs are absent.
+                    message = [NSString stringWithFormat:
+                        NSLocalizedString(@"error.cia.missingKeys", nil),
+                        missingNames(mask)];
+                } else {
+                    message =
+                        NSLocalizedString(@"error.cia.verificationFailed", nil);
+                }
+                break;
+            }
             case Service::AM::InstallStatus::ErrorEncrypted:
                 message = NSLocalizedString(@"error.cia.encrypted", nil);
                 break;

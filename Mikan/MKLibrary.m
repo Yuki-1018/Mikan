@@ -210,8 +210,103 @@
     return [self.systemDirectory URLByAppendingPathComponent:@"keys.txt"];
 }
 
-- (BOOL)hasAESKeys {
+- (NSURL *)sysdataKeysURL {
+    return [[self.coreUserDirectory URLByAppendingPathComponent:@"sysdata"
+                                                    isDirectory:YES]
+        URLByAppendingPathComponent:@"keys.txt"];
+}
+
+- (BOOL)hasImportedAESKeys {
     return [NSFileManager.defaultManager fileExistsAtPath:self.aesKeysURL.path];
+}
+
+- (BOOL)hasAESKeys {
+    // Imported copy OR a manually placed Core/sysdata/keys.txt (the file
+    // the core reads). Checking only the imported copy told users with
+    // valid manual keys that no keys were present.
+    return self.hasImportedAESKeys ||
+           [NSFileManager.defaultManager fileExistsAtPath:self.sysdataKeysURL.path];
+}
+
+- (BOOL)normalizeManualKeysFileIfNeeded {
+    // PrepareUserDirectory runs from Settings rendering, so skip the
+    // read/parse when the file is unchanged since the last check.
+    static NSString *checkedFingerprint;
+    NSDictionary *attrs = [NSFileManager.defaultManager
+        attributesOfItemAtPath:self.sysdataKeysURL.path error:nil];
+    if (!attrs.fileSize) return NO;
+    NSString *fingerprint = [NSString stringWithFormat:@"%llu-%f",
+        attrs.fileSize, attrs.fileModificationDate.timeIntervalSince1970];
+    @synchronized ([MKLibrary class]) {
+        if ([fingerprint isEqualToString:checkedFingerprint]) return NO;
+    }
+    NSData *data = [NSData dataWithContentsOfURL:self.sysdataKeysURL];
+    if (!data.length) return NO;
+    char *normalized = NULL;
+    NSInteger count = MKParseKeysFile(data.bytes, data.length, &normalized);
+    if (count < 0 || !normalized) {
+        free(normalized);
+        return NO; // leave an unparseable manual file exactly as placed
+    }
+    NSData *out = [NSData dataWithBytes:normalized length:strlen(normalized)];
+    free(normalized);
+    if ([out isEqualToData:data]) {
+        @synchronized ([MKLibrary class]) {
+            checkedFingerprint = fingerprint;
+        }
+        return NO;
+    }
+    // The core only reads AES entries under ":AES" and skips lines it
+    // cannot parse, so a legacy aes_keys.txt body, BOM/UTF-16 file or
+    // spaced "name = hex" lines placed by hand would yield zero keys
+    // in-core while looking fine here. Store the canonical form.
+    BOOL ok = [out writeToURL:self.sysdataKeysURL
+                      options:NSDataWritingAtomic
+                        error:nil];
+    if (ok) {
+        [self invalidateSystemFileCache];
+        NSDictionary *newAttrs = [NSFileManager.defaultManager
+            attributesOfItemAtPath:self.sysdataKeysURL.path error:nil];
+        @synchronized ([MKLibrary class]) {
+            checkedFingerprint = [NSString stringWithFormat:@"%llu-%f",
+                newAttrs.fileSize,
+                newAttrs.fileModificationDate.timeIntervalSince1970];
+        }
+    }
+    return ok;
+}
+
+- (unsigned)missingInstallKeyMask {
+    // The core reads sysdata/keys.txt; fall back to the imported copy
+    // for the (pre-PrepareUserDirectory) case where it has not been
+    // copied across yet.
+    NSData *data = [NSData dataWithContentsOfURL:self.sysdataKeysURL]
+                       ?: [NSData dataWithContentsOfURL:self.aesKeysURL];
+    if (!data.length) return MKKeysMissingAll;
+    return MKKeysMissingInstallEntries(data.bytes, data.length);
+}
+
++ (NSArray<NSString *> *)namesForMissingKeyMask:(unsigned)mask {
+    static const struct { unsigned flag; NSString *name; } kNames[] = {
+        {MKKeysMissingGeneratorConstant, @"generatorConstant"},
+        {MKKeysMissingSlot0x3DKeyX, @"slot0x3DKeyX"},
+        {MKKeysMissingCommonKey, @"common0"},
+        {MKKeysMissingSlot0x2CKeyX, @"slot0x2CKeyX"},
+        {MKKeysMissingSlot0x25KeyX, @"slot0x25KeyX"},
+        {MKKeysMissingSlot0x18KeyX, @"slot0x18KeyX"},
+        {MKKeysMissingSlot0x1BKeyX, @"slot0x1BKeyX"},
+        {MKKeysMissingEsRootExp, @"esRootExp"},
+        {MKKeysMissingEsRootMod, @"esRootMod"},
+        {MKKeysMissingAccessDescExp, @"accessDescExp"},
+        {MKKeysMissingAccessDescMod, @"accessDescMod"},
+        {MKKeysMissingNcchCfaExp, @"ncchCfaExp"},
+        {MKKeysMissingNcchCfaMod, @"ncchCfaMod"},
+    };
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); i++) {
+        if (mask & kNames[i].flag) [names addObject:kNames[i].name];
+    }
+    return names;
 }
 
 - (NSInteger)validateAESKeysAtURL:(NSURL *)url {
@@ -454,7 +549,7 @@ static NSString *g_issuesFingerprint;
     // a manually placed sysdata/keys.txt is used when no import exists.
     NSURL *sysdataKeys = [NSURL fileURLWithPath:
         [sysdata stringByAppendingPathComponent:@"keys.txt"]];
-    if (self.hasAESKeys) {
+    if (self.hasImportedAESKeys) {
         if ([self validateAESKeysAtURL:self.aesKeysURL] < 0)
             add(@"keysMalformed", @"error");
     } else if (MKIsNonEmptyFile(sysdataKeys.path)) {

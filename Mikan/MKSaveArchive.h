@@ -86,6 +86,17 @@ typedef NS_ENUM(NSInteger, MKCheatImportResult) {
                                   titleID:(uint64_t)titleID
                            forceOverwrite:(BOOL)forceOverwrite;
 
+/// Reads every file entry of a zip archive into memory, keyed by entry
+/// path. Used for user-imported controller skins (.deltaskin /
+/// .manicskin / RetroArch overlay zips), so the caller passes hard caps:
+/// archives with more entries, or more total uncompressed bytes, are
+/// rejected before inflating. Zip-slip entries (absolute paths, ".."
+/// components) are rejected. Returns nil with an error on failure.
++ (nullable NSDictionary<NSString *, NSData *> *)zipEntriesAtURL:(NSURL *)url
+                                                     maxEntries:(NSUInteger)maxEntries
+                                                  maxTotalBytes:(NSUInteger)maxTotalBytes
+                                                          error:(NSError **)error;
+
 @end
 
 NS_ASSUME_NONNULL_END

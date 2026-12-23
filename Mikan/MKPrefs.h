@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "MKCore.h"
+#import "MKLibretro.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -88,22 +89,81 @@ NS_ASSUME_NONNULL_BEGIN
 /// home/power, which have no on-screen or gamepad equivalent here).
 + (NSArray<NSNumber *> *)assignableButtons;
 
-/// External gamepad remapping. Inputs are physical gamepad
-/// controls (@"A" ... @"ZR", @"dpadUp"..., @"menu", @"options");
-/// each sends one 3DS button or -1 for none. Defaults match the
-/// printed labels (menu = START, options = SELECT). Several
-/// inputs may send the same 3DS button.
+/// External gamepad remapping (3DS wrappers over the generic
+/// per-system input map below). Inputs are physical gamepad
+/// controls; each sends one target button or -1 for none.
+/// Several inputs may send the same target.
 + (NSArray<NSString *> *)controllerInputs;
 + (NSInteger)controllerButtonForInput:(NSString *)input;
 + (void)setControllerButton:(NSInteger)button forInput:(NSString *)input;
 + (void)resetControllerButtonMap;
 + (BOOL)hasCustomControllerButtonMap;
-/// Physical input currently sending this 3DS button, if any.
 + (nullable NSString *)controllerInputForButton:(NSInteger)button;
 + (NSString *)nameForControllerInput:(NSString *)input;
-/// Swap left/right thumbsticks (Circle Pad <-> C-Stick).
 + (BOOL)controllerStickSwap;
 + (void)setControllerStickSwap:(BOOL)swap;
+
+/// Generic per-system input mapping, shared by every play screen.
+/// System identifiers are MKSystem identifiers (@"3ds", @"gba",
+/// @"wiiu", ...). Target values are in the backend's own button
+/// space: MKButton (3DS), MKRetroButton (libretro), or the Wii U
+/// virtual-GamePad bit number. Only targets the system actually
+/// has are listed, so the mapping UI never offers a dead button.
+/// Controller inputs are physical control IDs (@"A", @"ZL",
+/// @"dpadUp", @"menu", @"L3", @"leftStickUp", ...); keyboard
+/// inputs are HID usage codes as decimal strings (@"27" = X key),
+/// which is what UIKey.keyCode reports, so held keys (not just
+/// key-down pulses) can be tracked. Storage is sparse overrides
+/// in NSUserDefaults under MKInputMap.<system>.<kind>; legacy
+/// 3DS/retro keys are read as a fallback and migrated on write.
+typedef NS_ENUM(NSInteger, MKInputKind) {
+    MKInputKindController = 0,
+    MKInputKindKeyboard,
+};
++ (NSArray<NSNumber *> *)inputTargetsForSystem:(NSString *)system;
++ (NSString *)nameForInputTarget:(NSInteger)target system:(NSString *)system;
++ (NSArray<NSString *> *)physicalInputsForKind:(MKInputKind)kind;
++ (NSInteger)targetForInput:(NSString *)input
+                     system:(NSString *)system
+                       kind:(MKInputKind)kind;
++ (void)setTarget:(NSInteger)target
+         forInput:(NSString *)input
+           system:(NSString *)system
+             kind:(MKInputKind)kind;
+/// First physical input currently sending this target, if any.
++ (nullable NSString *)inputForTarget:(NSInteger)target
+                               system:(NSString *)system
+                                 kind:(MKInputKind)kind;
+/// Every physical input currently sending this target.
++ (NSArray<NSString *> *)inputsForTarget:(NSInteger)target
+                                  system:(NSString *)system
+                                    kind:(MKInputKind)kind;
++ (NSString *)nameForPhysicalInput:(NSString *)input kind:(MKInputKind)kind;
++ (void)resetInputMapForSystem:(NSString *)system kind:(MKInputKind)kind;
+/// On-screen touch remapping for libretro/Wii U systems: the
+/// touch slot is identified by its default target value; it
+/// sends the chosen target or -1. (3DS touch slots keep their
+/// named-slot API above.)
++ (NSArray<NSNumber *> *)touchSlotsForSystem:(NSString *)system;
++ (NSInteger)touchTargetForSlot:(NSInteger)slot system:(NSString *)system;
++ (void)setTouchTarget:(NSInteger)target
+               forSlot:(NSInteger)slot
+                system:(NSString *)system;
++ (void)resetTouchMapForSystem:(NSString *)system;
++ (BOOL)hasCustomInputMapForSystem:(NSString *)system kind:(MKInputKind)kind;
+/// Swap left/right thumbsticks for this system.
++ (BOOL)stickSwapForSystem:(NSString *)system;
++ (void)setStickSwap:(BOOL)swap forSystem:(NSString *)system;
++ (BOOL)systemHasAnalogSticks:(NSString *)system;
+/// Japan/overseas confirm-button layout: swaps A<->B (and X<->Y
+/// where those labels exist) for external controller + keyboard;
+/// the libretro touch layout follows it too, as before. Not
+/// offered on PlayStation systems (use remapping for \u25cb/\u00d7).
++ (BOOL)swapABForSystem:(NSString *)system;
++ (void)setSwapAB:(BOOL)swap forSystem:(NSString *)system;
++ (BOOL)systemSupportsSwapAB:(NSString *)system;
+/// Target after applying the JP/US swap (identity when off).
++ (NSInteger)swappedTarget:(NSInteger)target system:(NSString *)system;
 
 /// External display (HDMI/AirPlay) content: top screen only
 /// (default) or both screens side by side.

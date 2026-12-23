@@ -1,7 +1,12 @@
 #import "MKRetroPlayViewController.h"
 #import "MKSystem.h"
 #import "MKLibretro.h"
+#import "MKCore.h" // localIPAddress for the netplay host prompt
 #import "MKPrefs.h"
+#import "MKButtonMappingViewController.h"
+#import "MKSkin.h"
+#import "MKSkinView.h"
+#import "MKSkinListViewController.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import <AVFoundation/AVFoundation.h>
@@ -14,7 +19,7 @@
 // AVAudioEngine playback with a small ring buffer, touch controls,
 // external controllers, pause menu (states, speed, reset), and a debug
 // performance overlay. All features are free, like the 3DS side.
-@interface MKRetroPlayViewController () <UIDocumentPickerDelegate>
+@interface MKRetroPlayViewController () <UIDocumentPickerDelegate, MKSkinViewDelegate>
 @property (nonatomic, strong) MKSystem *system;
 @property (nonatomic, strong) NSURL *gameURL;
 @property (nonatomic, strong) MKLibretroSession *session;
@@ -36,6 +41,26 @@
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSValue *> *layoutDefaults;
 @property (nonatomic) BOOL editingLayout;
 @property (nonatomic, strong) UIView *layoutEditBarView;
+// Input aggregation (see setupInput): per-source held sets.
+@property (nonatomic, strong) NSMutableArray<GCController *> *controllers;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSSet<NSNumber *> *> *controllerButtonStates;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSArray<NSValue *> *> *controllerAnalogStates;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *touchButtons;
+@property (nonatomic, strong) NSMutableSet<NSString *> *keyboardKeys;
+@property (nonatomic, strong) NSArray<NSMutableSet<NSNumber *> *> *appliedButtons;
+@property (nonatomic) CGPoint touchAnalogLeft, touchAnalogRight;
+// Skin input feeds the same aggregation as touch/keyboard/pads, so
+// refreshInput never clobbers a skin-held button or stick (and vice
+// versa). Buttons are stored already A/B-swap-mapped.
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *skinButtons;
+@property (nonatomic) CGPoint skinAnalogLeft, skinAnalogRight;
+// Imported controller skin (Delta/Manic/RetroArch) or legacy
+// background image; nil skinView = built-in controls.
+@property (nonatomic, strong) MKSkinView *skinView;
+@property (nonatomic, strong) UIImageView *backgroundSkinView;
+@property (nonatomic, strong) NSMutableArray<CAMetalLayer *> *screenLayers;
+@property (nonatomic, weak) UIButton *menuButton;
+@property (nonatomic) double speedBeforeFastForward;
 @end
 
 static const void *MKLayoutIDKey = &MKLayoutIDKey;
@@ -67,18 +92,42 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     self.debugLabel.hidden = ![NSUserDefaults.standardUserDefaults boolForKey:@"MKPerfOverlay"];
     [self.view addSubview:self.debugLabel];
 
-    [self applySavedSkin];
     [self buildControls];
+    [self applySkinSelection];
     [self applyFilter];
     [self startAudio];
     [self startSession];
-    [NSNotificationCenter.defaultCenter addObserver:self
-        selector:@selector(controllerConnected:)
-        name:GCControllerDidConnectNotification object:nil];
+    [self setupInput];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    self.skinView.frame = self.view.bounds;
+    NSArray<NSValue *> *skinScreens = self.skinView.screenRects;
+    if (skinScreens.count) {
+        // The skin places the game screen(s); one Metal layer each.
+        [self ensureScreenLayers:skinScreens.count];
+        for (NSUInteger i = 0; i < skinScreens.count; i++) {
+            CAMetalLayer *layer = self.screenLayers[i];
+            layer.hidden = NO;
+            layer.contentsGravity = kCAGravityResize;
+            layer.frame = skinScreens[i].CGRectValue;
+        }
+        for (NSUInteger i = skinScreens.count;
+             i < self.screenLayers.count; i++)
+            self.screenLayers[i].hidden = YES;
+        CGRect safe = self.view.safeAreaLayoutGuide.layoutFrame;
+        [self.debugLabel sizeToFit];
+        self.debugLabel.frame = CGRectMake(safe.origin.x + 6,
+                                           safe.origin.y + 4,
+                                           self.debugLabel.frame.size.width,
+                                           self.debugLabel.frame.size.height);
+        return;
+    }
+    for (NSUInteger i = 1; i < self.screenLayers.count; i++)
+        self.screenLayers[i].hidden = YES;
+    self.metalLayer.hidden = NO;
+    self.metalLayer.contentsGravity = kCAGravityResizeAspect;
     CGRect safe = self.view.safeAreaLayoutGuide.layoutFrame;
     double aspect = self.session.aspectRatio > 0 ? self.session.aspectRatio : 4.0 / 3.0;
     CGFloat w = safe.size.width, h = w / aspect;
@@ -116,8 +165,44 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
         return;
     }
     [self loadCheats];
+    [self rebindControllers];
     [self becomeFirstResponder];
     [self.view setNeedsLayout];
+}
+
+- (void)ensureScreenLayers:(NSUInteger)count {
+    if (!self.screenLayers)
+        self.screenLayers = [NSMutableArray arrayWithObject:self.metalLayer];
+    while (self.screenLayers.count < count) {
+        CAMetalLayer *layer = [CAMetalLayer layer];
+        layer.device = self.device;
+        layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+        layer.magnificationFilter = self.metalLayer.magnificationFilter;
+        [self.view.layer insertSublayer:layer above:self.metalLayer];
+        [self.screenLayers addObject:layer];
+    }
+}
+
+/// Full console frame size for scaling skin inputFrame crops (Delta
+/// inputFrames are in console pixels). Variable-resolution systems
+/// use their common size; a missing inputFrame means the whole frame.
+- (CGSize)consoleFrameSize {
+    NSDictionary<NSString *, NSValue *> *sizes = @{
+        @"gb": [NSValue valueWithCGSize:CGSizeMake(160, 144)],
+        @"gbc": [NSValue valueWithCGSize:CGSizeMake(160, 144)],
+        @"gba": [NSValue valueWithCGSize:CGSizeMake(240, 160)],
+        @"nes": [NSValue valueWithCGSize:CGSizeMake(256, 240)],
+        @"snes": [NSValue valueWithCGSize:CGSizeMake(256, 224)],
+        @"n64": [NSValue valueWithCGSize:CGSizeMake(256, 224)],
+        @"nds": [NSValue valueWithCGSize:CGSizeMake(256, 384)],
+        @"psx": [NSValue valueWithCGSize:CGSizeMake(320, 240)],
+        @"psp": [NSValue valueWithCGSize:CGSizeMake(480, 272)],
+        @"gc": [NSValue valueWithCGSize:CGSizeMake(640, 480)],
+        @"wii": [NSValue valueWithCGSize:CGSizeMake(640, 480)],
+        @"ps2": [NSValue valueWithCGSize:CGSizeMake(640, 448)],
+    };
+    NSValue *size = sizes[self.system.identifier];
+    return size ? size.CGSizeValue : CGSizeZero;
 }
 
 - (void)presentFrame:(NSData *)bgra width:(NSUInteger)w height:(NSUInteger)h {
@@ -139,21 +224,62 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     }
     [self.texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0
                       withBytes:bgra.bytes bytesPerRow:w * 4];
-    id<CAMetalDrawable> drawable = [self.metalLayer nextDrawable];
-    if (!drawable) return;
-    id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
-    id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
-    // Blit source must fit the drawable (small window + large frame).
-    NSUInteger copyW = MIN(w, drawable.texture.width);
-    NSUInteger copyH = MIN(h, drawable.texture.height);
-    [blit copyFromTexture:self.texture sourceSlice:0 sourceLevel:0
-             sourceOrigin:MTLOriginMake(0, 0, 0)
-               sourceSize:MTLSizeMake(copyW, copyH, 1)
-                toTexture:drawable.texture destinationSlice:0 destinationLevel:0
-        destinationOrigin:MTLOriginMake(0, 0, 0)];
-    [blit endEncoding];
-    [buffer presentDrawable:drawable];
-    [buffer commit];
+    NSArray<MKSkinScreen *> *skinScreens =
+        self.skinView.representation.screens;
+    if (skinScreens.count) {
+        // One drawable per skin screen, blitting its inputFrame crop
+        // at native resolution; the layer frame (outputFrame) scales.
+        [self ensureScreenLayers:skinScreens.count];
+        CGSize console = [self consoleFrameSize];
+        for (NSUInteger i = 0; i < skinScreens.count; i++) {
+            CGRect input = skinScreens[i].inputFrame;
+            NSUInteger originX = 0, originY = 0, cropW = w, cropH = h;
+            if (!CGRectIsNull(input) && console.width > 0) {
+                originX = (NSUInteger)MAX(0, input.origin.x / console.width * w);
+                originY = (NSUInteger)MAX(0, input.origin.y / console.height * h);
+                cropW = (NSUInteger)MAX(1, input.size.width / console.width * w);
+                cropH = (NSUInteger)MAX(1, input.size.height / console.height * h);
+                if (originX + cropW > w) cropW = w - originX;
+                if (originY + cropH > h) cropH = h - originY;
+            }
+            CAMetalLayer *layer = self.screenLayers[i];
+            if (!CGSizeEqualToSize(layer.drawableSize,
+                                   CGSizeMake(cropW, cropH)))
+                layer.drawableSize = CGSizeMake(cropW, cropH);
+            id<CAMetalDrawable> drawable = [layer nextDrawable];
+            if (!drawable) continue;
+            id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
+            id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
+            [blit copyFromTexture:self.texture sourceSlice:0 sourceLevel:0
+                     sourceOrigin:MTLOriginMake(originX, originY, 0)
+                       sourceSize:MTLSizeMake(
+                           MIN(cropW, drawable.texture.width),
+                           MIN(cropH, drawable.texture.height), 1)
+                        toTexture:drawable.texture destinationSlice:0
+                 destinationLevel:0
+                destinationOrigin:MTLOriginMake(0, 0, 0)];
+            [blit endEncoding];
+            [buffer presentDrawable:drawable];
+            [buffer commit];
+        }
+    } else {
+        id<CAMetalDrawable> drawable = [self.metalLayer nextDrawable];
+        if (!drawable) return;
+        id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
+        id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
+        // Blit source must fit the drawable (small window + large frame).
+        NSUInteger copyW = MIN(w, drawable.texture.width);
+        NSUInteger copyH = MIN(h, drawable.texture.height);
+        [blit copyFromTexture:self.texture sourceSlice:0 sourceLevel:0
+                 sourceOrigin:MTLOriginMake(0, 0, 0)
+                   sourceSize:MTLSizeMake(copyW, copyH, 1)
+                    toTexture:drawable.texture destinationSlice:0
+             destinationLevel:0
+            destinationOrigin:MTLOriginMake(0, 0, 0)];
+        [blit endEncoding];
+        [buffer presentDrawable:drawable];
+        [buffer commit];
+    }
     if (!self.debugLabel.hidden) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self.debugLabel.text = [NSString stringWithFormat:@" %@  %.1f fps  %lux%lu  %.2fx ",
@@ -261,10 +387,12 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
 }
 - (void)buttonDown:(UIButton *)sender {
     if (self.editingLayout) return;
-    [self.session setButton:[self mappedButton:(MKRetroButton)sender.tag] pressed:YES];
+    [self.touchButtons addObject:@(sender.tag)];
+    [self refreshInput];
 }
 - (void)buttonUp:(UIButton *)sender {
-    [self.session setButton:[self mappedButton:(MKRetroButton)sender.tag] pressed:NO];
+    [self.touchButtons removeObject:@(sender.tag)];
+    [self refreshInput];
 }
 
 #pragma mark - Controller layout editing (all libretro systems)
@@ -313,7 +441,9 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     }
 }
 - (void)enterLayoutEditing {
+    if (self.skinView) return; // skin frames are fixed
     self.editingLayout = YES;
+    [self applyTouchVisibility];
     self.session.paused = YES;
     // Single-finger drag for every control while editing.
     for (UIView *view in self.layoutControls.allValues) {
@@ -371,6 +501,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
 }
 - (void)exitLayoutEditing {
     self.editingLayout = NO;
+    [self applyTouchVisibility];
     [self.layoutEditBarView removeFromSuperview];
     self.layoutEditBarView = nil;
     self.session.paused = NO;
@@ -386,6 +517,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
         self.layoutControls = nil;
         self.layoutDefaults = nil;
         [self buildControls];
+        [self applySkinSelection];
         if (self.editingLayout) [self.view bringSubviewToFront:self.layoutEditBarView];
     }];
 }
@@ -509,7 +641,9 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     menuDrag.minimumPressDuration = 0.6;
     [menu addGestureRecognizer:menuDrag];
     [self.view addSubview:menu];
+    self.menuButton = menu;
     [self registerLayoutControl:menu controlID:@"menu"];
+    [self applyTouchVisibility];
 }
 
 
@@ -557,13 +691,16 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     if (gesture.state == UIGestureRecognizerStateEnded ||
         gesture.state == UIGestureRecognizerStateCancelled) {
         knob.center = CGPointMake(55, 55);
-        [self.session setAnalogX:0 y:0 rightStick:baseView.tag == 9002];
+        if (baseView.tag == 9002) self.touchAnalogRight = CGPointZero;
+        else self.touchAnalogLeft = CGPointZero;
+        [self refreshAnalog];
         return;
     }
     knob.center = CGPointMake(55 + t.x, 55 + t.y);
-    [self.session setAnalogX:(float)(t.x / maxOffset)
-                           y:(float)(t.y / maxOffset)
-                  rightStick:baseView.tag == 9002];
+    CGPoint stick = CGPointMake(t.x / maxOffset, t.y / maxOffset);
+    if (baseView.tag == 9002) self.touchAnalogRight = stick;
+    else self.touchAnalogLeft = stick;
+    [self refreshAnalog];
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -579,6 +716,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     [self.session setPointerX:0 y:0 pressed:NO];
 }
 - (void)updatePointer:(NSSet<UITouch *> *)touches pressed:(BOOL)pressed {
+    if (self.skinView) return; // skin touchscreen item handles it
     if (![self.system.identifier isEqualToString:@"nds"]) return;
     UITouch *touch = touches.anyObject;
     CGPoint point = [touch locationInView:self.view];
@@ -589,49 +727,314 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     [self.session setPointerX:x y:y pressed:pressed];
 }
 
-- (void)controllerConnected:(NSNotification *)note {
-    GCController *controller = note.object;
+#pragma mark - External controllers, keyboard, input aggregation
+
+// Every input source (touch, keyboard, each gamepad) keeps its own
+// held set; the session only ever sees the union per player, so
+// releasing one source cannot clear a button another source holds,
+// and disconnect/background clears exactly that source. Offline,
+// gamepads in connect order are Player 1 and Player 2 (further
+// pads are ignored); in netplay every local source merges into the
+// local player (host = P1, joiner = P2) and the peer drives the
+// other port.
+
+- (NSString *)controllerKey:(GCController *)controller {
+    return [NSString stringWithFormat:@"%p", controller];
+}
+
+- (void)setupInput {
+    self.controllers = [NSMutableArray array];
+    self.controllerButtonStates = [NSMutableDictionary dictionary];
+    self.controllerAnalogStates = [NSMutableDictionary dictionary];
+    self.touchButtons = [NSMutableSet set];
+    self.skinButtons = [NSMutableSet set];
+    self.keyboardKeys = [NSMutableSet set];
+    self.appliedButtons = @[[NSMutableSet set], [NSMutableSet set]];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(controllerConnected:)
+        name:GCControllerDidConnectNotification object:nil];
+    [center addObserver:self selector:@selector(controllerDisconnected:)
+        name:GCControllerDidDisconnectNotification object:nil];
+    [center addObserver:self selector:@selector(clearAllInputSources)
+        name:UIApplicationWillResignActiveNotification object:nil];
+    for (GCController *controller in GCController.controllers)
+        [self addController:controller];
+    [self applyTouchVisibility];
+}
+
+- (void)addController:(GCController *)controller {
+    if (!controller.extendedGamepad ||
+        [self.controllers containsObject:controller]) return;
+    [self.controllers addObject:controller];
+    [self bindController:controller];
+    [self snapshotController:controller];
+    [self applyTouchVisibility];
+}
+
+- (void)bindController:(GCController *)controller {
     GCExtendedGamepad *pad = controller.extendedGamepad;
     if (!pad) return;
     __weak typeof(self) weakSelf = self;
-    pad.valueChangedHandler = ^(GCExtendedGamepad *gamepad, GCControllerElement *element) {
-        MKLibretroSession *s = weakSelf.session;
-        [s setButton:MKRetroButtonA pressed:gamepad.buttonA.pressed];
-        [s setButton:MKRetroButtonB pressed:gamepad.buttonB.pressed];
-        [s setButton:MKRetroButtonX pressed:gamepad.buttonX.pressed];
-        [s setButton:MKRetroButtonY pressed:gamepad.buttonY.pressed];
-        [s setButton:MKRetroButtonL pressed:gamepad.leftShoulder.pressed];
-        [s setButton:MKRetroButtonR pressed:gamepad.rightShoulder.pressed];
-        [s setButton:MKRetroButtonL2 pressed:gamepad.leftTrigger.pressed];
-        [s setButton:MKRetroButtonR2 pressed:gamepad.rightTrigger.pressed];
-        [s setButton:MKRetroButtonUp pressed:gamepad.dpad.up.pressed];
-        [s setButton:MKRetroButtonDown pressed:gamepad.dpad.down.pressed];
-        [s setButton:MKRetroButtonLeft pressed:gamepad.dpad.left.pressed];
-        [s setButton:MKRetroButtonRight pressed:gamepad.dpad.right.pressed];
-        [s setButton:MKRetroButtonStart pressed:gamepad.buttonMenu.pressed];
-        [s setButton:MKRetroButtonSelect pressed:gamepad.buttonOptions.pressed];
-        // Stick clicks (DualShock 2 L3/R3 on PS2; harmless elsewhere).
-        [s setButton:MKRetroButtonL3 pressed:gamepad.leftThumbstickButton.pressed];
-        [s setButton:MKRetroButtonR3 pressed:gamepad.rightThumbstickButton.pressed];
-        [s setAnalogX:gamepad.leftThumbstick.xAxis.value
-                    y:-gamepad.leftThumbstick.yAxis.value rightStick:NO];
-        [s setAnalogX:gamepad.rightThumbstick.xAxis.value
-                    y:-gamepad.rightThumbstick.yAxis.value rightStick:YES];
+    __weak GCController *weakController = controller;
+    pad.valueChangedHandler =
+        ^(GCExtendedGamepad *gamepad, GCControllerElement *element) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (weakController)
+                    [weakSelf snapshotController:weakController];
+            });
+        };
+}
+
+- (void)rebindControllers {
+    // The mapping screen's listening handlers replace these;
+    // restore them (and resnapshot) when it closes.
+    for (GCController *controller in self.controllers) {
+        [self bindController:controller];
+        [self snapshotController:controller];
+    }
+    [self refreshInput];
+}
+
+- (void)controllerConnected:(NSNotification *)note {
+    [self addController:note.object];
+}
+
+- (void)controllerDisconnected:(NSNotification *)note {
+    GCController *controller = note.object;
+    NSString *key = [self controllerKey:controller];
+    [self.controllers removeObject:controller];
+    [self.controllerButtonStates removeObjectForKey:key];
+    [self.controllerAnalogStates removeObjectForKey:key];
+    controller.extendedGamepad.valueChangedHandler = nil;
+    // Remaining pads shift up (the next pad becomes Player 1).
+    [self refreshInput];
+    [self applyTouchVisibility];
+}
+
+- (void)applyTouchVisibility {
+    // Touch controls hide while any external pad is connected
+    // (the menu button stays); layout editing always shows them.
+    BOOL hide = self.controllers.count > 0 && !self.editingLayout;
+    for (NSString *controlID in self.layoutControls) {
+        if ([controlID isEqualToString:@"menu"]) continue;
+        self.layoutControls[controlID].hidden = hide;
+    }
+    if (hide) {
+        [self.touchButtons removeAllObjects];
+        self.touchAnalogLeft = CGPointZero;
+        self.touchAnalogRight = CGPointZero;
+        [self refreshInput];
+    }
+}
+
+- (NSDictionary<NSString *, GCControllerButtonInput *> *)
+    gamepadInputs:(GCExtendedGamepad *)pad {
+    NSMutableDictionary *inputs = [@{
+        @"A": pad.buttonA, @"B": pad.buttonB,
+        @"X": pad.buttonX, @"Y": pad.buttonY,
+        @"L": pad.leftShoulder, @"R": pad.rightShoulder,
+        @"ZL": pad.leftTrigger, @"ZR": pad.rightTrigger,
+        @"dpadUp": pad.dpad.up, @"dpadDown": pad.dpad.down,
+        @"dpadLeft": pad.dpad.left, @"dpadRight": pad.dpad.right,
+    } mutableCopy];
+    if (pad.buttonMenu) inputs[@"menu"] = pad.buttonMenu;
+    if (pad.buttonOptions) inputs[@"options"] = pad.buttonOptions;
+    if (pad.buttonHome) inputs[@"home"] = pad.buttonHome;
+    if (pad.leftThumbstickButton) inputs[@"L3"] = pad.leftThumbstickButton;
+    if (pad.rightThumbstickButton) inputs[@"R3"] = pad.rightThumbstickButton;
+    return inputs;
+}
+
+- (void)snapshotController:(GCController *)controller {
+    GCExtendedGamepad *pad = controller.extendedGamepad;
+    NSString *key = [self controllerKey:controller];
+    if (!pad) {
+        [self.controllerButtonStates removeObjectForKey:key];
+        [self.controllerAnalogStates removeObjectForKey:key];
+        [self refreshInput];
+        return;
+    }
+    NSString *system = self.system.identifier;
+    NSMutableSet<NSNumber *> *pressed = [NSMutableSet set];
+    NSDictionary<NSString *, GCControllerButtonInput *> *inputs =
+        [self gamepadInputs:pad];
+    for (NSString *inputID in inputs) {
+        if (!inputs[inputID].pressed) continue;
+        NSInteger target = [MKPrefs targetForInput:inputID system:system
+                                              kind:MKInputKindController];
+        target = [MKPrefs swappedTarget:target system:system];
+        if (target >= 0) [pressed addObject:@(target)];
+    }
+    // Stick directions as digital inputs (firm push, 0.5).
+    struct { GCControllerDirectionPad *stick; NSString *prefix; } sticks[] = {
+        {pad.leftThumbstick, @"leftStick"},
+        {pad.rightThumbstick, @"rightStick"}};
+    for (int i = 0; i < 2; i++) {
+        float x = sticks[i].stick.xAxis.value;
+        float y = sticks[i].stick.yAxis.value;
+        NSArray<NSString *> *dirs = @[];
+        if (y > 0.5f) dirs = [dirs arrayByAddingObject:@"Up"];
+        if (y < -0.5f) dirs = [dirs arrayByAddingObject:@"Down"];
+        if (x < -0.5f) dirs = [dirs arrayByAddingObject:@"Left"];
+        if (x > 0.5f) dirs = [dirs arrayByAddingObject:@"Right"];
+        for (NSString *dir in dirs) {
+            NSString *inputID = [sticks[i].prefix stringByAppendingString:dir];
+            NSInteger target = [MKPrefs targetForInput:inputID system:system
+                                                  kind:MKInputKindController];
+            target = [MKPrefs swappedTarget:target system:system];
+            if (target >= 0) [pressed addObject:@(target)];
+        }
+    }
+    self.controllerButtonStates[key] = pressed;
+    BOOL swap = [MKPrefs stickSwapForSystem:system];
+    CGPoint left = CGPointMake(pad.leftThumbstick.xAxis.value,
+                               -pad.leftThumbstick.yAxis.value);
+    CGPoint right = CGPointMake(pad.rightThumbstick.xAxis.value,
+                                -pad.rightThumbstick.yAxis.value);
+    self.controllerAnalogStates[key] = @[
+        [NSValue valueWithCGPoint:swap ? right : left],
+        [NSValue valueWithCGPoint:swap ? left : right]];
+    [self refreshInput];
+}
+
+- (NSInteger)playerForControllerAtIndex:(NSUInteger)index {
+    if (self.session.netplayActive) return self.session.localPlayerIndex;
+    return index == 0 ? 0 : index == 1 ? 1 : -1;
+}
+
+- (void)refreshInput {
+    if (!self.session) return;
+    NSMutableArray<NSMutableSet<NSNumber *> *> *unionSets =
+        @[[NSMutableSet set], [NSMutableSet set]].mutableCopy;
+    NSInteger local = self.session.localPlayerIndex;
+    for (NSNumber *button in self.touchButtons) {
+        NSInteger target = [MKPrefs touchTargetForSlot:button.integerValue
+                                                system:self.system.identifier];
+        if (target >= 0)
+            [unionSets[(NSUInteger)local] addObject:
+                @([self mappedButton:(MKRetroButton)target])];
+    }
+    [unionSets[(NSUInteger)local] unionSet:self.skinButtons ?: [NSSet set]];
+    for (NSString *keyID in self.keyboardKeys) {
+        NSInteger target = [MKPrefs targetForInput:keyID
+                                            system:self.system.identifier
+                                              kind:MKInputKindKeyboard];
+        target = [MKPrefs swappedTarget:target system:self.system.identifier];
+        if (target >= 0) [unionSets[(NSUInteger)local] addObject:@(target)];
+    }
+    [self.controllers enumerateObjectsUsingBlock:
+        ^(GCController *controller, NSUInteger index, BOOL *stop) {
+            NSInteger player = [self playerForControllerAtIndex:index];
+            if (player < 0) return;
+            NSSet *buttons =
+                self.controllerButtonStates[[self controllerKey:controller]];
+            [unionSets[(NSUInteger)player] unionSet:buttons ?: [NSSet set]];
+        }];
+    for (NSInteger player = 0; player < 2; player++) {
+        NSMutableSet<NSNumber *> *applied =
+            self.appliedButtons[(NSUInteger)player];
+        NSSet<NSNumber *> *now = unionSets[(NSUInteger)player];
+        for (NSNumber *button in now)
+            if (![applied containsObject:button])
+                [self.session setButton:(MKRetroButton)button.integerValue
+                                pressed:YES player:player];
+        for (NSNumber *button in applied)
+            if (![now containsObject:button])
+                [self.session setButton:(MKRetroButton)button.integerValue
+                                pressed:NO player:player];
+        self.appliedButtons[(NSUInteger)player] = [now mutableCopy];
+    }
+    [self refreshAnalog];
+}
+
+- (void)refreshAnalog {
+    if (!self.session) return;
+    // Per player/stick: the connected pad with the largest
+    // deflection wins; the touch stick is the local fallback.
+    for (NSInteger player = 0; player < 2; player++) {
+        CGPoint best[2] = {CGPointZero, CGPointZero};
+        for (NSUInteger index = 0; index < self.controllers.count; index++) {
+            if ([self playerForControllerAtIndex:index] != player) continue;
+            GCController *controller = self.controllers[index];
+            NSArray<NSValue *> *analog =
+                self.controllerAnalogStates[[self controllerKey:controller]];
+            for (int stick = 0; stick < 2; stick++) {
+                CGPoint point = analog[(NSUInteger)stick].CGPointValue;
+                if (hypot(point.x, point.y) >
+                    hypot(best[stick].x, best[stick].y))
+                    best[stick] = point;
+            }
+        }
+        if (player == self.session.localPlayerIndex) {
+            // Skin stick wins over the built-in touch stick (the
+            // built-in controls are hidden while a skin is active).
+            CGPoint localLeft = hypot(self.skinAnalogLeft.x,
+                                      self.skinAnalogLeft.y) >= 0.05
+                ? self.skinAnalogLeft : self.touchAnalogLeft;
+            CGPoint localRight = hypot(self.skinAnalogRight.x,
+                                       self.skinAnalogRight.y) >= 0.05
+                ? self.skinAnalogRight : self.touchAnalogRight;
+            if (hypot(best[0].x, best[0].y) < 0.05) best[0] = localLeft;
+            if (hypot(best[1].x, best[1].y) < 0.05) best[1] = localRight;
+        }
+        [self.session setAnalogX:(float)best[0].x y:(float)best[0].y
+                      rightStick:NO player:player];
+        [self.session setAnalogX:(float)best[1].x y:(float)best[1].y
+                      rightStick:YES player:player];
+    }
+}
+
+- (void)clearAllInputSources {
+    [self.touchButtons removeAllObjects];
+    [self.skinButtons removeAllObjects];
+    self.skinAnalogLeft = CGPointZero;
+    self.skinAnalogRight = CGPointZero;
+    [self.keyboardKeys removeAllObjects];
+    [self.controllerButtonStates removeAllObjects];
+    [self.controllerAnalogStates removeAllObjects];
+    self.touchAnalogLeft = CGPointZero;
+    self.touchAnalogRight = CGPointZero;
+    [self.session clearAllInput];
+    self.appliedButtons = @[[NSMutableSet set], [NSMutableSet set]];
+    [self.session setPointerX:0 y:0 pressed:NO];
+}
+
+- (void)showButtonMapping:(MKButtonMappingMode)mode {
+    [self clearAllInputSources];
+    self.session.paused = YES;
+    MKButtonMappingViewController *mapping =
+        [[MKButtonMappingViewController alloc]
+            initWithMode:mode
+            systemIdentifier:self.system.identifier
+                 displayName:self.system.displayName];
+    __weak typeof(self) weakSelf = self;
+    mapping.onFinish = ^{
+        [weakSelf rebindControllers];
+        weakSelf.session.paused = NO;
+        [weakSelf becomeFirstResponder];
     };
+    UINavigationController *nav =
+        [[UINavigationController alloc] initWithRootViewController:mapping];
+    [self presentViewController:nav animated:YES completion:^{
+        nav.presentationController.delegate = mapping;
+    }];
 }
 
 #pragma mark - Menu
 
 - (void)showMenu {
+    [self clearAllInputSources];
     self.session.paused = YES;
     __weak typeof(self) weakSelf = self;
+    BOOL netplay = self.session.netplayActive;
     UIAlertController *menu = [UIAlertController alertControllerWithTitle:self.system.displayName
-        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+        message:netplay ? NSLocalizedString(@"retro.netplayActive", nil) : nil
+        preferredStyle:UIAlertControllerStyleActionSheet];
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.resume", nil)
         style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *a) {
             weakSelf.session.paused = NO;
         }]];
-    for (NSInteger slot = 1; slot <= 5; slot++) {
+    for (NSInteger slot = 1; !netplay && slot <= 5; slot++) {
         NSString *saveTitle = [NSString stringWithFormat:
             NSLocalizedString(@"retro.saveSlot", nil), (long)slot];
         [menu addAction:[UIAlertAction actionWithTitle:saveTitle
@@ -651,7 +1054,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 }]];
         }
     }
-    for (NSNumber *speed in @[@0.5, @1.0, @2.0, @3.0, @5.0]) {
+    for (NSNumber *speed in netplay ? @[] : @[@0.5, @1.0, @2.0, @3.0, @5.0]) {
         NSString *title = [NSString stringWithFormat:
             NSLocalizedString(@"retro.speed", nil), speed.doubleValue];
         [menu addAction:[UIAlertAction actionWithTitle:title
@@ -660,6 +1063,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 weakSelf.session.paused = NO;
             }]];
     }
+    if (!netplay)
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.cheats", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             if (weakSelf.system.isPS2) {
@@ -682,17 +1086,40 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 [weakSelf showCheats];
             }
         }]];
-    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.swapAB", nil)
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"mapping.touch.title", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
-            NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-            [d setBool:![d boolForKey:@"MKRetroSwapAB"] forKey:@"MKRetroSwapAB"];
-            weakSelf.session.paused = NO;
+            [weakSelf showButtonMapping:MKButtonMappingModeTouch];
         }]];
-    // PS2: no lockstep netplay (core is multi-threaded, states are
-    // ~68 MiB, native online is DEV9) and no rewind (upstream reports
-    // rewind unsupported; serialize size exceeds the host ring cap).
-    // Offering either would be a control that does nothing.
-    if (!self.system.isPS2) {
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"mapping.controller.title", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf showButtonMapping:MKButtonMappingModeController];
+        }]];
+    [menu addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"mapping.keyboard.title", nil)
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+            [weakSelf showButtonMapping:MKButtonMappingModeKeyboard];
+        }]];
+    if ([MKPrefs systemSupportsSwapAB:self.system.identifier]) {
+        NSString *swapTitle = [NSString stringWithFormat:@"%@%@",
+            [MKPrefs swapABForSystem:self.system.identifier] ? @"✓ " : @"　",
+            NSLocalizedString(@"retro.swapAB", nil)];
+        [menu addAction:[UIAlertAction actionWithTitle:swapTitle
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                [MKPrefs setSwapAB:![MKPrefs swapABForSystem:weakSelf.system.identifier]
+                         forSystem:weakSelf.system.identifier];
+                [weakSelf refreshInput];
+                weakSelf.session.paused = NO;
+            }]];
+    }
+    // Lockstep netplay only where it can actually work (real Player-2
+    // port + deterministic interpreter: NES/SNES/N64/PS1). Offering it
+    // on single-player systems (GB/DS/PSP...), GC/Wii, or PS2 would be
+    // a control that does nothing or desyncs; those systems use their
+    // native online settings instead (Settings > By System > Online).
+    if (!netplay && [MKLibretroSession
+            netplaySupportedForSystemIdentifier:self.system.identifier]) {
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.netplayHost", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [weakSelf restartWithNetplayHost:YES address:nil];
@@ -705,12 +1132,24 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 preferredStyle:UIAlertControllerStyleAlert];
             [prompt addTextFieldWithConfigurationHandler:^(UITextField *field) {
                 field.placeholder = @"192.168.1.10";
-                field.keyboardType = UIKeyboardTypeDecimalPad;
+                field.text = [NSUserDefaults.standardUserDefaults
+                    stringForKey:@"MKNetplayLastAddress"];
+                field.keyboardType = UIKeyboardTypeURL;
+                field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+                field.autocorrectionType = UITextAutocorrectionTypeNo;
             }];
             [prompt addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.ok", nil)
                 style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *act) {
-                    [weakSelf restartWithNetplayHost:NO
-                        address:prompt.textFields.firstObject.text];
+                    NSString *address = [prompt.textFields.firstObject.text
+                        stringByTrimmingCharactersInSet:
+                            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                    if (!address.length) {
+                        weakSelf.session.paused = NO;
+                        return;
+                    }
+                    [NSUserDefaults.standardUserDefaults setObject:address
+                        forKey:@"MKNetplayLastAddress"];
+                    [weakSelf restartWithNetplayHost:NO address:address];
                 }]];
             [prompt addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"common.cancel", nil)
                 style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *act) {
@@ -718,8 +1157,8 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 }]];
             [weakSelf presentViewController:prompt animated:YES completion:nil];
         }]];
-    } // !isPS2 (netplay)
-    if (self.session.discCount > 1) {
+    } // netplay-supported systems
+    if (!netplay && self.session.discCount > 1) {
         for (NSUInteger disc = 0; disc < self.session.discCount; disc++) {
             NSString *title = [NSString stringWithFormat:
                 NSLocalizedString(@"retro.discSwap", nil), (unsigned long)disc + 1];
@@ -731,7 +1170,7 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
                 }]];
         }
     }
-    if (!self.system.isPS2) {
+    if (!netplay && !self.system.isPS2) {
     [menu addAction:[UIAlertAction
         actionWithTitle:NSLocalizedString(weakSelf.session.rewindEnabled
             ? @"retro.rewindOff" : @"retro.rewindOn", nil)
@@ -756,19 +1195,24 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
             [weakSelf applyFilter];
             weakSelf.session.paused = NO;
         }]];
-    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.skinImport", nil)
+    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"skins.title", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
-            [weakSelf importSkin];
+            [weakSelf presentSkinList];
         }]];
-    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.editLayout", nil)
-        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
-            [weakSelf enterLayoutEditing];
-        }]];
-    [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"layout.reset", nil)
-        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
-            [weakSelf resetControllerLayout];
-            weakSelf.session.paused = NO;
-        }]];
+    if (!self.skinView) {
+        // Layout editing moves the built-in controls; skin frames are
+        // fixed by the skin file, so it is not offered with a skin.
+        [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"play.editLayout", nil)
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                [weakSelf enterLayoutEditing];
+            }]];
+        [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"layout.reset", nil)
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
+                [weakSelf resetControllerLayout];
+                weakSelf.session.paused = NO;
+            }]];
+    }
+    if (!netplay)
     [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"retro.reset", nil)
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) {
             [weakSelf.session resetGame];
@@ -824,20 +1268,6 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    if (objc_getAssociatedObject(controller, "mkSkin")) {
-        NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
-            inDomains:NSUserDomainMask].firstObject;
-        NSURL *dir = [[base URLByAppendingPathComponent:@"Systems" isDirectory:YES]
-            URLByAppendingPathComponent:self.system.identifier isDirectory:YES];
-        [NSFileManager.defaultManager createDirectoryAtURL:dir
-            withIntermediateDirectories:YES attributes:nil error:nil];
-        NSURL *dest = [dir URLByAppendingPathComponent:@"skin.png"];
-        [NSFileManager.defaultManager removeItemAtURL:dest error:nil];
-        [NSFileManager.defaultManager copyItemAtURL:urls.firstObject toURL:dest error:nil];
-        [self applySavedSkin];
-        self.session.paused = NO;
-        return;
-    }
     NSString *text = [NSString stringWithContentsOfURL:urls.firstObject
         encoding:NSUTF8StringEncoding error:nil];
     if (!text) { self.session.paused = NO; return; }
@@ -890,33 +1320,195 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
         scan.tag = 9100;
         scan.userInteractionEnabled = NO;
         scan.backgroundColor = [UIColor colorWithWhite:0 alpha:0.18];
-        [self.view insertSubview:scan aboveSubview:self.debugLabel];
+        if (self.skinView)
+            [self.view insertSubview:scan belowSubview:self.skinView];
+        else
+            [self.view insertSubview:scan aboveSubview:self.debugLabel];
     }
     scan.hidden = mode != 2;
     scan.frame = self.metalLayer.frame;
 }
-- (void)importSkin {
-    // Skin = background image behind the controls (user-supplied;
-    // no bundled third-party skins). Stored per system.
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];
-    picker.delegate = self;
-    objc_setAssociatedObject(picker, "mkSkin", @YES, OBJC_ASSOCIATION_RETAIN);
-    [self presentViewController:picker animated:YES completion:nil];
+#pragma mark - Controller skins (Delta / Manic / RetroArch / background)
+
+- (void)applySkinSelection {
+    NSString *systemID = self.system.identifier;
+    MKSkin *skin = [MKSkinStore selectedSkinForSystem:systemID];
+    if (skin) {
+        [self.backgroundSkinView removeFromSuperview];
+        self.backgroundSkinView = nil;
+        if (![self.skinView.skin.identifier isEqualToString:skin.identifier]) {
+            [self.skinView releaseAllInputs];
+            [self.skinView removeFromSuperview];
+            self.skinView = [[MKSkinView alloc] initWithSkin:skin];
+            self.skinView.delegate = self;
+            self.skinView.frame = self.view.bounds;
+            self.skinView.autoresizingMask =
+                UIViewAutoresizingFlexibleWidth |
+                UIViewAutoresizingFlexibleHeight;
+            [self.view addSubview:self.skinView];
+        }
+        [self.skinView reloadRepresentation];
+        // Built-in controls hide; the floating menu button stays only
+        // when the skin has no menu item of its own.
+        for (UIView *view in self.layoutControls.allValues)
+            view.hidden = YES;
+        self.menuButton.hidden = self.skinView.hasMenuItem;
+        [self.view bringSubviewToFront:self.debugLabel];
+        if (!self.menuButton.hidden)
+            [self.view bringSubviewToFront:self.menuButton];
+    } else {
+        [self.skinView releaseAllInputs];
+        [self.skinView removeFromSuperview];
+        self.skinView = nil;
+        for (UIView *view in self.layoutControls.allValues)
+            view.hidden = NO;
+        // Legacy background image selection (or unset with an old
+        // skin.png present, as before skins existed).
+        NSString *selection = [MKSkinStore selectionForSystem:systemID];
+        BOOL showBackground =
+            [selection isEqualToString:@"__background__"] ||
+            (!selection &&
+             [MKSkinStore hasBackgroundImageForSystem:systemID]);
+        [self.backgroundSkinView removeFromSuperview];
+        self.backgroundSkinView = nil;
+        if (showBackground) {
+            UIImage *image = [UIImage imageWithContentsOfFile:
+                [MKSkinStore backgroundImageURLForSystem:systemID].path];
+            if (image) {
+                UIImageView *bg =
+                    [[UIImageView alloc] initWithImage:image];
+                bg.frame = self.view.bounds;
+                bg.contentMode = UIViewContentModeScaleAspectFill;
+                bg.autoresizingMask = UIViewAutoresizingFlexibleWidth |
+                                      UIViewAutoresizingFlexibleHeight;
+                [self.view insertSubview:bg atIndex:0];
+                self.backgroundSkinView = bg;
+            }
+        }
+    }
+    [self.view setNeedsLayout];
 }
-- (void)applySavedSkin {
-    NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
-        inDomains:NSUserDomainMask].firstObject;
-    NSURL *url = [[[base URLByAppendingPathComponent:@"Systems" isDirectory:YES]
-        URLByAppendingPathComponent:self.system.identifier isDirectory:YES]
-        URLByAppendingPathComponent:@"skin.png"];
-    UIImage *image = [UIImage imageWithContentsOfFile:url.path];
-    if (!image) return;
-    UIImageView *bg = [[UIImageView alloc] initWithImage:image];
-    bg.frame = self.view.bounds;
-    bg.contentMode = UIViewContentModeScaleAspectFill;
-    bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view insertSubview:bg atIndex:0];
+
+- (void)presentSkinList {
+    self.session.paused = YES;
+    MKSkinListViewController *list =
+        [[MKSkinListViewController alloc] initWithSystem:self.system];
+    __weak typeof(self) weakSelf = self;
+    list.onSelectionChanged = ^{ [weakSelf applySkinSelection]; };
+    UINavigationController *nav =
+        [[UINavigationController alloc] initWithRootViewController:list];
+    list.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                             target:self
+                             action:@selector(skinListDone)];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+- (void)skinListDone {
+    [self dismissViewControllerAnimated:YES completion:nil];
+    self.session.paused = NO;
+}
+
+#pragma mark MKSkinViewDelegate
+
+- (void)skinView:(MKSkinView *)view
+       setButton:(NSInteger)button pressed:(BOOL)pressed {
+    NSNumber *mapped = @([self mappedButton:(MKRetroButton)button]);
+    if (pressed) [self.skinButtons addObject:mapped];
+    else [self.skinButtons removeObject:mapped];
+    [self refreshInput];
+}
+- (void)skinView:(MKSkinView *)view
+     setAnalogX:(float)x y:(float)y rightStick:(BOOL)right {
+    if (right) self.skinAnalogRight = CGPointMake(x, y);
+    else self.skinAnalogLeft = CGPointMake(x, y);
+    [self refreshAnalog];
+}
+- (void)skinView:(MKSkinView *)view
+    setPointerX:(float)x y:(float)y pressed:(BOOL)pressed {
+    [self.session setPointerX:x y:y pressed:pressed];
+}
+- (void)skinViewLayoutDidChange:(MKSkinView *)view {
+    self.menuButton.hidden = view.hasMenuItem;
+    if (!self.menuButton.hidden)
+        [self.view bringSubviewToFront:self.menuButton];
+    [self.view setNeedsLayout];
+}
+- (void)skinView:(MKSkinView *)view
+   performAction:(MKSkinAction)action pressed:(BOOL)pressed {
+    if (self.session.netplayActive &&
+        action != MK_SKIN_ACTION_MENU)
+        return; // quick save/load/fast-forward would desync the peer
+    switch (action) {
+    case MK_SKIN_ACTION_MENU:
+        if (pressed) [self showMenu];
+        break;
+    case MK_SKIN_ACTION_QUICK_SAVE:
+        if (pressed) [self.session saveStateToSlot:1 error:nil];
+        break;
+    case MK_SKIN_ACTION_QUICK_LOAD:
+        if (pressed && [self.session stateExistsForSlot:1])
+            [self.session loadStateFromSlot:1 error:nil];
+        break;
+    case MK_SKIN_ACTION_FAST_FORWARD:
+    case MK_SKIN_ACTION_FAST_FORWARD_2X:
+    case MK_SKIN_ACTION_FAST_FORWARD_3X:
+    case MK_SKIN_ACTION_FAST_FORWARD_4X: {
+        double factor = action == MK_SKIN_ACTION_FAST_FORWARD_2X ? 2
+            : action == MK_SKIN_ACTION_FAST_FORWARD_4X ? 4 : 3;
+        if (pressed) {
+            self.speedBeforeFastForward = self.session.speedMultiplier;
+            self.session.speedMultiplier = factor;
+        } else {
+            self.session.speedMultiplier =
+                self.speedBeforeFastForward > 0
+                    ? self.speedBeforeFastForward : 1;
+        }
+        break;
+    }
+    case MK_SKIN_ACTION_TOGGLE_FAST_FORWARD:
+        if (pressed)
+            self.session.speedMultiplier =
+                self.session.speedMultiplier > 1 ? 1 : 3;
+        break;
+    case MK_SKIN_ACTION_SLOW_MOTION:
+        if (pressed)
+            self.session.speedMultiplier =
+                self.session.speedMultiplier < 1 ? 1 : 0.5;
+        break;
+    case MK_SKIN_ACTION_RESTART:
+        if (pressed) [self.session resetGame];
+        break;
+    case MK_SKIN_ACTION_QUIT:
+        if (pressed) [self quit];
+        break;
+    case MK_SKIN_ACTION_CHEATS:
+        if (pressed && !self.system.isPS2) {
+            self.session.paused = YES;
+            [self showCheats];
+        }
+        break;
+    case MK_SKIN_ACTION_SKINS:
+        if (pressed) [self presentSkinList];
+        break;
+    case MK_SKIN_ACTION_FILTERS:
+        if (pressed) {
+            NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+            [d setInteger:([d integerForKey:@"MKRetroFilter"] + 1) % 3
+                   forKey:@"MKRetroFilter"];
+            [self applyFilter];
+        }
+        break;
+    case MK_SKIN_ACTION_REWIND:
+        if (pressed) [self.session rewindStep];
+        break;
+    case MK_SKIN_ACTION_SWAP_DISC:
+        if (pressed && self.session.discCount > 1)
+            [self.session swapToDisc:
+                (self.session.currentDisc + 1) % self.session.discCount];
+        break;
+    default:
+        break;
+    }
 }
 
 - (void)showCheats {
@@ -955,55 +1547,35 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
 
 #pragma mark - JP/US A-B swap, keyboard, layout editing
 
-- (BOOL)swapAB {
-    return [NSUserDefaults.standardUserDefaults boolForKey:@"MKRetroSwapAB"];
-}
+// JP/US swap applies to touch here; controller/keyboard targets
+// are swapped in refreshInput/snapshotController. All three use
+// the per-system MKPrefs setting (legacy global as fallback).
 - (MKRetroButton)mappedButton:(MKRetroButton)button {
-    if (!self.swapAB) return button;
-    if (button == MKRetroButtonA) return MKRetroButtonB;
-    if (button == MKRetroButtonB) return MKRetroButtonA;
-    if (button == MKRetroButtonX) return MKRetroButtonY;
-    if (button == MKRetroButtonY) return MKRetroButtonX;
-    return button;
+    return (MKRetroButton)[MKPrefs swappedTarget:button
+                                          system:self.system.identifier];
 }
 - (BOOL)canBecomeFirstResponder { return YES; }
+// Hardware keyboard: pressesBegan/Ended give real key-down/up, so
+// keys hold like buttons (no pulse). Assignments are per system
+// in MKPrefs; Escape is never captured here (mapping screen only).
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    BOOL changed = NO;
     for (UIPress *press in presses) {
-        MKRetroButton b = [self buttonForKey:press.key];
-        if ((NSInteger)b >= 0) [self.session setButton:[self mappedButton:b] pressed:YES];
+        if (!press.key) continue;
+        [self.keyboardKeys addObject:@(press.key.keyCode).stringValue];
+        changed = YES;
     }
+    if (changed) [self refreshInput];
+    else [super pressesBegan:presses withEvent:event];
 }
 - (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
-    for (UIPress *press in presses) {
-        MKRetroButton b = [self buttonForKey:press.key];
-        if ((NSInteger)b >= 0) [self.session setButton:[self mappedButton:b] pressed:NO];
-    }
+    for (UIPress *press in presses)
+        if (press.key)
+            [self.keyboardKeys removeObject:@(press.key.keyCode).stringValue];
+    [self refreshInput];
 }
-- (MKRetroButton)buttonForKey:(UIKey *)key {
-    // Default keyboard map (remappable via MKRetroKeyMap defaults dict:
-    // key character -> retro button index).
-    NSDictionary *custom = [NSUserDefaults.standardUserDefaults
-        dictionaryForKey:@"MKRetroKeyMap"];
-    NSNumber *mapped = custom[key.charactersIgnoringModifiers.lowercaseString ?: @""];
-    if (mapped) return (MKRetroButton)mapped.integerValue;
-    switch (key.keyCode) {
-        case UIKeyboardHIDUsageKeyboardUpArrow: return MKRetroButtonUp;
-        case UIKeyboardHIDUsageKeyboardDownArrow: return MKRetroButtonDown;
-        case UIKeyboardHIDUsageKeyboardLeftArrow: return MKRetroButtonLeft;
-        case UIKeyboardHIDUsageKeyboardRightArrow: return MKRetroButtonRight;
-        case UIKeyboardHIDUsageKeyboardReturnOrEnter: return MKRetroButtonStart;
-        case UIKeyboardHIDUsageKeyboardRightShift:
-        case UIKeyboardHIDUsageKeyboardLeftShift: return MKRetroButtonSelect;
-        default: break;
-    }
-    NSString *c = key.charactersIgnoringModifiers.lowercaseString;
-    if ([c isEqualToString:@"z"]) return MKRetroButtonB;
-    if ([c isEqualToString:@"x"]) return MKRetroButtonA;
-    if ([c isEqualToString:@"a"]) return MKRetroButtonY;
-    if ([c isEqualToString:@"s"]) return MKRetroButtonX;
-    if ([c isEqualToString:@"q"]) return MKRetroButtonL;
-    if ([c isEqualToString:@"w"]) return MKRetroButtonR;
-    return (MKRetroButton)-1;
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    [self pressesEnded:presses withEvent:event];
 }
 - (void)buttonDragged:(UIGestureRecognizer *)gesture {
     // Long-press (or two-finger pan, or any drag in layout-edit mode)
@@ -1035,7 +1607,12 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
 
 - (void)restartWithNetplayHost:(BOOL)host address:(NSString *)address {
     // Netplay is lockstep from frame 0, so the game restarts with the
-    // connection established before the core loads.
+    // connection (and identity handshake) established before the core
+    // loads. The wait is shown with a Cancel button; failure is
+    // reported and only then does solo play restart, instead of the
+    // old silent fall-back that looked like netplay had started.
+    [self clearAllInputSources];
+    [self.skinView releaseAllInputs];
     [self.session stop];
     self.session = [[MKLibretroSession alloc] initWithSystem:self.system gameURL:self.gameURL];
     __weak typeof(self) weakSelf = self;
@@ -1045,30 +1622,88 @@ static const void *MKLayoutIDKey = &MKLayoutIDKey;
     self.session.onAudio = ^(NSData *pcm, NSUInteger frames) {
         [weakSelf enqueueAudio:pcm];
     };
+    self.session.onError = ^(NSString *message) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIAlertController *alert = [UIAlertController
+                alertControllerWithTitle:NSLocalizedString(@"retro.netplayHost", nil)
+                message:message preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction
+                actionWithTitle:NSLocalizedString(@"common.ok", nil)
+                style:UIAlertActionStyleDefault handler:nil]];
+            [weakSelf presentViewController:alert animated:YES completion:nil];
+        });
+    };
+    NSString *waiting = host
+        ? [NSString stringWithFormat:
+              NSLocalizedString(@"retro.netplayWaiting", nil),
+              MKCoreSession.localIPAddress ?: @"-", 55435]
+        : NSLocalizedString(@"retro.netplayConnecting", nil);
+    UIAlertController *waitAlert = [UIAlertController
+        alertControllerWithTitle:NSLocalizedString(
+            host ? @"retro.netplayHost" : @"retro.netplayJoin", nil)
+        message:waiting preferredStyle:UIAlertControllerStyleAlert];
+    MKLibretroSession *session = self.session;
+    [waitAlert addAction:[UIAlertAction
+        actionWithTitle:NSLocalizedString(@"common.cancel", nil)
+        style:UIAlertActionStyleCancel
+        handler:^(__unused UIAlertAction *a) { [session cancelNetplay]; }]];
+    [self presentViewController:waitAlert animated:YES completion:nil];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
         BOOL connected = host
-            ? [weakSelf.session hostNetplayOnPort:55435 error:&error]
-            : [weakSelf.session joinNetplayAtHost:address port:55435 error:&error];
+            ? [session hostNetplayOnPort:55435 error:&error]
+            : [session joinNetplayAtHost:address port:55435 error:&error];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!connected) {
-                [weakSelf startSession];
-                return;
-            }
-            NSError *startError = nil;
-            if ([weakSelf.session startWithError:&startError])
-                [weakSelf loadCheats];
+            void (^finish)(void) = ^{
+                if (!connected) {
+                    UIAlertController *alert = [UIAlertController
+                        alertControllerWithTitle:NSLocalizedString(
+                            @"retro.netplayFailed", nil)
+                        message:error.localizedDescription
+                        preferredStyle:UIAlertControllerStyleAlert];
+                    [alert addAction:[UIAlertAction
+                        actionWithTitle:NSLocalizedString(@"common.ok", nil)
+                        style:UIAlertActionStyleDefault
+                        handler:^(__unused UIAlertAction *a) {
+                            [weakSelf startSession];
+                        }]];
+                    [weakSelf presentViewController:alert animated:YES
+                                         completion:nil];
+                    return;
+                }
+                NSError *startError = nil;
+                // No cheats in netplay: they are local-only and would
+                // desync the peer unless both sides match exactly.
+                if ([session startWithError:&startError]) {
+                    [weakSelf rebindControllers];
+                    [weakSelf becomeFirstResponder];
+                } else {
+                    [weakSelf startSession];
+                }
+            };
+            // After Cancel the alert is already gone; dismissing a
+            // non-presented controller may not call its completion.
+            if (waitAlert.presentingViewController)
+                [waitAlert dismissViewControllerAnimated:YES completion:finish];
+            else
+                finish();
         });
     });
 }
 
 - (void)quit {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    for (GCController *controller in self.controllers)
+        controller.extendedGamepad.valueChangedHandler = nil;
+    [self clearAllInputSources];
+    [self.skinView releaseAllInputs];
     [self.session stop];
     [self.audioEngine stop];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [_session stop];
     [_audioEngine stop];
 }

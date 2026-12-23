@@ -21,6 +21,10 @@ PS2はARMSX2（libretroコア）のインタプリタを実験的対象として
   （他エミュレータで有料の機能も含め、すべて無料）
 - UI: シンプルで美しいライブラリ中心の設計。Liquid Glass対応、11言語
 - ライセンス: GPLv3-or-later。ROM・鍵・BIOS等は同梱しない
+- 上記コア名は同梱コアを特定するための事実の記載であり、各プロジェクトの
+  提携・推奨・サポートを意味しない。任天堂、ソニー・インタラクティブ
+  エンタテインメント等のゲーム機メーカーとも関係ない。帰属とライセンス
+  全文は THIRD_PARTY_NOTICES.md とアプリ内ライセンス画面に表示する
 
 設計の詳細は [docs/DESIGN.md](docs/DESIGN.md)、
 多機種化の詳細は [docs/MULTISYSTEM.md](docs/MULTISYSTEM.md) を参照。

@@ -48,6 +48,18 @@ typedef NS_ENUM(NSInteger, MKRetroButton) {
 
 - (void)setButton:(MKRetroButton)button pressed:(BOOL)pressed;
 - (void)setAnalogX:(float)x y:(float)y rightStick:(BOOL)right;
+/// Per-player input (player 0/1). Offline, a second local
+/// controller drives player 1; in netplay the local player is
+/// the host (0) or joiner (1) and every local source merges into
+/// that player — the other port comes from the peer. Analog is
+/// exchanged in netplay alongside the button mask.
+- (void)setButton:(MKRetroButton)button pressed:(BOOL)pressed player:(NSInteger)player;
+- (void)setAnalogX:(float)x y:(float)y rightStick:(BOOL)right player:(NSInteger)player;
+/// Drop every held button/stick/pointer (disconnect, background).
+- (void)clearAllInput;
+- (void)clearInputForPlayer:(NSInteger)player;
+/// Local player index in netplay (host 0, joiner 1); 0 offline.
+@property (nonatomic, readonly) NSInteger localPlayerIndex;
 /// Touchscreen pointer (DS): normalized -1..1 coordinates.
 - (void)setPointerX:(float)x y:(float)y pressed:(BOOL)pressed;
 
@@ -75,12 +87,23 @@ typedef NS_ENUM(NSInteger, MKRetroButton) {
 /// and per-system max-performance defaults.
 - (void)setCoreOption:(NSString *)value forKey:(NSString *)key;
 
-/// Lockstep netplay (RetroArch-style input exchange): both sides run the
-/// same game locally and exchange joypad masks every frame, so Player 2+
-/// can join online. Host is Player 1, joiner is Player 2. Call before
-/// startWithError. Returns NO with an error if the connection fails.
+/// Lockstep netplay (Mikan-to-Mikan input exchange; NOT RetroArch
+/// protocol compatible): both sides run the same game locally and
+/// exchange joypad masks + analog sticks every frame. Host is
+/// Player 1, joiner is Player 2. Call before startWithError; a
+/// handshake verifies protocol version, system, and game identity
+/// (size + sampled hash) so mismatched peers fail instead of
+/// silently desyncing. Only offered for systems with a real second
+/// controller port and a plausibly deterministic interpreter core
+/// (NES/SNES/N64/PS1); single-player systems (GB/GBC/GBA/DS/PSP),
+/// GC/Wii (dual-core Dolphin, Wiimote IR), PS2 and Wii U are refused.
+/// Returns NO with an error if the connection fails or times out.
++ (BOOL)netplaySupportedForSystemIdentifier:(NSString *)identifier;
 - (BOOL)hostNetplayOnPort:(uint16_t)port error:(NSError **)error;
 - (BOOL)joinNetplayAtHost:(NSString *)host port:(uint16_t)port error:(NSError **)error;
+/// Cancel a pending host/join (safe from another thread) or drop an
+/// established connection.
+- (void)cancelNetplay;
 @property (nonatomic, readonly) BOOL netplayActive;
 
 @end

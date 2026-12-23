@@ -47,6 +47,18 @@ NS_ASSUME_NONNULL_BEGIN
 /// D-pad up16 down17 left18 right19. Sticks are -1...1 (y up).
 - (void)setVirtualButton:(NSInteger)bit pressed:(BOOL)pressed;
 - (void)setVirtualLeftStick:(CGPoint)stick rightStick:(CGPoint)rightStick;
+/// Hardware-keyboard GamePad buttons (same bit space), merged
+/// into the virtual GamePad. External pads are polled live and
+/// remapped per MKPrefs (system @"wiiu"); pads connecting or
+/// disconnecting mid-game are registered/unregistered with the
+/// core in connect order after the virtual GamePad.
+- (void)setKeyboardButton:(NSInteger)bit pressed:(BOOL)pressed;
+/// Drop virtual + keyboard held state (disconnect/background).
+- (void)clearVirtualInput;
+/// While suspended (mapping screen), every source polls as
+/// neutral so assignment presses do not drive the game. The
+/// core has no pause API, so this is input-only.
+- (void)setInputSuspended:(BOOL)suspended;
 
 /// Shut the core down. Cemu cannot reliably restart in-process after
 /// shutdown; quitting a Wii U title may require relaunching Mikan

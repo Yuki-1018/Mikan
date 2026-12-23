@@ -84,6 +84,25 @@ static UIColor *MKPadPressedColor(void) {
     self.transform = pressed ? CGAffineTransformMakeScale(0.93, 0.93)
                              : CGAffineTransformIdentity;
 }
+/// VoiceOver double-tap: a short press of the mapped button, so
+/// the button trait is real. (Holding / combinations still need
+/// touch or a controller.)
+- (BOOL)accessibilityActivate {
+    NSInteger mapped = self.slotID
+        ? [MKPrefs touchButtonForSlot:self.slotID] : self.button;
+    if (mapped < 0) return NO;
+    self.pressed = YES;
+    [MKCoreSession.sharedSession setButton:(MKButton)mapped pressed:YES];
+    __weak MKPadButton *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                 (int64_t)(0.15 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        weakSelf.pressed = NO;
+        [MKCoreSession.sharedSession setButton:(MKButton)mapped
+                                       pressed:NO];
+    });
+    return YES;
+}
 @end
 
 // One cross-shaped d-pad (drawn, no assets). pressedMask bits:
@@ -190,7 +209,8 @@ static UIColor *MKPadPressedColor(void) {
     self.knob.layer.cornerRadius = knobSize / 2;
 }
 - (void)resetAnimated:(BOOL)animated {
-    [MKCoreSession.sharedSession setAnalog:self.index x:0 y:0];
+    // Visual only: the play controller owns analog aggregation
+    // (touch vs external pad) and is notified by MKControlsView.
     if (animated) {
         [UIView animateWithDuration:0.15 animations:^{ [self setVectorX:0 y:0]; }];
     } else {
@@ -215,6 +235,10 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 /// same button.
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *activeButtons;
 @property (nonatomic, strong) UIImpactFeedbackGenerator *haptics;
+/// Notified instead of writing the core directly, so the play
+/// controller can union touch with keyboard/gamepad sources.
+@property (nonatomic, copy, nullable) void (^onButtonsChanged)(void);
+@property (nonatomic, copy, nullable) void (^onAnalogChanged)(NSInteger, CGPoint);
 - (void)releaseAll;
 @end
 @implementation MKControlsView
@@ -241,7 +265,14 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
     __block NSInteger best = MKTouchNone;
     __block CGFloat bestScore = CGFLOAT_MAX;
     void (^consider)(CGRect, NSInteger) = ^(CGRect frame, NSInteger kind) {
-        CGRect expanded = CGRectInset(frame, -7, -7);
+        // At least a 44pt hit area in each dimension (SELECT/START
+        // pills are 28pt tall, shoulders and ABXY shrink below 44
+        // on small screens / at small controller scale) without
+        // changing any visual frame. Overlaps resolve to the
+        // nearest control center below.
+        CGFloat expandX = MAX(7, (44 - frame.size.width) / 2);
+        CGFloat expandY = MAX(7, (44 - frame.size.height) / 2);
+        CGRect expanded = CGRectInset(frame, -expandX, -expandY);
         if (!CGRectContainsPoint(expanded, point)) return;
         CGFloat dx = point.x - CGRectGetMidX(frame);
         CGFloat dy = point.y - CGRectGetMidY(frame);
@@ -328,20 +359,8 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
     }
     if (dpadMask & ~self.dpad.pressedMask) newPress = YES;
     self.dpad.pressedMask = dpadMask;
-    // Apply only the changes against the previously held set, so
-    // sliding between buttons, combinations, and two slots mapped
-    // to the same 3DS button all behave.
-    for (NSNumber *value in pressed) {
-        if (![self.activeButtons containsObject:value])
-            [MKCoreSession.sharedSession
-                setButton:(MKButton)value.integerValue pressed:YES];
-    }
-    for (NSNumber *value in self.activeButtons) {
-        if (![pressed containsObject:value])
-            [MKCoreSession.sharedSession
-                setButton:(MKButton)value.integerValue pressed:NO];
-    }
     self.activeButtons = pressed;
+    if (self.onButtonsChanged) self.onButtonsChanged();
     if (newPress) {
         [self.haptics prepare];
         [self.haptics impactOccurredWithIntensity:0.6];
@@ -370,8 +389,14 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 - (void)endTouches:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     for (UITouch *touch in touches) {
         NSInteger kind = [[self.touchKinds objectForKey:touch] integerValue];
-        if (kind == MKTouchStick0) [self.circlePad resetAnimated:YES];
-        if (kind == MKTouchStick1) [self.cStick resetAnimated:YES];
+        if (kind == MKTouchStick0) {
+            [self.circlePad resetAnimated:YES];
+            if (self.onAnalogChanged) self.onAnalogChanged(0, CGPointZero);
+        }
+        if (kind == MKTouchStick1) {
+            [self.cStick resetAnimated:YES];
+            if (self.onAnalogChanged) self.onAnalogChanged(1, CGPointZero);
+        }
         [self.touchKinds removeObjectForKey:touch];
     }
     [self refreshPressedWithEvent:event];
@@ -386,12 +411,14 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
     [self.touchKinds removeAllObjects];
     for (MKPadButton *button in self.buttons) button.pressed = NO;
     self.dpad.pressedMask = 0;
-    for (NSNumber *value in self.activeButtons)
-        [MKCoreSession.sharedSession setButton:(MKButton)value.integerValue
-                                      pressed:NO];
     [self.activeButtons removeAllObjects];
     [self.circlePad resetAnimated:NO];
     [self.cStick resetAnimated:NO];
+    if (self.onAnalogChanged) {
+        self.onAnalogChanged(0, CGPointZero);
+        self.onAnalogChanged(1, CGPointZero);
+    }
+    if (self.onButtonsChanged) self.onButtonsChanged();
 }
 @end
 
@@ -636,10 +663,13 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 @property (nonatomic, assign) CGPoint dragStartCenter;
 @property (nonatomic, assign) CGPoint dragStartPoint;
 @property (nonatomic, strong) UIPanGestureRecognizer *editPanGesture;
-/// Held physical gamepad inputs and the 3DS buttons they currently
-/// send (after remapping), diffed like the touch controls.
-@property (nonatomic, strong) NSMutableSet<NSString *> *controllerInputStates;
-@property (nonatomic, strong) NSMutableSet<NSNumber *> *activeControllerButtons;
+/// Per-source held sets, unioned in refreshInput.
+@property (nonatomic, strong) NSMutableArray<GCController *> *controllers;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSSet<NSNumber *> *> *controllerButtonStates;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSArray<NSValue *> *> *controllerAnalogStates;
+@property (nonatomic, strong) NSMutableSet<NSString *> *keyboardKeys;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *appliedButtons;
+@property (nonatomic, assign) CGPoint touchAnalog0, touchAnalog1;
 @property (nonatomic, strong) NSTimer *rewindTimer;
 @property (nonatomic, strong) UILabel *rewindLabel;
 @end
@@ -702,6 +732,15 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:_controlsView];
     [self buildControls];
+    __weak MKPlayViewController *inputWeakSelf = self;
+    _controlsView.onButtonsChanged = ^{ [inputWeakSelf refreshInput]; };
+    _controlsView.onAnalogChanged = ^(NSInteger index, CGPoint point) {
+        MKPlayViewController *self_ = inputWeakSelf;
+        if (!self_) return;
+        if (index == 0) self_.touchAnalog0 = point;
+        else self_.touchAnalog1 = point;
+        [self_ refreshAnalog];
+    };
     // User controller opacity (Settings > Appearance). The menu and
     // restore buttons stay fully visible so they are always findable.
     _controlsView.alpha = (CGFloat)MKPrefs.controllerOpacity;
@@ -851,7 +890,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                                name:GCControllerDidConnectNotification
                                              object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self
-                                           selector:@selector(controllerDisconnected)
+                                           selector:@selector(controllerDisconnected:)
                                                name:GCControllerDidDisconnectNotification
                                              object:nil];
     [self controllerChanged]; // already-connected gamepad
@@ -910,6 +949,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
         self.started = YES;
         [self startCore];
     }
+    [self becomeFirstResponder]; // hardware keyboard
 }
 
 - (void)viewDidLayoutSubviews {
@@ -1018,6 +1058,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 }
 
 - (void)appWillResignActive {
+    [self clearAllInputSources]; // no stuck inputs across backgrounding
     if (self.started && !self.autoPaused) {
         self.autoPaused = YES;
         [MKCoreSession.sharedSession setPaused:YES];
@@ -1044,6 +1085,12 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
         [RPScreenRecorder.sharedRecorder stopRecordingWithHandler:nil];
     }
     [NSNotificationCenter.defaultCenter removeObserver:self];
+    for (GCController *controller in self.controllers) {
+        controller.extendedGamepad.valueChangedHandler = nil;
+        if (controller.extendedGamepad.buttonHome)
+            controller.extendedGamepad.buttonHome.pressedChangedHandler = nil;
+    }
+    [self clearAllInputSources];
     UIApplication.sharedApplication.idleTimerDisabled = NO;
     [self.motionManager stopDeviceMotionUpdates];
     [MKCoreSession.sharedSession stop];
@@ -1676,141 +1723,241 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 }
 
 // MARK: External controller + keyboard
+//
+// Input aggregation: touch, keyboard, and each external gamepad
+// keep separate held sets and the core sees their union, so
+// releasing one source never clears a button another source
+// holds. Multiple pads merge (3DS is single-player). Disconnect
+// or backgrounding clears exactly the affected source — no stuck
+// buttons or sticks. The core input model is a polled atomic
+// state (Bridge/MKCore.mm ButtonDevice::GetStatus), so held
+// keyboard keys work exactly like held gamepad buttons once
+// key-down/up are both delivered; UIKeyCommand only delivered
+// key-down, which is why the old keyboard path pulsed.
 
-- (void)refreshControllerButtons {
+- (NSString *)controllerKey:(GCController *)controller {
+    return [NSString stringWithFormat:@"%p", controller];
+}
+
+- (void)refreshInput {
+    if (self.editOnly) return;
     NSMutableSet<NSNumber *> *pressed = [NSMutableSet set];
-    for (NSString *inputID in self.controllerInputStates) {
-        NSInteger button = [MKPrefs controllerButtonForInput:inputID];
-        if (button >= 0) [pressed addObject:@(button)];
+    [pressed unionSet:self.controlsView.activeButtons ?: [NSSet set]];
+    for (NSSet<NSNumber *> *buttons in self.controllerButtonStates.allValues)
+        [pressed unionSet:buttons];
+    for (NSString *keyID in self.keyboardKeys) {
+        NSInteger target = [MKPrefs targetForInput:keyID system:@"3ds"
+                                              kind:MKInputKindKeyboard];
+        target = [MKPrefs swappedTarget:target system:@"3ds"];
+        if (target >= 0) [pressed addObject:@(target)];
     }
     for (NSNumber *value in pressed)
-        if (![self.activeControllerButtons containsObject:value])
+        if (![self.appliedButtons containsObject:value])
             [MKCoreSession.sharedSession
                 setButton:(MKButton)value.integerValue pressed:YES];
-    for (NSNumber *value in self.activeControllerButtons)
+    for (NSNumber *value in self.appliedButtons)
         if (![pressed containsObject:value])
             [MKCoreSession.sharedSession
                 setButton:(MKButton)value.integerValue pressed:NO];
-    self.activeControllerButtons = pressed;
+    self.appliedButtons = pressed;
+    [self refreshAnalog];
+}
+
+- (void)refreshAnalog {
+    if (self.editOnly) return;
+    CGPoint best[2] = {self.touchAnalog0, self.touchAnalog1};
+    for (NSArray<NSValue *> *analog in self.controllerAnalogStates.allValues) {
+        for (int stick = 0; stick < 2; stick++) {
+            CGPoint point = analog[(NSUInteger)stick].CGPointValue;
+            if (hypot(point.x, point.y) > hypot(best[stick].x, best[stick].y))
+                best[stick] = point;
+        }
+    }
+    [MKCoreSession.sharedSession setAnalog:0 x:(float)best[0].x
+                                         y:(float)best[0].y];
+    [MKCoreSession.sharedSession setAnalog:1 x:(float)best[1].x
+                                         y:(float)best[1].y];
 }
 
 - (void)releaseControllerButtons {
-    [self.controllerInputStates removeAllObjects];
-    [self refreshControllerButtons];
-    [MKCoreSession.sharedSession setAnalog:0 x:0 y:0];
-    [MKCoreSession.sharedSession setAnalog:1 x:0 y:0];
+    [self.controllerButtonStates removeAllObjects];
+    [self.controllerAnalogStates removeAllObjects];
+    [self refreshInput];
 }
 
-- (void)controllerChanged {
-    if (self.editOnly) return;
-    GCController *controller = GCController.controllers.firstObject;
+- (void)clearAllInputSources {
+    [self.controlsView releaseAll];
+    [self.keyboardKeys removeAllObjects];
+    [self.controllerButtonStates removeAllObjects];
+    [self.controllerAnalogStates removeAllObjects];
+    self.touchAnalog0 = CGPointZero;
+    self.touchAnalog1 = CGPointZero;
+    [self stopRewindHold];
+    [self refreshInput];
+}
+
+- (NSDictionary<NSString *, GCControllerButtonInput *> *)
+    gamepadInputs:(GCExtendedGamepad *)pad {
+    NSMutableDictionary *inputs = [@{
+        @"A" : pad.buttonA, @"B" : pad.buttonB,
+        @"X" : pad.buttonX, @"Y" : pad.buttonY,
+        @"L" : pad.leftShoulder, @"R" : pad.rightShoulder,
+        @"ZL" : pad.leftTrigger, @"ZR" : pad.rightTrigger,
+        @"dpadUp" : pad.dpad.up, @"dpadDown" : pad.dpad.down,
+        @"dpadLeft" : pad.dpad.left, @"dpadRight" : pad.dpad.right} mutableCopy];
+    if (pad.buttonMenu) inputs[@"menu"] = pad.buttonMenu;
+    if (pad.buttonOptions) inputs[@"options"] = pad.buttonOptions;
+    if (pad.buttonHome) inputs[@"home"] = pad.buttonHome;
+    if (pad.leftThumbstickButton) inputs[@"L3"] = pad.leftThumbstickButton;
+    if (pad.rightThumbstickButton) inputs[@"R3"] = pad.rightThumbstickButton;
+    return inputs;
+}
+
+- (void)snapshotController:(GCController *)controller {
+    GCExtendedGamepad *pad = controller.extendedGamepad;
+    NSString *key = [self controllerKey:controller];
+    if (!pad) {
+        [self.controllerButtonStates removeObjectForKey:key];
+        [self.controllerAnalogStates removeObjectForKey:key];
+        [self refreshInput];
+        return;
+    }
+    NSMutableSet<NSNumber *> *pressed = [NSMutableSet set];
+    NSDictionary<NSString *, GCControllerButtonInput *> *inputs =
+        [self gamepadInputs:pad];
+    for (NSString *inputID in inputs) {
+        if (!inputs[inputID].pressed) continue;
+        NSInteger target = [MKPrefs targetForInput:inputID system:@"3ds"
+                                              kind:MKInputKindController];
+        target = [MKPrefs swappedTarget:target system:@"3ds"];
+        if (target >= 0) [pressed addObject:@(target)];
+    }
+    struct { GCControllerDirectionPad *stick; NSString *prefix; } sticks[] = {
+        {pad.leftThumbstick, @"leftStick"},
+        {pad.rightThumbstick, @"rightStick"}};
+    for (int i = 0; i < 2; i++) {
+        float x = sticks[i].stick.xAxis.value;
+        float y = sticks[i].stick.yAxis.value;
+        NSArray<NSString *> *dirs = @[];
+        if (y > 0.5f) dirs = [dirs arrayByAddingObject:@"Up"];
+        if (y < -0.5f) dirs = [dirs arrayByAddingObject:@"Down"];
+        if (x < -0.5f) dirs = [dirs arrayByAddingObject:@"Left"];
+        if (x > 0.5f) dirs = [dirs arrayByAddingObject:@"Right"];
+        for (NSString *dir in dirs) {
+            NSString *inputID = [sticks[i].prefix stringByAppendingString:dir];
+            NSInteger target = [MKPrefs targetForInput:inputID system:@"3ds"
+                                                  kind:MKInputKindController];
+            target = [MKPrefs swappedTarget:target system:@"3ds"];
+            if (target >= 0) [pressed addObject:@(target)];
+        }
+    }
+    self.controllerButtonStates[key] = pressed;
+    BOOL swap = [MKPrefs stickSwapForSystem:@"3ds"];
+    CGPoint left = CGPointMake(pad.leftThumbstick.xAxis.value,
+                               pad.leftThumbstick.yAxis.value);
+    CGPoint right = CGPointMake(pad.rightThumbstick.xAxis.value,
+                                pad.rightThumbstick.yAxis.value);
+    self.controllerAnalogStates[key] = @[
+        [NSValue valueWithCGPoint:swap ? right : left],
+        [NSValue valueWithCGPoint:swap ? left : right]];
+    [self refreshInput];
+}
+
+- (void)bindController:(GCController *)controller {
     GCExtendedGamepad *pad = controller.extendedGamepad;
     if (!pad) return;
-    self.externalControllerConnected = YES;
-    [self applyControlsVisibility];
-    if (!self.controllerInputStates) {
-        self.controllerInputStates = [NSMutableSet set];
-        self.activeControllerButtons = [NSMutableSet set];
-    }
-    // Physical input -> 3DS button is looked up at press time, so
-    // remapping applies live without rebinding.
-    NSMutableDictionary<NSString *, GCControllerButtonInput *> *inputs =
-        [@{@"A" : pad.buttonA, @"B" : pad.buttonB,
-           @"X" : pad.buttonX, @"Y" : pad.buttonY,
-           @"L" : pad.leftShoulder, @"R" : pad.rightShoulder,
-           @"ZL" : pad.leftTrigger, @"ZR" : pad.rightTrigger,
-           @"dpadUp" : pad.dpad.up, @"dpadDown" : pad.dpad.down,
-           @"dpadLeft" : pad.dpad.left,
-           @"dpadRight" : pad.dpad.right} mutableCopy];
-    if (@available(iOS 15.0, *)) {
-        if (pad.buttonMenu) inputs[@"menu"] = pad.buttonMenu;
-        if (pad.buttonOptions) inputs[@"options"] = pad.buttonOptions;
-    }
     __weak MKPlayViewController *weakSelf = self;
-    for (NSString *inputID in inputs) {
-        inputs[inputID].pressedChangedHandler =
-            ^(GCControllerButtonInput *b, float value, BOOL pressed) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    MKPlayViewController *self_ = weakSelf;
-                    if (!self_) return;
-                    if (pressed)
-                        [self_.controllerInputStates addObject:inputID];
-                    else
-                        [self_.controllerInputStates removeObject:inputID];
-                    [self_ refreshControllerButtons];
-                });
-            };
-    }
-    // Hold Home to rewind (no 3DS button is mapped to it).
+    __weak GCController *weakController = controller;
+    pad.valueChangedHandler =
+        ^(GCExtendedGamepad *gamepad, GCControllerElement *element) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (weakController)
+                    [weakSelf snapshotController:weakController];
+            });
+        };
+    // Hold Home to rewind, unless the user assigned Home to a
+    // 3DS button in the mapping screen.
     pad.buttonHome.pressedChangedHandler =
         ^(GCControllerButtonInput *b, float value, BOOL pressed) {
             dispatch_async(dispatch_get_main_queue(), ^{
+                NSInteger target = [MKPrefs targetForInput:@"home"
+                                                    system:@"3ds"
+                                                      kind:MKInputKindController];
+                if (target >= 0) return; // snapshot handles it
                 if (pressed) [weakSelf startRewindHold];
                 else [weakSelf stopRewindHold];
             });
         };
-    pad.leftThumbstick.valueChangedHandler =
-        ^(GCControllerDirectionPad *dpad, float x, float y) {
-            [MKCoreSession.sharedSession
-                setAnalog:MKPrefs.controllerStickSwap ? 1 : 0 x:x y:y];
-        };
-    pad.rightThumbstick.valueChangedHandler =
-        ^(GCControllerDirectionPad *dpad, float x, float y) {
-            [MKCoreSession.sharedSession
-                setAnalog:MKPrefs.controllerStickSwap ? 0 : 1 x:x y:y];
-        };
 }
 
-- (void)controllerDisconnected {
-    if (GCController.controllers.count == 0) {
-        self.externalControllerConnected = NO;
-        [self releaseControllerButtons];
-        [self stopRewindHold];
-        [self applyControlsVisibility];
+- (void)controllerChanged {
+    if (self.editOnly) return;
+    if (!self.controllers) {
+        self.controllers = [NSMutableArray array];
+        self.controllerButtonStates = [NSMutableDictionary dictionary];
+        self.controllerAnalogStates = [NSMutableDictionary dictionary];
+        self.keyboardKeys = [NSMutableSet set];
+        self.appliedButtons = [NSMutableSet set];
     }
+    for (GCController *controller in GCController.controllers) {
+        if (!controller.extendedGamepad) continue;
+        if (![self.controllers containsObject:controller])
+            [self.controllers addObject:controller];
+        [self bindController:controller];
+        [self snapshotController:controller];
+    }
+    self.externalControllerConnected = self.controllers.count > 0;
+    [self applyControlsVisibility];
+    [self refreshInput];
+}
+
+- (void)controllerDisconnected:(NSNotification *)note {
+    GCController *controller = note.object;
+    NSString *key = [self controllerKey:controller];
+    [self.controllers removeObject:controller];
+    [self.controllerButtonStates removeObjectForKey:key];
+    [self.controllerAnalogStates removeObjectForKey:key];
+    controller.extendedGamepad.valueChangedHandler = nil;
+    if (controller.extendedGamepad.buttonHome)
+        controller.extendedGamepad.buttonHome.pressedChangedHandler = nil;
+    self.externalControllerConnected = self.controllers.count > 0;
+    if (!self.externalControllerConnected) [self stopRewindHold];
+    [self applyControlsVisibility];
+    [self refreshInput];
 }
 
 - (BOOL)canBecomeFirstResponder { return YES; }
-- (NSArray<UIKeyCommand *> *)keyCommands {
-    NSMutableArray *commands = [NSMutableArray array];
-    NSDictionary<NSString *, NSNumber *> *map = @{
-        @"x": @(MKButtonA), @"z": @(MKButtonB), @"s": @(MKButtonX), @"a": @(MKButtonY),
-        @"q": @(MKButtonL), @"w": @(MKButtonR), @"1": @(MKButtonZL), @"2": @(MKButtonZR),
-        UIKeyInputUpArrow: @(MKButtonUp), UIKeyInputDownArrow: @(MKButtonDown),
-        UIKeyInputLeftArrow: @(MKButtonLeft), UIKeyInputRightArrow: @(MKButtonRight),
-        @"\r": @(MKButtonStart), @" ": @(MKButtonSelect),
-    };
-    for (NSString *key in map) {
-        [commands addObject:[UIKeyCommand keyCommandWithInput:key
-                                                modifierFlags:0
-                                                       action:@selector(keyDown:)]];
+
+// Hardware keyboard with real key-down/up (pressesBegan/Ended):
+// keys hold for as long as they are pressed. Assignments are
+// per-system in MKPrefs (defaults: X/Z/S/A, Q/W, 1/2, arrows,
+// Return, Space/Shift). R rewinds unless assigned to a button.
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    if (self.editOnly) { [super pressesBegan:presses withEvent:event]; return; }
+    BOOL changed = NO;
+    for (UIPress *press in presses) {
+        if (!press.key) continue;
+        NSString *keyID = @(press.key.keyCode).stringValue;
+        NSInteger target = [MKPrefs targetForInput:keyID system:@"3ds"
+                                              kind:MKInputKindKeyboard];
+        if (target < 0 && press.key.keyCode == UIKeyboardHIDUsageKeyboardR) {
+            [self rewindStepAndShow];
+            continue;
+        }
+        [self.keyboardKeys addObject:keyID];
+        changed = YES;
     }
-    [commands addObject:[UIKeyCommand keyCommandWithInput:@"r"
-                                            modifierFlags:0
-                                                   action:@selector(keyDown:)]];
-    return commands;
+    if (changed) [self refreshInput];
+    else [super pressesBegan:presses withEvent:event];
 }
-- (void)keyDown:(UIKeyCommand *)command {
-    if ([command.input isEqualToString:@"r"]) {
-        [self rewindStepAndShow];
-        return;
-    }
-    // UIKeyCommand has no key-up; pulse the button.
-    static NSDictionary<NSString *, NSNumber *> *map;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        map = @{@"x": @(MKButtonA), @"z": @(MKButtonB), @"s": @(MKButtonX), @"a": @(MKButtonY),
-                @"q": @(MKButtonL), @"w": @(MKButtonR), @"1": @(MKButtonZL), @"2": @(MKButtonZR),
-                UIKeyInputUpArrow: @(MKButtonUp), UIKeyInputDownArrow: @(MKButtonDown),
-                UIKeyInputLeftArrow: @(MKButtonLeft), UIKeyInputRightArrow: @(MKButtonRight),
-                @"\r": @(MKButtonStart), @" ": @(MKButtonSelect)};
-    });
-    MKButton button = (MKButton)map[command.input].integerValue;
-    [MKCoreSession.sharedSession setButton:button pressed:YES];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-                       [MKCoreSession.sharedSession setButton:button pressed:NO];
-                   });
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses)
+        if (press.key)
+            [self.keyboardKeys removeObject:@(press.key.keyCode).stringValue];
+    [self refreshInput];
+}
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    [self pressesEnded:presses withEvent:event];
 }
 
 // MARK: Pause menu
@@ -1898,6 +2045,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
         [weakSelf releaseControllerButtons];
         [weakSelf controllerChanged];
         [MKCoreSession.sharedSession setPaused:NO];
+        [weakSelf becomeFirstResponder];
     };
     UINavigationController *nav =
         [[UINavigationController alloc] initWithRootViewController:mapping];
@@ -1907,6 +2055,7 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
 }
 
 - (void)showMenu {
+    [self clearAllInputSources];
     [self setControlsHiddenByUser:NO]; // opening the menu restores
     [MKCoreSession.sharedSession setPaused:YES];
     UIAlertController *menu =
@@ -2067,6 +2216,13 @@ enum { MKTouchNone = -1, MKTouchDpad = 1000, MKTouchStick0 = 1001, MKTouchStick1
                                  handler:^(UIAlertAction *a) {
                                      [weakSelf showButtonMapping:
                                          MKButtonMappingModeController];
+                                 }]];
+    [menu addAction:[UIAlertAction
+                         actionWithTitle:NSLocalizedString(@"mapping.keyboard.title", nil)
+                                   style:UIAlertActionStyleDefault
+                                 handler:^(UIAlertAction *a) {
+                                     [weakSelf showButtonMapping:
+                                         MKButtonMappingModeKeyboard];
                                  }]];
     [menu addAction:[UIAlertAction
                          actionWithTitle:[NSString stringWithFormat:@"%@: %@",

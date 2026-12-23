@@ -41,7 +41,12 @@ static NSData *InflateRaw(NSData *compressed, NSUInteger expectedSize) {
 }
 
 
-static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
+// maxEntries/maxTotalBytes of 0 mean unlimited (save archives); skin
+// import passes caps so a hostile or accidental huge zip is rejected
+// from the central directory, before anything is inflated.
+static NSArray<MKZipEntry *> *ReadZipLimited(NSData *zip, NSUInteger maxEntries,
+                                             NSUInteger maxTotalBytes,
+                                             NSError **error) {
     const uint8_t *bytes = zip.bytes;
     NSUInteger len = zip.length;
     if (len < 22) { if (error) *error = MKError(NSLocalizedString(@"error.zip.tooSmall", nil)); return nil; }
@@ -54,6 +59,11 @@ static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
     if (eocd < 0) { if (error) *error = MKError(NSLocalizedString(@"error.zip.notZip", nil)); return nil; }
     uint16_t count = ReadLE16(bytes + eocd + 10);
     uint32_t cdOffset = ReadLE32(bytes + eocd + 16);
+    if (maxEntries && count > maxEntries) {
+        if (error) *error = MKError(NSLocalizedString(@"error.zip.tooLarge", nil));
+        return nil;
+    }
+    uint64_t totalRaw = 0;
     NSMutableArray<MKZipEntry *> *entries = [NSMutableArray array];
     NSUInteger pos = cdOffset;
     for (uint16_t i = 0; i < count; i++) {
@@ -73,6 +83,11 @@ static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
                                                 encoding:NSUTF8StringEncoding];
         pos += 46 + nameLen + extraLen + commentLen;
         if (!name || [name hasSuffix:@"/"]) continue;
+        totalRaw += rawSize;
+        if (maxTotalBytes && totalRaw > maxTotalBytes) {
+            if (error) *error = MKError(NSLocalizedString(@"error.zip.tooLarge", nil));
+            return nil;
+        }
         if (localOffset + 30 > len || ReadLE32(bytes + localOffset) != 0x04034b50) {
             if (error) *error = MKError(NSLocalizedString(@"error.zip.badHeader", nil));
             return nil;
@@ -98,6 +113,10 @@ static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
         [entries addObject:entry];
     }
     return entries;
+}
+
+static NSArray<MKZipEntry *> *ReadZip(NSData *zip, NSError **error) {
+    return ReadZipLimited(zip, 0, 0, error);
 }
 
 static NSData *WriteZip(NSArray<MKZipEntry *> *entries) {
@@ -631,6 +650,36 @@ static NSString *MKModDestination(NSArray<NSString *> *parts, NSString *tid,
                                             attributes:nil error:nil];
     return [data writeToURL:dest options:NSDataWritingAtomic error:nil]
         ? MKCheatImportResultImported : MKCheatImportResultFailed;
+}
+
++ (NSDictionary<NSString *, NSData *> *)zipEntriesAtURL:(NSURL *)url
+                                              maxEntries:(NSUInteger)maxEntries
+                                           maxTotalBytes:(NSUInteger)maxTotalBytes
+                                                   error:(NSError **)error {
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSData *zipData = [NSData dataWithContentsOfURL:url];
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    if (!zipData) {
+        if (error) *error = MKError(NSLocalizedString(@"error.file.unreadable", nil));
+        return nil;
+    }
+    NSArray<MKZipEntry *> *entries =
+        ReadZipLimited(zipData, maxEntries, maxTotalBytes, error);
+    if (!entries) return nil;
+    NSMutableDictionary<NSString *, NSData *> *result =
+        [NSMutableDictionary dictionary];
+    for (MKZipEntry *entry in entries) {
+        NSArray<NSString *> *parts =
+            [entry.path componentsSeparatedByString:@"/"];
+        if ([entry.path hasPrefix:@"/"] || [parts containsObject:@".."] ||
+            [entry.path rangeOfString:@"\\"].location != NSNotFound) {
+            if (error)
+                *error = MKError(NSLocalizedString(@"error.zip.badDirectory", nil));
+            return nil;
+        }
+        result[entry.path] = entry.data;
+    }
+    return result;
 }
 
 @end
